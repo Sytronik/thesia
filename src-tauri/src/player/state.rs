@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::TRACK_LIST;
+use crate::SESSION;
 
 #[derive(Default)]
 pub(super) struct SharedPlayback {
@@ -197,7 +197,7 @@ pub(super) fn set_track(
     let target_track_id = track_id.or(current_track_id);
 
     let loaded_track = target_track_id.and_then(|id| {
-        TRACK_LIST.read().get(id).map(|track| {
+        SESSION.tracks.read().get(id).map(|track| {
             (
                 id,
                 track.interleaved_samples(),
@@ -235,7 +235,7 @@ pub(super) fn set_track(
 }
 
 pub(super) fn seek(shared: &Arc<SharedPlayback>, sec: f64) {
-    let sec = sec.clamp(0., TRACK_LIST.read().max_sec.max(0.));
+    let sec = sec.clamp(0., SESSION.tracks.read().max_sec.max(0.));
     let mut playback = shared.data.lock();
 
     if playback.sample_rate == 0 || playback.input_channels == 0 || playback.samples.is_empty() {

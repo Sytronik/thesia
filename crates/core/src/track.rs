@@ -9,7 +9,7 @@ use rayon::prelude::*;
 use symphonia::core::errors::Error as SymphoniaError;
 
 use super::IdChVec;
-use super::audio::{Audio, AudioFormatInfo, open_audio_file};
+use super::audio::{Audio, AudioFormatInfo, open_audio_file, open_audio_file_until};
 use super::dynamics::{
     AudioStats, GuardClippingMode, GuardClippingStats, Normalize, NormalizeTarget, StatCalculator,
 };
@@ -56,8 +56,12 @@ pub struct AudioTrack {
 
 impl AudioTrack {
     pub fn new(path_str: String) -> Result<Self, anyhow::Error> {
+        Self::new_until(path_str, || false)
+    }
+
+    fn new_until(path_str: String, cancelled: impl Fn() -> bool) -> anyhow::Result<Self> {
         let path = PathBuf::from(path_str).canonicalize()?;
-        let (wavs, format_info) = open_audio_file(&path)?;
+        let (wavs, format_info) = open_audio_file_until(&path, cancelled)?;
         let mut stat_calculator = StatCalculator::new(wavs.shape()[0] as u32, format_info.sr);
         let original = Arc::new(Audio::new(wavs, format_info.sr, &mut stat_calculator));
 
@@ -219,6 +223,23 @@ impl TrackList {
                 })
             })
             .collect();
+        self.insert_tracks(id_tracks)
+    }
+
+    pub(crate) fn add_track(
+        &mut self,
+        id: usize,
+        path: String,
+        cancelled: impl Fn() -> bool,
+    ) -> anyhow::Result<()> {
+        let mut track = AudioTrack::new_until(path, &cancelled)?;
+        anyhow::ensure!(!cancelled(), "Audio import cancelled");
+        track.normalize(self.common_normalize, self.common_guard_clipping);
+        self.insert_tracks(vec![(id, track)]);
+        Ok(())
+    }
+
+    fn insert_tracks(&mut self, id_tracks: Vec<(usize, AudioTrack)>) -> Vec<usize> {
         let mut added_ids = Vec::with_capacity(id_tracks.len());
         for (id, track) in id_tracks.into_iter() {
             let sec = track.sec();
@@ -453,7 +474,7 @@ mod tests {
 
     #[test]
     fn calc_loudness_works() {
-        let track = AudioTrack::new("../samples/sample_48k.wav".into()).unwrap();
+        let track = AudioTrack::new("../../samples/sample_48k.wav".into()).unwrap();
         assert_abs_diff_eq!(track.stats().global_lufs, -26.20331705029079);
     }
 
@@ -462,8 +483,8 @@ mod tests {
         let mut tracklist = TrackList::new();
         let ids = vec![0, 2];
         let paths = vec![
-            "../samples/1kHz_1sec_sr24kHz.wav".to_string(),
-            "../samples/sample_8k.wav".to_string(),
+            "../../samples/1kHz_1sec_sr24kHz.wav".to_string(),
+            "../../samples/sample_8k.wav".to_string(),
         ];
 
         let mut added_ids = tracklist.add_tracks(ids.clone(), paths.clone());

@@ -1,0 +1,51 @@
+[package]
+name = "thesia-core"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[features]
+blas = ["ndarray/blas"]
+desktop-blas = ["blas", "dep:blas-src", "dep:openblas-src"]
+
+[dependencies]
+anyhow = "1"
+audioadapter-buffers = { workspace = true }
+dunce = "1.0.5"
+ebur128 = "0.1.10"
+fast_image_resize = "6.0.0"
+identity-hash = "0.1.0"
+itertools = { workspace = true }
+log = "0.4"
+ndarray = { workspace = true, features = ["approx", "rayon"] }
+ndarray-stats = "0.7.0"
+num-traits = { workspace = true }
+parking_lot = { workspace = true }
+rayon = "1.11.0"
+readonly = "0.2.13"
+realfft = "3.5.0"
+serde = { workspace = true }
+serde_json = { workspace = true }
+symphonia = { version = "0.6.0", features = [
+  "all-codecs",
+  "all-formats",
+  "opt-simd",
+], default-features = false }
+thesia-common = { path = "../common" }
+
+[dev-dependencies]
+approx.workspace = true
+hound = "3.5.1"
+ndarray-rand = "0.16.0"
+
+
+[target.'cfg(target_os = "macos")'.dependencies]
+blas-src = { version = "0.14.0", features = ["accelerate"], optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+blas-src = { version = "0.14.0", features = ["openblas"], optional = true }
+openblas-src = { version = "0.10.13", features = ["cblas", "static", "system"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+blas-src = { version = "0.14.0", features = ["openblas"], optional = true }
+openblas-src = { version = "0.10.13", features = ["cblas", "system"], optional = true }

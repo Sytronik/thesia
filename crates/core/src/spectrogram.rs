@@ -27,7 +27,7 @@ pub struct SrWinNfft {
     pub n_fft: usize,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SpecSetting {
     #[serde(rename = "winMillisec")]

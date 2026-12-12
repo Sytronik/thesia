@@ -2,35 +2,17 @@ use identity_hash::IntSet;
 use ndarray::prelude::*;
 use rayon::prelude::*;
 
-mod audio;
-mod dynamics;
-mod render_tiles;
-mod simd;
-mod spectrogram;
-mod track;
-mod tuple_hasher;
-mod utils;
-pub mod visualize;
-mod windows;
-
-pub use audio::AudioFormatInfo;
-pub use dynamics::{DeciBel, GuardClippingMode, GuardClippingStats, NormalizeTarget};
-pub use render_tiles::{AudioRenderMetadata, RenderTileCache, encode_waveform_tile};
-use simd::find_min_max;
-pub use spectrogram::SpecSetting;
-use spectrogram::{SpectrogramAnalyzer, SrWinNfft};
-pub use track::TrackList;
-pub use tuple_hasher::TupleIntMap;
-use tuple_hasher::TupleIntSet;
-
-pub type IdCh = (usize, usize);
-pub type IdChVec = Vec<IdCh>;
-pub type IdChArr = [IdCh];
-pub type IdChMap<T> = TupleIntMap<IdCh, T>;
+use crate::{
+    IdCh, IdChArr, IdChMap, IdChVec, SpecSetting, TrackList,
+    simd::find_min_max,
+    spectrogram::{SpectrogramAnalyzer, SrWinNfft},
+    tuple_hasher::TupleIntSet,
+    visualize,
+};
 
 #[readonly::make]
 #[allow(non_snake_case)]
-pub struct TrackManager {
+pub struct MultiTrackAnalyzer {
     pub max_dB: f32,
     pub min_dB: f32,
     pub max_sr: u32,
@@ -43,9 +25,9 @@ pub struct TrackManager {
     no_spec_img_ids: Vec<usize>,
 }
 
-impl TrackManager {
+impl MultiTrackAnalyzer {
     pub fn new() -> Self {
-        TrackManager {
+        MultiTrackAnalyzer {
             max_dB: -f32::INFINITY,
             min_dB: f32::INFINITY,
             max_sr: 0,
@@ -235,27 +217,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trackmanager_works() {
+    fn multi_track_analyzer_works() {
         let tags = ["8k", "16k", "22k05", "24k", "44k1", "48k", "stereo_48k"];
         let id_list: Vec<usize> = (0..tags.len()).collect();
         let mut path_list: Vec<String> = tags
             .iter()
             .take(6)
-            .map(|x| format!("../samples/sample_{}.wav", x))
+            .map(|x| format!("../../samples/sample_{}.wav", x))
             .collect();
-        path_list.push("../samples/stereo/sample_48k.wav".into());
+        path_list.push("../../samples/stereo/sample_48k.wav".into());
         let mut tracklist = TrackList::new();
-        let mut tm = TrackManager::new();
+        let mut analyzer = MultiTrackAnalyzer::new();
         let added_ids = tracklist.add_tracks(id_list[0..3].to_owned(), path_list[0..3].to_owned());
-        tm.add_tracks(&tracklist, &added_ids);
+        analyzer.add_tracks(&tracklist, &added_ids);
         assert_eq!(&added_ids, &id_list[0..3]);
         let added_ids = tracklist.add_tracks(id_list[3..].to_owned(), path_list[3..].to_owned());
-        tm.add_tracks(&tracklist, &added_ids);
+        analyzer.add_tracks(&tracklist, &added_ids);
         assert_eq!(&added_ids, &id_list[3..]);
         assert_eq!(tracklist.all_ids().len(), id_list.len());
 
-        assert_eq!(tm.spec_imgs.len(), 0);
-        let mut updated_ids: Vec<usize> = tm
+        assert_eq!(analyzer.spec_imgs.len(), 0);
+        let mut updated_ids: Vec<usize> = analyzer
             .apply_track_list_changes(&tracklist)
             .0
             .into_iter()
@@ -268,8 +250,8 @@ mod tests {
         dbg!(tracklist.filename(6));
 
         let removed_id_ch_tuples = tracklist.remove_tracks(&[0]);
-        tm.remove_tracks(&tracklist, &removed_id_ch_tuples);
-        let (updated_ids, _) = tm.apply_track_list_changes(&tracklist);
+        analyzer.remove_tracks(&tracklist, &removed_id_ch_tuples);
+        let (updated_ids, _) = analyzer.apply_track_list_changes(&tracklist);
         assert!(updated_ids.is_empty());
     }
 }

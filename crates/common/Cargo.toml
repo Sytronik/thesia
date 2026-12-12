@@ -2,7 +2,7 @@
 authors = { workspace = true }
 description = "Thesia's common library"
 edition = { workspace = true }
-license-file = { workspace = true }
+license = { workspace = true }
 name = "thesia-common"
 repository = { workspace = true }
 version = { workspace = true }

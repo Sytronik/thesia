@@ -1,11 +1,7 @@
-// need to statically link OpenBLAS on Windows
-extern crate blas_src;
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use parking_lot::RwLock;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent, ipc::Response};
 #[cfg(target_os = "macos")]
@@ -13,16 +9,15 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_store::StoreExt;
 
 mod context_menu;
-mod core;
 mod interface;
 mod menu;
 mod os;
 mod player;
 
-use core::*;
 use interface::*;
 use player::PlayerCommand;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags, WindowExt};
+use thesia_core::*;
 
 #[cfg(all(
     any(windows, unix),
@@ -33,13 +28,7 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags, WindowExt};
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-static TRACK_LIST: LazyLock<RwLock<TrackList>> = LazyLock::new(|| RwLock::new(TrackList::new()));
-static TM: LazyLock<RwLock<TrackManager>> = LazyLock::new(|| RwLock::new(TrackManager::new()));
-static RENDER_TILE_CACHE: LazyLock<RwLock<RenderTileCache>> =
-    LazyLock::new(|| RwLock::new(RenderTileCache::default()));
-
-// TODO: prevent making mistake not to update the values below. Maybe sth like auto-sync?
-static SPEC_SETTING: RwLock<SpecSetting> = RwLock::new(SpecSetting::new());
+static SESSION: LazyLock<MultiTrackSession> = LazyLock::new(MultiTrackSession::new);
 
 const OPEN_FILES_DIALOG_PATH_KEY: &str = "openFilesDialogPath";
 
@@ -52,19 +41,19 @@ fn is_dev() -> bool {
 fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSettings> {
     let user_settings = _get_user_settings(&app)?;
     let user_settings = {
-        let mut tracklist = TRACK_LIST.write();
-        let mut tm = TM.write();
+        let mut tracklist = SESSION.tracks.write();
+        let mut analyzer = SESSION.analyzer.write();
         if !tracklist.is_empty() {
             *tracklist = TrackList::new();
-            *tm = TrackManager::new();
+            *analyzer = MultiTrackAnalyzer::new();
         }
-        tm.set_colormap_length(&tracklist, (colormap_rgba.len() / 4) as u32);
+        analyzer.set_colormap_length(&tracklist, (colormap_rgba.len() / 4) as u32);
         if let Some(setting) = &user_settings.spec_setting {
-            tm.set_setting(&tracklist, setting);
+            analyzer.set_setting(&tracklist, setting);
         }
         #[allow(non_snake_case)]
         if let Some(dB_range) = &user_settings.dB_range {
-            tm.set_dB_range(&tracklist, *dB_range as f32);
+            analyzer.set_dB_range(&tracklist, *dB_range as f32);
         }
         if let Some(mode) = &user_settings.common_guard_clipping {
             tracklist.set_common_guard_clipping(*mode);
@@ -73,19 +62,22 @@ fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSe
             tracklist.set_common_normalize(*target);
         }
         UserSettings {
-            spec_setting: tm.setting.clone(),
+            spec_setting: analyzer.setting.clone(),
             blend: user_settings.blend.unwrap_or(0.5),
-            dB_range: tm.dB_range as f64,
+            dB_range: analyzer.dB_range as f64,
             common_guard_clipping: tracklist.common_guard_clipping,
             common_normalize: serde_json::to_value(tracklist.common_normalize).unwrap(),
         }
     };
     {
-        let mut cache = RENDER_TILE_CACHE.write();
+        let mut cache = SESSION.tiles.write();
         cache.invalidate_all();
         cache.set_colormap(colormap_rgba);
     }
-    SPEC_SETTING.write().clone_from(&user_settings.spec_setting);
+    SESSION
+        .spec_setting
+        .write()
+        .clone_from(&user_settings.spec_setting);
 
     let settings_json = json!(user_settings);
     _set_user_settings(&app, settings_json, false)?;
@@ -182,14 +174,8 @@ async fn add_tracks(track_ids: Vec<u32>, paths: Vec<String>) -> Vec<u32> {
     assert!(!track_ids.is_empty() && track_ids.len() == paths.len());
 
     spawn_write_lock_task(move || {
-        let added_ids = TRACK_LIST
-            .write()
-            .add_tracks(track_ids.into_iter().map(|x| x as usize).collect(), paths);
-        {
-            let tracklist = TRACK_LIST.read();
-            TM.write().add_tracks(&tracklist, &added_ids);
-        }
-        RENDER_TILE_CACHE.write().invalidate_all();
+        let added_ids =
+            SESSION.add_tracks(track_ids.into_iter().map(|x| x as usize).collect(), paths);
         added_ids.iter().map(|&x| x as u32).collect()
     })
     .await
@@ -201,11 +187,14 @@ async fn reload_tracks(track_ids: Vec<u32>) -> Vec<u32> {
 
     spawn_write_lock_task(move || {
         let track_ids: Vec<_> = track_ids.into_iter().map(|x| x as usize).collect();
-        let (reloaded_ids, no_err_ids) = TRACK_LIST.write().reload_tracks(&track_ids);
-        let tracklist = TRACK_LIST.read();
-        TM.write().reload_tracks(&tracklist, &reloaded_ids);
+        let (reloaded_ids, no_err_ids) = SESSION.tracks.write().reload_tracks(&track_ids);
+        let tracklist = SESSION.tracks.read();
+        SESSION
+            .analyzer
+            .write()
+            .reload_tracks(&tracklist, &reloaded_ids);
         if !reloaded_ids.is_empty() {
-            RENDER_TILE_CACHE.write().invalidate_all();
+            SESSION.tiles.write().invalidate_all();
         }
         no_err_ids.into_iter().map(|x| x as u32).collect()
     })
@@ -217,32 +206,16 @@ async fn remove_tracks(track_ids: Vec<u32>) {
     assert!(!track_ids.is_empty());
 
     let track_ids: Vec<_> = track_ids.into_iter().map(|x| x as usize).collect();
-    let removed_id_ch_tuples = TRACK_LIST.write().remove_tracks(&track_ids);
-    RENDER_TILE_CACHE.write().invalidate_all();
-    rayon::spawn_fifo(move || {
-        let tracklist = TRACK_LIST.read();
-        TM.write().remove_tracks(&tracklist, &removed_id_ch_tuples);
-    });
+    spawn_write_lock_task(move || SESSION.remove_tracks(&track_ids)).await;
 }
 
 #[tauri::command]
 async fn apply_track_list_changes() -> Vec<String> {
-    let (id_ch_tuples, sr) = spawn_write_lock_task(move || {
-        let (updated_id_set, sr) = {
-            let tracklist = TRACK_LIST.read();
-            TM.write().apply_track_list_changes(&tracklist)
-        };
-        let updated_ids: Vec<usize> = updated_id_set.into_iter().collect();
-        (TRACK_LIST.read().id_ch_tuples_from(&updated_ids), sr)
-    })
-    .await;
+    let (id_ch_tuples, sr) = spawn_write_lock_task(|| SESSION.apply_changes()).await;
     let id_ch_strs = id_ch_tuples
         .iter()
         .map(|&(id, ch)| format_id_ch(id, ch))
         .collect();
-    if !id_ch_tuples.is_empty() {
-        RENDER_TILE_CACHE.write().invalidate_spectrogram();
-    }
     player::send(PlayerCommand::SetSr(sr)).await;
     id_ch_strs
 }
@@ -250,7 +223,7 @@ async fn apply_track_list_changes() -> Vec<String> {
 #[tauri::command]
 #[allow(non_snake_case)]
 fn get_dB_range() -> f64 {
-    TM.read().dB_range as f64
+    SESSION.analyzer.read().dB_range as f64
 }
 
 #[tauri::command]
@@ -258,16 +231,19 @@ fn get_dB_range() -> f64 {
 async fn set_dB_range(dB_range: f64) {
     assert!(dB_range > 0.);
     spawn_write_lock_task(move || {
-        let tracklist = TRACK_LIST.read();
-        TM.write().set_dB_range(&tracklist, dB_range as f32)
+        let tracklist = SESSION.tracks.read();
+        SESSION
+            .analyzer
+            .write()
+            .set_dB_range(&tracklist, dB_range as f32)
     })
     .await;
-    RENDER_TILE_CACHE.write().invalidate_spectrogram();
+    SESSION.tiles.write().invalidate_spectrogram();
 }
 
 #[tauri::command]
 fn get_spec_setting() -> SpecSetting {
-    SPEC_SETTING.read().clone()
+    SESSION.spec_setting.read().clone()
 }
 
 #[tauri::command]
@@ -275,95 +251,64 @@ async fn set_spec_setting(spec_setting: SpecSetting) {
     assert!(spec_setting.win_ms > 0.);
     assert!(spec_setting.t_overlap >= 1);
     assert!(spec_setting.f_overlap >= 1);
-    SPEC_SETTING.write().clone_from(&spec_setting);
+    SESSION.spec_setting.write().clone_from(&spec_setting);
     spawn_write_lock_task(move || {
-        let tracklist = TRACK_LIST.read();
-        TM.write().set_setting(&tracklist, &spec_setting)
+        let tracklist = SESSION.tracks.read();
+        SESSION
+            .analyzer
+            .write()
+            .set_setting(&tracklist, &spec_setting)
     })
     .await;
-    RENDER_TILE_CACHE.write().invalidate_spectrogram();
+    SESSION.tiles.write().invalidate_spectrogram();
 }
 
 #[tauri::command]
 fn get_common_guard_clipping() -> GuardClippingMode {
-    TRACK_LIST.read().common_guard_clipping
+    SESSION.tracks.read().common_guard_clipping
 }
 
 #[tauri::command]
 async fn set_common_guard_clipping(mode: GuardClippingMode) {
     spawn_write_lock_task(move || {
-        TRACK_LIST.write().set_common_guard_clipping(mode);
-        let tracklist = TRACK_LIST.read();
-        TM.write().update_all_specs_imgs(&tracklist);
+        SESSION.tracks.write().set_common_guard_clipping(mode);
+        let tracklist = SESSION.tracks.read();
+        SESSION.analyzer.write().update_all_specs_imgs(&tracklist);
     })
     .await;
-    RENDER_TILE_CACHE.write().invalidate_all();
+    SESSION.tiles.write().invalidate_all();
     _refresh_track_player().await;
 }
 
 #[tauri::command]
 fn get_common_normalize() -> NormalizeTarget {
-    TRACK_LIST.read().common_normalize
+    SESSION.tracks.read().common_normalize
 }
 
 #[tauri::command]
 async fn set_common_normalize(target: NormalizeTarget) {
     spawn_write_lock_task(move || {
-        TRACK_LIST.write().set_common_normalize(target);
-        let tracklist = TRACK_LIST.read();
-        TM.write().update_all_specs_imgs(&tracklist);
+        SESSION.tracks.write().set_common_normalize(target);
+        let tracklist = SESSION.tracks.read();
+        SESSION.analyzer.write().update_all_specs_imgs(&tracklist);
     })
     .await;
-    RENDER_TILE_CACHE.write().invalidate_all();
+    SESSION.tiles.write().invalidate_all();
     _refresh_track_player().await;
 }
 
 #[tauri::command]
 fn get_audio_render_metadata(id_ch_str: String) -> tauri::Result<Option<AudioRenderMetadata>> {
-    let (id, ch) = parse_id_ch_str(&id_ch_str)?;
-    let tracklist = TRACK_LIST.read();
-    let Some(track) = tracklist.get(id) else {
-        return Ok(None);
-    };
-    let (wav, is_clipped) = track.channel_for_drawing(ch);
-    let tm = TM.read();
-    let spectrogram_shape = tm
-        .get_spectrogram((id, ch))
-        .map(|spectrogram| (spectrogram.shape()[0], spectrogram.shape()[1]));
-    Ok(Some(RENDER_TILE_CACHE.read().metadata(
-        wav.as_slice().unwrap(),
-        track.sr(),
-        track.sec(),
-        is_clipped,
-        spectrogram_shape,
-    )))
+    Ok(SESSION.get_audio_render_metadata(parse_id_ch_str(&id_ch_str)?)?)
 }
 
 #[tauri::command]
 fn get_waveform_tile(id_ch_str: String, level: u32, tile_index: u32) -> tauri::Result<Response> {
-    let (id, ch) = parse_id_ch_str(&id_ch_str)?;
-    let tracklist = TRACK_LIST.read();
-    let track = tracklist
-        .get(id)
-        .ok_or_else(|| anyhow::anyhow!("Track {id} does not exist"))?;
-    let (wav, _) = track.channel_for_drawing(ch);
-    let (revision, cached) = RENDER_TILE_CACHE
-        .read()
-        .cached_waveform_tile(id, ch, level, tile_index);
-    if let Some(bytes) = cached {
-        return Ok(Response::new(bytes));
-    }
-
-    let bytes = core::encode_waveform_tile(wav.as_slice().unwrap(), revision, level, tile_index);
-    RENDER_TILE_CACHE.write().store_waveform_tile(
-        id,
-        ch,
-        revision,
+    Ok(Response::new(SESSION.get_waveform_tile(
+        parse_id_ch_str(&id_ch_str)?,
         level,
         tile_index,
-        bytes.clone(),
-    );
-    Ok(Response::new(bytes))
+    )?))
 }
 
 #[tauri::command]
@@ -374,23 +319,19 @@ fn get_spectrogram_tile(
     tile_x: u32,
     tile_y: u32,
 ) -> tauri::Result<Response> {
-    let (id, ch) = parse_id_ch_str(&id_ch_str)?;
-    let tm = TM.read();
-    let spectrogram = tm
-        .get_spectrogram((id, ch))
-        .ok_or_else(|| anyhow::anyhow!("Spectrogram {id_ch_str} does not exist"))?;
-    Ok(Response::new(RENDER_TILE_CACHE.read().spectrogram_tile(
-        spectrogram,
+    Ok(Response::new(SESSION.get_spectrogram_tile(
+        parse_id_ch_str(&id_ch_str)?,
         level_x,
         level_y,
         tile_x,
         tile_y,
-    )))
+    )?))
 }
 
 #[tauri::command]
 fn find_id_by_path(path: String) -> i32 {
-    TRACK_LIST
+    SESSION
+        .tracks
         .read()
         .find_id_by_path(&path)
         .map_or(-1, |id| id as i32)
@@ -398,7 +339,7 @@ fn find_id_by_path(path: String) -> i32 {
 
 #[tauri::command]
 async fn get_limiter_gain(track_id: u32) -> Option<Vec<f32>> {
-    let tracklist = TRACK_LIST.read();
+    let tracklist = SESSION.tracks.read();
     tracklist
         .get(track_id as usize)
         .and_then(|track| track.guard_clipping_gain())
@@ -408,28 +349,29 @@ async fn get_limiter_gain(track_id: u32) -> Option<Vec<f32>> {
 #[tauri::command]
 #[allow(non_snake_case)]
 fn get_max_dB() -> JsonNumber {
-    TM.read().max_dB.into()
+    SESSION.analyzer.read().max_dB.into()
 }
 
 #[tauri::command]
 #[allow(non_snake_case)]
 fn get_min_dB() -> JsonNumber {
-    TM.read().min_dB.into()
+    SESSION.analyzer.read().min_dB.into()
 }
 
 #[tauri::command]
 fn get_max_track_hz() -> f64 {
-    TM.read().max_sr as f64 / 2.
+    SESSION.analyzer.read().max_sr as f64 / 2.
 }
 
 #[tauri::command]
 fn get_longest_track_length_sec() -> f64 {
-    TRACK_LIST.read().max_sec
+    SESSION.tracks.read().max_sec
 }
 
 #[tauri::command]
 fn get_channel_counts(track_id: u32) -> u32 {
-    TRACK_LIST
+    SESSION
+        .tracks
         .read()
         .get(track_id as usize)
         .map_or(0, |track| track.n_ch() as u32)
@@ -437,7 +379,8 @@ fn get_channel_counts(track_id: u32) -> u32 {
 
 #[tauri::command]
 fn get_length_sec(track_id: u32) -> f64 {
-    TRACK_LIST
+    SESSION
+        .tracks
         .read()
         .get(track_id as usize)
         .map_or(0., |track| track.sec())
@@ -445,7 +388,8 @@ fn get_length_sec(track_id: u32) -> f64 {
 
 #[tauri::command]
 fn get_sample_rate(track_id: u32) -> u32 {
-    TRACK_LIST
+    SESSION
+        .tracks
         .read()
         .get(track_id as usize)
         .map_or(0, |track| track.sr())
@@ -453,7 +397,8 @@ fn get_sample_rate(track_id: u32) -> u32 {
 
 #[tauri::command]
 fn get_format_info(track_id: u32) -> AudioFormatInfo {
-    TRACK_LIST
+    SESSION
+        .tracks
         .read()
         .get(track_id as usize)
         .map_or_else(Default::default, |track| track.format_info.clone())
@@ -461,7 +406,8 @@ fn get_format_info(track_id: u32) -> AudioFormatInfo {
 
 #[tauri::command]
 fn get_global_lufs(track_id: u32) -> JsonNumber {
-    TRACK_LIST
+    SESSION
+        .tracks
         .read()
         .get(track_id as usize)
         .map_or(f64::NEG_INFINITY, |track| track.stats().global_lufs)
@@ -471,7 +417,8 @@ fn get_global_lufs(track_id: u32) -> JsonNumber {
 #[tauri::command]
 #[allow(non_snake_case)]
 fn get_rms_dB(track_id: u32) -> JsonNumber {
-    TRACK_LIST
+    SESSION
+        .tracks
         .read()
         .get(track_id as usize)
         .map_or(f32::NEG_INFINITY, |track| track.stats().rms_dB)
@@ -481,7 +428,8 @@ fn get_rms_dB(track_id: u32) -> JsonNumber {
 #[tauri::command]
 #[allow(non_snake_case)]
 fn get_max_peak_dB(track_id: u32) -> JsonNumber {
-    TRACK_LIST
+    SESSION
+        .tracks
         .read()
         .get(track_id as usize)
         .map_or(f32::NEG_INFINITY, |track| track.stats().max_peak_dB)
@@ -490,7 +438,7 @@ fn get_max_peak_dB(track_id: u32) -> JsonNumber {
 
 #[tauri::command]
 async fn get_guard_clip_stats(track_id: u32) -> serde_json::Value {
-    let tracklist = TRACK_LIST.read();
+    let tracklist = SESSION.tracks.read();
     let mode = tracklist.common_guard_clipping;
     let prefix = mode.to_string();
     match tracklist.get(track_id as usize) {
@@ -508,7 +456,8 @@ async fn get_guard_clip_stats(track_id: u32) -> serde_json::Value {
 
 #[tauri::command]
 fn get_path(track_id: u32) -> String {
-    TRACK_LIST
+    SESSION
+        .tracks
         .read()
         .get(track_id as usize)
         .map_or_else(String::new, |track| track.path_string())
@@ -516,7 +465,7 @@ fn get_path(track_id: u32) -> String {
 
 #[tauri::command]
 fn get_file_name(track_id: u32) -> String {
-    TRACK_LIST.read().filename(track_id as usize).to_owned()
+    SESSION.tracks.read().filename(track_id as usize).to_owned()
 }
 
 #[tauri::command]
@@ -528,7 +477,7 @@ async fn set_volume_dB(volume_dB: f64) {
 #[tauri::command]
 async fn set_track_player(track_id: u32, sec: Option<f64>) {
     let track_id = track_id as usize;
-    if TRACK_LIST.read().has(track_id) {
+    if SESSION.tracks.read().has(track_id) {
         player::send(PlayerCommand::SetTrack((Some(track_id), sec))).await;
     }
 }
@@ -554,8 +503,7 @@ async fn _refresh_track_player() {
 }
 
 fn _get_project_root() -> PathBuf {
-    let curr_dir = std::env::current_dir().unwrap();
-    curr_dir.parent().unwrap().to_owned()
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
 #[cfg(any(windows, target_os = "linux"))]

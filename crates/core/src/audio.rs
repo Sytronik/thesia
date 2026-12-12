@@ -262,6 +262,13 @@ impl AudioFormatInfo {
 pub fn open_audio_file(
     path: impl AsRef<Path>,
 ) -> Result<(Array2<f32>, AudioFormatInfo), SymphoniaError> {
+    open_audio_file_until(path, || false)
+}
+
+pub(crate) fn open_audio_file_until(
+    path: impl AsRef<Path>,
+    cancelled: impl Fn() -> bool,
+) -> Result<(Array2<f32>, AudioFormatInfo), SymphoniaError> {
     let path = path.as_ref();
     let src = fs::File::open(path)?;
 
@@ -324,6 +331,13 @@ pub fn open_audio_file(
     let mut total_packets_byte = 0;
     // The decode loop.
     loop {
+        if cancelled() {
+            return Err(SymphoniaError::IoError(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Audio import cancelled",
+            )));
+        }
+
         // Get the next packet from the media format.
         let packet = match format.next_packet() {
             Ok(Some(packet)) => packet,
@@ -331,17 +345,7 @@ pub fn open_audio_file(
                 // Reached the end of the stream.
                 break;
             }
-            Err(SymphoniaError::ResetRequired) => {
-                // The track list has been changed. Re-examine it and create a new set of decoders,
-                // then restart the decode loop. This is an advanced feature and it is not
-                // unreasonable to consider this "the end." As of v0.5.0, the only usage of this is
-                // for chained OGG physical streams.
-                unimplemented!();
-            }
-            Err(err) => {
-                // A unrecoverable error occurred, halt decoding.
-                panic!("{}", err);
-            }
+            Err(err) => return Err(err),
         };
 
         // Consume any new metadata that has been read since the last packet.
@@ -402,10 +406,7 @@ pub fn open_audio_file(
                 );
                 continue;
             }
-            Err(err) => {
-                // An unrecoverable error occured, halt decoding.
-                panic!("{}", err);
-            }
+            Err(err) => return Err(err),
         }
     }
 
@@ -466,8 +467,8 @@ mod tests {
     #[test]
     fn open_audio_works() {
         let paths = [
-            "../samples/sample_48k.wav",
-            "../samples/sample_48k_wav_no_extension",
+            "../../samples/sample_48k.wav",
+            "../../samples/sample_48k_wav_no_extension",
         ];
         let format_infos = [
             AudioFormatInfo {

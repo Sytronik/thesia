@@ -1,6 +1,8 @@
 [workspace]
 members = [
-  "src-common",
+  "crates/common",
+  "crates/core",
+  "crates/napi",
   "src-tauri",
   "src-wasm",
 ]
@@ -17,7 +19,7 @@ authors = [
   "KwonWonpyo <commi1106@naver.com>",
 ]
 edition = "2024"
-license-file = "../LICENSE"
+license = "MIT"
 repository = "https://github.com/Sytronik/thesia"
 version = "0.1.0"
 
