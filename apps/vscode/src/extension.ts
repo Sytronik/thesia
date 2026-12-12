@@ -1,0 +1,478 @@
+import * as vscode from "vscode";
+import { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import { basename, extname, join } from "node:path";
+import { createRequire } from "node:module";
+import { performance } from "node:perf_hooks";
+import type { AnalysisConfig, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
+import {
+  MAX_TILE_REQUESTS,
+  UPLOAD_CHUNK_BYTES,
+  type HostMessage,
+  type ImportError,
+  type NapiOperation,
+  type Request,
+  type WebviewMessage,
+} from "@thesia/vscode-protocol";
+
+const napiOperationKinds = {
+  add: "addTrack",
+  remove: "removeTrack",
+  metadata: "getMetadata",
+  waveform: "getWaveform",
+  spectrogram: "getSpectrogram",
+} as const satisfies Record<Exclude<NapiOperation["kind"], "config">, string>;
+
+function toNapiOperation(operation: NapiOperation) {
+  if (operation.kind === "config") {
+    return {
+      kind: "setAnalysisConfig" as const,
+      specSetting: operation.specSetting,
+      dBRange: operation.dBRange,
+    };
+  }
+  return { ...operation, kind: napiOperationKinds[operation.kind] };
+}
+
+interface NapiSession {
+  execute(operation: ReturnType<typeof toNapiOperation>): Promise<string | Buffer>;
+  close(): void;
+}
+
+type Upload = {
+  directory: string;
+  path: string;
+  name: string;
+  size: number;
+  received: number;
+  file: FileHandle;
+};
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+class ThesiaPanel implements vscode.Disposable {
+  readonly #tracks = new Map<string, AudioTrack>();
+  readonly #tempTracks = new Map<number, string>();
+  readonly #uploads = new Map<string, Upload>();
+  readonly #errors: ImportError[] = [];
+  readonly #startedAt = performance.now();
+  #napi: NapiSession | undefined;
+  #resolveReady!: (error: string | null) => void;
+  readonly #ready = new Promise<string | null>((resolve) => {
+    this.#resolveReady = resolve;
+  });
+  #client = "";
+  #closed = false;
+  #nextId = 0;
+  #revision = 0;
+  #position: TimelinePosition | undefined;
+  #mutations = Promise.resolve();
+  #pendingMutations = 0;
+  readonly #activeTiles = new Set<Promise<unknown>>();
+  #tileBytes = 0;
+  #tileCount = 0;
+  #tileLatency = 0;
+  #firstRendered = false;
+  #config: AnalysisConfig = {
+    specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Mel" },
+    dBRange: 100,
+  };
+
+  constructor(
+    readonly panel: vscode.WebviewPanel,
+    extensionUri: vscode.Uri,
+    readonly output: vscode.OutputChannel,
+  ) {
+    const webview = panel.webview;
+    const root = vscode.Uri.joinPath(extensionUri, "dist", "webview");
+    webview.options = { enableScripts: true, localResourceRoots: [root] };
+    webview.onDidReceiveMessage((message: WebviewMessage) => {
+      void this.#receive(message).catch((error) => output.appendLine(errorText(error)));
+    });
+    panel.onDidChangeViewState(() => {
+      if (!panel.visible) {
+        void this.#cancelUploads().catch((error) => output.appendLine(errorText(error)));
+      } else {
+        this.#publish();
+      }
+    });
+    panel.onDidDispose(() => this.dispose());
+    const html = readFileSync(vscode.Uri.joinPath(root, "index.html").fsPath, "utf8");
+    webview.html = html
+      .replace(
+        "<!-- csp -->",
+        `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${webview.cspSource} 'wasm-unsafe-eval'; connect-src ${webview.cspSource}; style-src ${webview.cspSource} 'unsafe-inline'; font-src ${webview.cspSource}; img-src ${webview.cspSource} data: blob:;">`,
+      )
+      .replaceAll(
+        /(src|href)="\.\/([^"]+)"/g,
+        (_, attribute: string, asset: string) =>
+          `${attribute}="${webview.asWebviewUri(vscode.Uri.joinPath(root, asset))}"`,
+      );
+  }
+
+  #post(message: HostMessage) {
+    if (!this.#closed && this.#client === message.client) {
+      void this.panel.webview.postMessage(message);
+    }
+  }
+
+  #publish() {
+    this.#post({
+      client: this.#client,
+      snapshot: {
+        tracks: [...this.#tracks.values()],
+        position: this.#position,
+        config: this.#config,
+        revision: this.#revision,
+        busy: this.#pendingMutations > 0,
+        uploadDestination: vscode.env.remoteName ? `${hostname()} (${tmpdir()})` : tmpdir(),
+      },
+    });
+  }
+
+  #enqueue(work: () => Promise<void>) {
+    this.#pendingMutations += 1;
+    this.#publish();
+    const task = this.#mutations
+      .then(async () => {
+        if (!this.#closed) await work();
+      })
+      .finally(() => {
+        this.#pendingMutations -= 1;
+        this.#publish();
+      });
+    this.#mutations = task.catch(() => {});
+    return task;
+  }
+
+  append(uris: (vscode.Uri | string)[]) {
+    return this.#enqueue(async () => {
+      const initializationError = await this.#ready;
+      for (const input of uris) {
+        if (this.#closed) break;
+        const source = input.toString();
+        try {
+          if (initializationError) throw new Error(initializationError);
+          const uri = typeof input === "string" ? vscode.Uri.parse(input, true) : input;
+          if (!["file", "vscode-remote"].includes(uri.scheme)) {
+            throw new Error("Select an audio file accessible to the extension host.");
+          }
+          await this.#add(source, uri.fsPath, basename(uri.fsPath), uri.fsPath);
+        } catch (error) {
+          this.#report({ source, message: errorText(error) });
+        }
+      }
+    });
+  }
+
+  #report(error: ImportError) {
+    if (this.#closed) return;
+    this.#errors.push(error);
+    if (this.#errors.length > 100) this.#errors.shift();
+    this.#post({ client: this.#client, errors: [...this.#errors] });
+    this.output.appendLine(`${error.source}: ${error.message}`);
+  }
+
+  async #add(key: string, path: string, name: string, source: string, directory?: string) {
+    if (this.#tracks.has(key)) return;
+    const id = this.#nextId++;
+    const track = (await this.#execute({ kind: "add", id, path })) as Pick<
+      AudioTrack,
+      "channels" | "duration" | "sampleRate"
+    >;
+    if (this.#closed) return;
+    this.#tracks.set(key, { ...track, id, name, source });
+    if (directory) this.#tempTracks.set(id, directory);
+    this.#revision += 1;
+    this.#publish();
+  }
+
+  async #execute(operation: NapiOperation) {
+    if (!this.#napi) throw new Error("The thesia session is still starting.");
+    const result = await this.#napi.execute(toNapiOperation(operation));
+    if (typeof result === "string") return JSON.parse(result) as unknown;
+    return Uint8Array.from(result).buffer;
+  }
+
+  async #receive({ client, requestId, request }: WebviewMessage) {
+    if (this.#closed) return;
+    try {
+      if (request.kind === "ready") {
+        if (!this.#napi) {
+          // The addon is loaded by the workspace extension host, including on Remote SSH.
+          const addon = createRequire(__filename)("./thesia.node") as {
+            NapiSession: new (colormap: Buffer) => NapiSession;
+          };
+          this.#napi = new addon.NapiSession(Buffer.from(request.colormap));
+        }
+        this.#resolveReady(null);
+        this.#client = client;
+        this.#publish();
+        this.#post({ client, errors: [...this.#errors] });
+      } else if (request.kind !== "viewerError" && this.#client !== client) {
+        return;
+      }
+      const value = await this.#dispatch(request, client);
+      this.#post({ client, requestId, value });
+    } catch (error) {
+      if (request.kind === "ready") {
+        this.#client = client;
+        this.#resolveReady(errorText(error));
+      }
+      this.#post({ client, requestId, error: errorText(error) });
+    }
+  }
+
+  async #dispatch(request: Request, client: string) {
+    switch (request.kind) {
+      case "ready":
+        return;
+      case "position":
+        this.#position = request.position;
+        return;
+      case "viewerError":
+        this.#resolveReady(request.message);
+        return;
+      case "pickFiles": {
+        const selected = await vscode.window.showOpenDialog({
+          canSelectMany: true,
+          openLabel: "Open in Thesia",
+        });
+        if (selected) await this.append(selected);
+        return;
+      }
+      case "importUris":
+        await this.append(request.uris);
+        return;
+      case "uploadStart": {
+        if (
+          this.#uploads.has(request.upload) ||
+          !Number.isSafeInteger(request.size) ||
+          request.size <= 0
+        ) {
+          throw new Error("Invalid audio upload.");
+        }
+        const directory = await mkdtemp(join(tmpdir(), "thesia-"));
+        const path = join(directory, `audio${extname(basename(request.name))}`);
+        try {
+          const file = await open(path, "wx", 0o600);
+          if (this.#closed || !this.panel.visible || this.#client !== client) {
+            await file.close();
+            throw new Error("The upload was cancelled.");
+          }
+          this.#uploads.set(request.upload, {
+            directory,
+            path,
+            name: request.name,
+            file,
+            size: request.size,
+            received: 0,
+          });
+        } catch (error) {
+          await rm(directory, { recursive: true, force: true });
+          throw error;
+        }
+        return;
+      }
+      case "uploadChunk": {
+        const upload = this.#uploads.get(request.upload);
+        if (!upload) throw new Error("Upload cancelled.");
+        try {
+          if (request.base64.length > Math.ceil(UPLOAD_CHUNK_BYTES / 3) * 4)
+            throw new Error("Upload chunk is too large.");
+          const chunk = Buffer.from(request.base64, "base64");
+          if (chunk.length > UPLOAD_CHUNK_BYTES || upload.received + chunk.length > upload.size) {
+            throw new Error("Invalid upload size.");
+          }
+          let offset = 0;
+          while (offset < chunk.length) {
+            const { bytesWritten } = await upload.file.write(chunk, offset, chunk.length - offset);
+            if (!bytesWritten) throw new Error("The upload could not be written.");
+            offset += bytesWritten;
+          }
+          upload.received += chunk.length;
+        } catch (error) {
+          await this.#cancelUpload(request.upload);
+          throw error;
+        }
+        return;
+      }
+      case "uploadFinish": {
+        const upload = this.#uploads.get(request.upload);
+        if (!upload) throw new Error("Upload cancelled.");
+        this.#uploads.delete(request.upload);
+        let imported = false;
+        try {
+          await upload.file.close();
+          if (upload.received !== upload.size) throw new Error("Upload is incomplete.");
+          await this.#enqueue(async () => {
+            await this.#add(
+              `upload:${request.upload}`,
+              upload.path,
+              upload.name,
+              `Uploaded from this computer · ${upload.name}`,
+              upload.directory,
+            );
+            imported = !this.#closed;
+          });
+        } finally {
+          if (!imported) await rm(upload.directory, { recursive: true, force: true });
+        }
+        return;
+      }
+      case "uploadCancel":
+        await this.#cancelUpload(request.upload);
+        return;
+      case "remove":
+        await this.#enqueue(async () => {
+          const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
+          if (!entry) return;
+          await this.#execute(request);
+          this.#tracks.delete(entry[0]);
+          this.#revision += 1;
+          const directory = this.#tempTracks.get(request.id);
+          if (directory) {
+            await rm(directory, { recursive: true, force: true });
+            this.#tempTracks.delete(request.id);
+          }
+        });
+        return;
+      case "config":
+        await this.#enqueue(async () => {
+          await this.#execute(request);
+          this.#config = { specSetting: request.specSetting, dBRange: request.dBRange };
+          this.#revision += 1;
+        });
+        return;
+      case "metadata":
+        await this.#mutations;
+        if (this.#closed || !this.panel.visible || this.#client !== client) return null;
+        return this.#execute(request);
+      case "waveform":
+      case "spectrogram": {
+        while (this.#activeTiles.size >= MAX_TILE_REQUESTS) {
+          await Promise.race([...this.#activeTiles].map((work) => work.catch(() => {})));
+        }
+        const start = performance.now();
+        const work = this.#mutations.then(async () => {
+          if (this.#closed || !this.panel.visible || this.#client !== client) return null;
+          const tile = await this.#execute(request);
+          if (tile instanceof ArrayBuffer && this.panel.visible && this.#client === client) {
+            this.#tileBytes += tile.byteLength;
+            this.#tileCount += 1;
+            this.#tileLatency += performance.now() - start;
+            if (this.#tileCount % 32 === 0) this.#logMetrics();
+          }
+          return tile;
+        });
+        this.#activeTiles.add(work);
+        try {
+          return await work;
+        } finally {
+          this.#activeTiles.delete(work);
+        }
+      }
+      case "tileTiming":
+        this.output.appendLine(
+          `Webview tile round trip: ${(request.milliseconds / request.count).toFixed(1)} ms mean across ${request.count} replies.`,
+        );
+        return;
+      case "firstRender":
+        if (!this.#firstRendered) {
+          this.#firstRendered = true;
+          this.output.appendLine(
+            `First tile rendered at ${request.milliseconds.toFixed(1)} ms after webview startup (${(performance.now() - this.#startedAt).toFixed(1)} ms since tab opened).`,
+          );
+          this.#logMetrics();
+        }
+        return;
+    }
+  }
+
+  async #cancelUpload(key: string) {
+    const upload = this.#uploads.get(key);
+    if (!upload) return;
+    this.#uploads.delete(key);
+    try {
+      await upload.file.close();
+    } finally {
+      await rm(upload.directory, { recursive: true, force: true });
+    }
+  }
+
+  async #cancelUploads() {
+    await Promise.all([...this.#uploads.keys()].map((key) => this.#cancelUpload(key)));
+  }
+
+  #logMetrics() {
+    const rssMiB = process.memoryUsage().rss / 1024 ** 2;
+    this.output.appendLine(
+      `Tiles: ${this.#tileCount}, binary bytes: ${this.#tileBytes}, mean host response: ${(this.#tileLatency / Math.max(1, this.#tileCount)).toFixed(1)} ms, extension host RSS: ${rssMiB.toFixed(1)} MiB.`,
+    );
+  }
+
+  dispose() {
+    if (this.#closed) return;
+    this.#logMetrics();
+    this.#closed = true;
+    this.#resolveReady("Thesia session closed");
+    this.#napi?.close();
+    this.#napi = undefined;
+    void Promise.all([
+      this.#cancelUploads(),
+      this.#mutations.then(() =>
+        Promise.all(
+          [...this.#tempTracks.values()].map((directory) =>
+            rm(directory, { recursive: true, force: true }),
+          ),
+        ),
+      ),
+    ]).catch((error) => this.output.appendLine(errorText(error)));
+    this.#tracks.clear();
+  }
+}
+
+export function activate(context: vscode.ExtensionContext) {
+  const output = vscode.window.createOutputChannel("Thesia");
+  let thesiaPanel: ThesiaPanel | undefined;
+  context.subscriptions.push(
+    output,
+    vscode.window.registerCustomEditorProvider("thesia.panel", {
+      openCustomDocument(uri) {
+        return { uri, dispose() {} };
+      },
+      resolveCustomEditor(document, panel) {
+        const editor = new ThesiaPanel(panel, context.extensionUri, output);
+        // The webview must be shown before it can initialize the napi session.
+        void editor.append([document.uri]).catch((error) => output.appendLine(errorText(error)));
+      },
+    } satisfies vscode.CustomReadonlyEditorProvider),
+    vscode.commands.registerCommand(
+      "thesia.open",
+      async (uri?: vscode.Uri, selection?: vscode.Uri[]) => {
+        const uris = selection?.length
+          ? selection
+          : uri
+            ? [uri]
+            : await vscode.window.showOpenDialog({ canSelectMany: true });
+        if (!uris?.length) return;
+        if (!thesiaPanel) {
+          const panel = vscode.window.createWebviewPanel(
+            "thesia.panel",
+            "Thesia",
+            vscode.ViewColumn.Active,
+          );
+          thesiaPanel = new ThesiaPanel(panel, context.extensionUri, output);
+          panel.onDidDispose(() => {
+            thesiaPanel = undefined;
+          });
+        } else {
+          thesiaPanel.panel.reveal();
+        }
+        await thesiaPanel.append(uris);
+      },
+    ),
+    { dispose: () => thesiaPanel?.panel.dispose() },
+  );
+}

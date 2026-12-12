@@ -1,0 +1,77 @@
+{
+  "name": "thesia",
+  "displayName": "Thesia",
+  "description": "Compare audio files on a shared waveform and spectrogram timeline.",
+  "version": "0.1.0",
+  "publisher": "Sytronik",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sytronik/thesia.git"
+  },
+  "main": "./dist/extension.cjs",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "categories": [
+    "Visualization"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "thesia.open",
+        "title": "Open in Thesia"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "thesia.open",
+          "when": "!explorerResourceIsFolder",
+          "group": "navigation@20"
+        }
+      ]
+    },
+    "customEditors": [
+      {
+        "viewType": "thesia.panel",
+        "displayName": "Thesia",
+        "selector": [
+          {
+            "filenamePattern": "*.aac"
+          },
+          {
+            "filenamePattern": "*.flac"
+          },
+          {
+            "filenamePattern": "*.m4a"
+          },
+          {
+            "filenamePattern": "*.mp3"
+          },
+          {
+            "filenamePattern": "*.oga"
+          },
+          {
+            "filenamePattern": "*.ogg"
+          },
+          {
+            "filenamePattern": "*.opus"
+          },
+          {
+            "filenamePattern": "*.wav"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
+  },
+  "files": [
+    "dist/**",
+    "README.md",
+    "LICENSE"
+  ]
+}
