@@ -1,7 +1,7 @@
 import { createContext } from "react";
 import type { BackendConstants } from "./api";
 
-export const DevicePixelRatioContext = createContext(1);
+export { DevicePixelRatioContext } from "@thesia/viewer/contexts";
 
 export const BackendConstantsContext = createContext<BackendConstants>({
   PLAY_JUMP_SEC: 0,

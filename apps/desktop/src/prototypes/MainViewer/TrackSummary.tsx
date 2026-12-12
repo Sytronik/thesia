@@ -4,7 +4,7 @@ import { Tooltip } from "react-tooltip";
 import useEvent from "react-use-event-hook";
 import { debounce } from "throttle-debounce";
 import styles from "./TrackSummary.module.scss";
-import { CHANNEL } from "src/prototypes/constants/tracks";
+import { CHANNEL } from "@thesia/viewer/prototypes/constants/tracks";
 import BackendAPI, { WasmAPI } from "src/api";
 
 const fetchData = async (trackId: number) => {

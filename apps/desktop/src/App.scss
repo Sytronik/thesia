@@ -1,7 +1,7 @@
-@use "styles/index.scss";
-@use "styles/variables/box-sizes";
-@use "styles/variables/colors";
-@use "styles/variables/typography";
+@use "../../../packages/viewer/src/styles/index.scss";
+@use "../../../packages/viewer/src/styles/variables/box-sizes";
+@use "../../../packages/viewer/src/styles/variables/colors";
+@use "../../../packages/viewer/src/styles/variables/typography";
 @import "overlayscrollbars/overlayscrollbars.css";
 
 // Type Selector Reset

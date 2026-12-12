@@ -10,7 +10,7 @@ import type { Identifier, XYCoord } from "dnd-core";
 import { DragSourceMonitor, useDrag, useDrop } from "react-dnd";
 import BackendAPI from "../../api";
 import styles from "./TrackInfo.module.scss";
-import { CHANNEL, VERTICAL_AXIS_PADDING } from "../constants/tracks";
+import { CHANNEL, VERTICAL_AXIS_PADDING } from "@thesia/viewer/prototypes/constants/tracks";
 import DndItemTypes from "../constants/DndItemTypes";
 import TrackSummary from "./TrackSummary";
 

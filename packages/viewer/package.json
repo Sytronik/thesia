@@ -1,0 +1,14 @@
+{
+  "name": "@thesia/viewer",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    "./*.scss": "./src/*.scss",
+    "./*": "./src/*.ts",
+    "./modules/AudioTrackViewport": "./src/modules/AudioTrackViewport.tsx",
+    "./modules/AxisCanvas": "./src/modules/AxisCanvas.tsx",
+    "./modules/Draggable": "./src/modules/Draggable.tsx",
+    "./prototypes/MainViewer/TimeAxis": "./src/prototypes/MainViewer/TimeAxis.tsx"
+  }
+}

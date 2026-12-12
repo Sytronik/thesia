@@ -2,17 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import useEvent from "react-use-event-hook";
 import { FreqScale, WasmAPI } from "src/api";
 import { listenMenuEditFreqLowerLimit, listenMenuEditFreqUpperLimit } from "src/api";
-import AxisCanvas from "src/modules/AxisCanvas";
-import { getAxisHeight, getAxisPos } from "src/modules/axis-canvas-utils";
-import styles from "src/modules/AxisCanvas.module.scss";
-import Draggable, { CursorStateInfo } from "src/modules/Draggable";
+import AxisCanvas from "@thesia/viewer/modules/AxisCanvas";
+import { getAxisHeight, getAxisPos } from "@thesia/viewer/modules/axis-canvas-utils";
+import styles from "@thesia/viewer/modules/AxisCanvas.module.scss";
+import Draggable, { CursorStateInfo } from "@thesia/viewer/modules/Draggable";
 import FloatingUserInput from "src/modules/FloatingUserInput";
 import {
   FREQ_CANVAS_WIDTH,
   FREQ_MARKER_POS,
   MIN_HZ_RANGE,
   VERTICAL_AXIS_PADDING,
-} from "src/prototypes/constants/tracks";
+} from "@thesia/viewer/prototypes/constants/tracks";
 
 type FreqAxisProps = {
   id: number;

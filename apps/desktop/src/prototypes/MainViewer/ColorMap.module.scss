@@ -1,6 +1,6 @@
-@use "../../styles/index.scss";
-@use "../../styles/mixins/typography";
-@use "../../styles/variables/box-sizes";
+@use "../../../../../packages/viewer/src/styles/index.scss";
+@use "../../../../../packages/viewer/src/styles/mixins/typography";
+@use "../../../../../packages/viewer/src/styles/variables/box-sizes";
 
 .colorMap {
   display: flex;

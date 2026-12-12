@@ -1,7 +1,7 @@
 import React, { useRef, useEffect } from "react";
 import useEvent from "react-use-event-hook";
 import { WasmAPI } from "src/api";
-import AxisCanvas from "src/modules/AxisCanvas";
+import AxisCanvas from "@thesia/viewer/modules/AxisCanvas";
 import ColorBarCanvas from "src/prototypes/MainViewer/ColorBarCanvas";
 import styles from "./ColorMap.module.scss";
 import {
@@ -10,7 +10,7 @@ import {
   DB_MARKER_POS,
   MIN_HEIGHT,
   VERTICAL_AXIS_PADDING,
-} from "../constants/tracks";
+} from "@thesia/viewer/prototypes/constants/tracks";
 
 type ColorMapProps = {
   height: number;

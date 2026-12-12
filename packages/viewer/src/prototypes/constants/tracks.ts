@@ -1,4 +1,4 @@
-import { getRGBA } from "src/utils/colorUtils";
+import { getRGBA } from "../../utils/colorUtils";
 import { WHITE, BG_COLOR_RGB, BORDER_COLOR } from "./colors";
 
 // keep ascending order

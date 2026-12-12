@@ -11,7 +11,7 @@ import rewindBackIcon from "src/assets/buttons/rewind-back.svg";
 import rewindForwardIcon from "src/assets/buttons/rewind-forward.svg";
 import skipToBeginningIcon from "src/assets/buttons/skip-to-beginning.svg";
 import volumeIcon from "src/assets/buttons/volume.svg";
-import { MIN_VOLUME_dB } from "../constants/tracks";
+import { MIN_VOLUME_dB } from "@thesia/viewer/prototypes/constants/tracks";
 import { BackendConstantsContext } from "src/contexts";
 
 type PlayerControlProps = {

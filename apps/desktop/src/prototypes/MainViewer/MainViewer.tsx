@@ -4,9 +4,9 @@ import useRefs from "src/hooks/useRefs";
 import AudioTrackViewport, {
   AudioTrackViewportRect,
   AudioTrackViewportRow,
-} from "src/modules/AudioTrackViewport";
+} from "@thesia/viewer/modules/AudioTrackViewport";
 import SplitView from "src/modules/SplitView";
-import useAxisMarkers from "src/hooks/useAxisMarkers";
+import useAxisMarkers from "@thesia/viewer/hooks/useAxisMarkers";
 import useEvent from "react-use-event-hook";
 import { useHotkeys } from "react-hotkeys-hook";
 import { DragDropEvent, getCurrentWindow } from "@tauri-apps/api/window";
@@ -22,7 +22,7 @@ import FreqAxis from "./FreqAxis";
 import Overview from "../Overview/Overview";
 import TrackInfo from "./TrackInfo";
 import TimeUnitSection from "./TimeUnitSection";
-import TimeAxis from "./TimeAxis";
+import TimeAxis from "@thesia/viewer/prototypes/MainViewer/TimeAxis";
 import TrackAddButtonSection from "./TrackAddButtonSection";
 import BackendAPI, { FreqScale, WasmAPI } from "../../api";
 import {
@@ -45,7 +45,7 @@ import {
   TINY_MARGIN,
   TIME_CANVAS_HEIGHT,
   AXIS_SPACE,
-} from "../constants/tracks";
+} from "@thesia/viewer/prototypes/constants/tracks";
 import { isApple } from "../../utils/osSpecifics";
 import TrackInfoDragLayer from "./TrackInfoDragLayer";
 import {

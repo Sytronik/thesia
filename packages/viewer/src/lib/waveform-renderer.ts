@@ -1,7 +1,7 @@
 import { Container, Mesh, MeshGeometry, Texture } from "pixi.js";
 
-import { AudioRenderMetadata } from "../api";
-import type { WaveformTile } from "../api";
+import type { AudioRenderMetadata } from "../api/host";
+import type { WaveformTile } from "../api/tiles";
 
 export const WAV_BORDER_COLOR = 0x000000;
 export const WAV_COLOR = 0x1389eb;
@@ -54,6 +54,7 @@ export const waveformTileRange = (
   level: number,
   startSec: number,
   endSec: number,
+  tilePadding = 1,
 ) => {
   const samplesPerBin = 2 ** level;
   const tileSpanSec = (metadata.waveformTileBins * samplesPerBin) / metadata.sampleRate;
@@ -62,8 +63,8 @@ export const waveformTileRange = (
     0,
   );
   return {
-    firstTile: Math.max(Math.floor(startSec / tileSpanSec) - 1, 0),
-    lastTile: Math.min(Math.floor(endSec / tileSpanSec) + 1, maxTile),
+    firstTile: Math.max(Math.floor(startSec / tileSpanSec) - tilePadding, 0),
+    lastTile: Math.min(Math.floor(endSec / tileSpanSec) + tilePadding, maxTile),
   };
 };
 

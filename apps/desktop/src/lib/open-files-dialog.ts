@@ -1,6 +1,6 @@
 import { message, open } from "@tauri-apps/plugin-dialog";
 import { path } from "@tauri-apps/api";
-import { SUPPORTED_TYPES } from "../prototypes/constants/tracks";
+import { SUPPORTED_TYPES } from "@thesia/viewer/prototypes/constants/tracks";
 import BackendAPI, {
   enableEditMenu,
   disableEditMenu,

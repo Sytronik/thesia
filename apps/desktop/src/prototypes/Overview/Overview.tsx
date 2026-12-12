@@ -3,8 +3,8 @@ import useEvent from "react-use-event-hook";
 
 import { DevicePixelRatioContext } from "src/contexts";
 import styles from "./Overview.module.scss";
-import { OVERVIEW_LENS_STYLE, OVERVIEW_MAX_CH } from "../constants/tracks";
-import Draggable, { CursorStateInfo } from "../../modules/Draggable";
+import { OVERVIEW_LENS_STYLE, OVERVIEW_MAX_CH } from "@thesia/viewer/prototypes/constants/tracks";
+import Draggable, { CursorStateInfo } from "@thesia/viewer/modules/Draggable";
 import OverviewWaveformViewport from "./OverviewWaveformViewport";
 
 const { OUT_LENS_FILL_STYLE, LENS_STROKE_STYLE, LINE_WIDTH, RESIZE_CURSOR } = OVERVIEW_LENS_STYLE;

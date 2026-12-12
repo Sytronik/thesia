@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, forwardRef, useImperativeHandle } from "react";
 import useEvent from "react-use-event-hook";
-import { DEFAULT_RANGE_COLOR } from "src/prototypes/constants/colors";
+import { DEFAULT_RANGE_COLOR } from "@thesia/viewer/prototypes/constants/colors";
 import styles from "./FloatRangeInput.module.scss";
 
 type FloatRangeInputProps = {

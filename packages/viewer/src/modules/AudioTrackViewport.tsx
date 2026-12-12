@@ -2,8 +2,10 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { Application, Container, Graphics, Rectangle, Sprite, type Texture } from "pixi.js";
 import useEvent from "react-use-event-hook";
 
-import BackendAPI, { AudioRenderMetadata, FreqScale, type WaveformTile, WasmAPI } from "../api";
-import { DevicePixelRatioContext } from "../contexts";
+import type { AudioRenderMetadata, FreqScale } from "../api/host";
+import type { WaveformTile } from "../api/tiles";
+import WasmAPI from "../api/wasm-wrapper";
+import { DevicePixelRatioContext, useTileHost } from "../contexts";
 import { GpuTextureCache, WaveformTileCache } from "../lib/audio-render-tiles";
 import {
   clamp,
@@ -69,6 +71,7 @@ type Props = {
   registerRenderRequest: (requestRender: (() => void) | null) => void;
   refreshToken: string;
   layoutRevision: number;
+  onFirstRender?: () => void;
 };
 
 type TooltipInfo = { left: number; top: number; lines: string[] };
@@ -111,6 +114,9 @@ function AudioTrackViewport(props: Props) {
     refreshToken,
     layoutRevision,
   } = props;
+  const backend = useTileHost();
+  const rowOverscan = backend.maxConcurrentTiles ? 0 : rowHeight;
+  const tilePadding = backend.maxConcurrentTiles ? 0 : 1;
   const devicePixelRatio = useContext(DevicePixelRatioContext);
   const host = useRef<HTMLDivElement>(null);
   const app = useRef<Application | null>(null);
@@ -132,6 +138,9 @@ function AudioTrackViewport(props: Props) {
   const renderFrameRef = useRef<FrameRequestCallback | null>(null);
   const latestProps = useRef(props);
   const visibleRowsKey = useRef("");
+  const requestViewport = useRef("");
+  const hasTile = useRef(false);
+  const firstRenderReported = useRef(false);
   const [metadata, setMetadata] = useState(new Map<string, AudioRenderMetadata>());
   const [sceneRevision, setSceneRevision] = useState(0);
   const [tooltip, setTooltip] = useState<TooltipInfo | null>(null);
@@ -180,7 +189,6 @@ function AudioTrackViewport(props: Props) {
     const pixi = new Application();
     const textures = textureCache.current;
     const wavTiles = waveformTiles.current;
-    const requests = pending.current;
     const compositeTextures = waveformCompositeTextures.current;
     const initReady = pixi
       .init({
@@ -223,7 +231,6 @@ function AudioTrackViewport(props: Props) {
       tileRequestRevision.current += 1;
       textures.clear();
       wavTiles.clear();
-      requests.clear();
       if (app.current === pixi) {
         compositeTextures.forEach((texture) => texture.destroy(true));
         compositeTextures.clear();
@@ -249,7 +256,7 @@ function AudioTrackViewport(props: Props) {
     const requestRevision = ++metadataRequestRevision.current;
     void Promise.all(
       rowIds.map(
-        async (idChStr) => [idChStr, await BackendAPI.getAudioRenderMetadata(idChStr)] as const,
+        async (idChStr) => [idChStr, await backend.getAudioRenderMetadata(idChStr)] as const,
       ),
     )
       .then((entries) => {
@@ -262,7 +269,6 @@ function AudioTrackViewport(props: Props) {
         waveformTiles.current.clear();
         waveformLevels.current.clear();
         waveformFadeSprites.current.clear();
-        pending.current.clear();
         tileRequestRevision.current += 1;
         metadataRef.current = next;
         setMetadata(next);
@@ -312,18 +318,38 @@ function AudioTrackViewport(props: Props) {
     (idChStr: string, rowMetadata: AudioRenderMetadata, level: number, tileIndex: number) => {
       const key = waveformKey(idChStr, rowMetadata.waveformRevision, level, tileIndex);
       if (waveformTiles.current.get(key)) return;
-      if (pending.current.has(key)) return;
+      if (
+        pending.current.has(key) ||
+        pending.current.size >= (backend.maxConcurrentTiles ?? Infinity)
+      )
+        return;
       pending.current.add(key);
       const requestRevision = tileRequestRevision.current;
-      void BackendAPI.getWaveformTile(idChStr, level, tileIndex)
+      const viewport = requestViewport.current;
+      void backend
+        .getWaveformTile(idChStr, level, tileIndex)
         .then((tile) => {
-          if (requestRevision !== tileRequestRevision.current) return;
+          if (
+            requestRevision !== tileRequestRevision.current ||
+            viewport !== requestViewport.current
+          )
+            return;
           if (metadataRef.current.get(idChStr)?.waveformRevision !== tile.revision) return;
           waveformTiles.current.set(key, tile);
+          hasTile.current = true;
           setSceneRevision((revision) => revision + 1);
         })
         .catch((error) => console.error("Failed to fetch waveform tile", error))
-        .finally(() => pending.current.delete(key));
+        .finally(() => {
+          pending.current.delete(key);
+          if (
+            backend.maxConcurrentTiles &&
+            (viewport !== requestViewport.current ||
+              requestRevision !== tileRequestRevision.current)
+          ) {
+            setSceneRevision((revision) => revision + 1);
+          }
+        });
     },
   );
 
@@ -347,19 +373,39 @@ function AudioTrackViewport(props: Props) {
       if (textureCache.current.get(key)) {
         return;
       }
-      if (pending.current.has(key)) return;
+      if (
+        pending.current.has(key) ||
+        pending.current.size >= (backend.maxConcurrentTiles ?? Infinity)
+      )
+        return;
       pending.current.add(key);
       const requestRevision = tileRequestRevision.current;
-      void BackendAPI.getSpectrogramTile(idChStr, levelX, levelY, tileX, tileY)
+      const viewport = requestViewport.current;
+      void backend
+        .getSpectrogramTile(idChStr, levelX, levelY, tileX, tileY)
         .then((tile) => {
-          if (requestRevision !== tileRequestRevision.current) return;
+          if (
+            requestRevision !== tileRequestRevision.current ||
+            viewport !== requestViewport.current
+          )
+            return;
           if (metadataRef.current.get(idChStr)?.spectrogramRevision !== tile.revision) return;
           if (tile.width === 0 || tile.height === 0) return;
           textureCache.current.set(key, tile);
+          hasTile.current = true;
           setSceneRevision((revision) => revision + 1);
         })
         .catch((error) => console.error("Failed to fetch spectrogram tile", error))
-        .finally(() => pending.current.delete(key));
+        .finally(() => {
+          pending.current.delete(key);
+          if (
+            backend.maxConcurrentTiles &&
+            (viewport !== requestViewport.current ||
+              requestRevision !== tileRequestRevision.current)
+          ) {
+            setSceneRevision((revision) => revision + 1);
+          }
+        });
     },
   );
 
@@ -440,13 +486,20 @@ function AudioTrackViewport(props: Props) {
       const scaleY = 2 ** levelY;
       const lodHeight = Math.ceil(rowMetadata.spectrogramHeight / scaleY);
       const maxTileY = Math.max(Math.ceil(lodHeight / tileSize) - 1, 0);
-      const firstTileX = Math.max(Math.floor((startSec * basePxPerSec) / scaleX / tileSize) - 1, 0);
+      const firstTileX = Math.max(
+        Math.floor((startSec * basePxPerSec) / scaleX / tileSize) - tilePadding,
+        0,
+      );
       const lastTileX = Math.min(
-        Math.floor(((startSec + width / pxPerSec) * basePxPerSec) / scaleX / tileSize) + 1,
+        Math.floor(((startSec + width / pxPerSec) * basePxPerSec) / scaleX / tileSize) +
+          tilePadding,
         maxTileX,
       );
-      const firstTileY = Math.max(Math.floor(sourceTop / scaleY / tileSize) - 1, 0);
-      const lastTileY = Math.min(Math.floor(sourceBottom / scaleY / tileSize) + 1, maxTileY);
+      const firstTileY = Math.max(Math.floor(sourceTop / scaleY / tileSize) - tilePadding, 0);
+      const lastTileY = Math.min(
+        Math.floor(sourceBottom / scaleY / tileSize) + tilePadding,
+        maxTileY,
+      );
       for (let tileY = firstTileY; tileY <= lastTileY; tileY += 1) {
         for (let tileX = firstTileX; tileX <= lastTileX; tileX += 1) {
           const key = spectrogramKey(
@@ -483,7 +536,9 @@ function AudioTrackViewport(props: Props) {
     return rows
       .filter((row) => {
         const rowY = HEADER_HEIGHT + row.top - scrollTop + VERTICAL_AXIS_PADDING;
-        return !row.hidden && rowY + imageHeight >= -rowHeight && rowY <= rect.height + rowHeight;
+        return (
+          !row.hidden && rowY + imageHeight >= -rowOverscan && rowY <= rect.height + rowOverscan
+        );
       })
       .map(({ idChStr }) => idChStr)
       .join(",");
@@ -530,6 +585,17 @@ function AudioTrackViewport(props: Props) {
   });
 
   const redrawRows = useEvent(() => {
+    if (backend.maxConcurrentTiles) {
+      requestViewport.current = [
+        getVisibleRowsKey(),
+        startSec,
+        pxPerSec,
+        width,
+        imageHeight,
+        ...hzRange,
+        blend,
+      ].join(":");
+    }
     const pixi = app.current;
     const layer = rowLayer.current;
     const rect = getViewportRect();
@@ -545,8 +611,8 @@ function AudioTrackViewport(props: Props) {
       const viewportRowY = HEADER_HEIGHT + rowY - scrollTop;
       if (
         row.hidden ||
-        viewportRowY + imageHeight < -rowHeight ||
-        viewportRowY > rect.height + rowHeight
+        viewportRowY + imageHeight < -rowOverscan ||
+        viewportRowY > rect.height + rowOverscan
       )
         return;
       const rowMetadata = metadata.get(row.idChStr);
@@ -582,6 +648,7 @@ function AudioTrackViewport(props: Props) {
           level,
           startSec,
           startSec + width / pxPerSec,
+          tilePadding,
         );
         const loadedTiles: WaveformTile[] = [];
         for (let tileIndex = firstTile; tileIndex <= lastTile; tileIndex += 1) {
@@ -734,6 +801,10 @@ function AudioTrackViewport(props: Props) {
         }
       }
       pixi.render();
+      if (hasTile.current && !firstRenderReported.current && current.onFirstRender) {
+        firstRenderReported.current = true;
+        current.onFirstRender();
+      }
       textureCache.current.releaseUploadedResources();
     }
     if (latestProps.current.isPlaying || showLoadingIndicator || hasWaveformFade) {

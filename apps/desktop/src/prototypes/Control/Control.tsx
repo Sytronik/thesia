@@ -19,8 +19,8 @@ import {
   MIN_COMMON_NORMALIZE_dB,
   MIN_WIN_MILLISEC,
   T_OVERLAP_VALUES,
-} from "../constants/tracks";
-import { BLEND_RANGE_COLOR } from "../constants/colors";
+} from "@thesia/viewer/prototypes/constants/tracks";
+import { BLEND_RANGE_COLOR } from "@thesia/viewer/prototypes/constants/colors";
 
 type ControlProps = {
   specSetting: SpecSetting;

@@ -1,6 +1,6 @@
 import { BufferImageSource, Texture } from "pixi.js";
 
-import type { SpectrogramTile, WaveformTile } from "../api";
+import type { SpectrogramTile, WaveformTile } from "../api/tiles";
 
 type TextureCacheEntry = {
   texture: Texture;

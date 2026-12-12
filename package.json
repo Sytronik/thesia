@@ -66,6 +66,7 @@
     "wasm-pack@0.15.0": true
   },
   "workspaces": [
-    "apps/desktop"
+    "apps/desktop",
+    "packages/*"
   ]
 }

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { MarkerDrawOption, Markers } from "../api";
+import { MarkerDrawOption, Markers } from "../api/wasm-wrapper";
 
 type ThrottledSetMarkersParams = {
   scaleTable: TickScaleTable;

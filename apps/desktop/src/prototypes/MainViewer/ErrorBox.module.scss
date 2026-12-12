@@ -1,8 +1,8 @@
-@use "../../styles/index.scss";
-@use "../../styles/mixins/buttons";
-@use "../../styles/variables/colors";
-@use "../../styles/variables/layout";
-@use "../../styles/variables/typography";
+@use "../../../../../packages/viewer/src/styles/index.scss";
+@use "../../../../../packages/viewer/src/styles/mixins/buttons";
+@use "../../../../../packages/viewer/src/styles/variables/colors";
+@use "../../../../../packages/viewer/src/styles/variables/layout";
+@use "../../../../../packages/viewer/src/styles/variables/typography";
 
 // error box
 .errorBox {

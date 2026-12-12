@@ -9,7 +9,7 @@ import React, {
 } from "react";
 import useEvent from "react-use-event-hook";
 import { useOverlayScrollbar } from "src/hooks/useOverlayScrollbars";
-import { AXIS_SPACE } from "src/prototypes/constants/tracks";
+import { AXIS_SPACE } from "@thesia/viewer/prototypes/constants/tracks";
 import styles from "./SplitView.module.scss";
 
 const MARGIN = 2;

@@ -1,13 +1,9 @@
 import React, { forwardRef, useMemo } from "react";
 import useEvent from "react-use-event-hook";
-import { WasmAPI } from "src/api";
-import AxisCanvas from "src/modules/AxisCanvas";
-import Draggable, { CursorStateInfo } from "src/modules/Draggable";
-import {
-  HORIZONTAL_AXIS_PADDING,
-  TIME_CANVAS_HEIGHT,
-  TIME_MARKER_POS,
-} from "src/prototypes/constants/tracks";
+import WasmAPI, { type Markers } from "../../api/wasm-wrapper";
+import AxisCanvas from "../../modules/AxisCanvas";
+import Draggable, { CursorStateInfo } from "../../modules/Draggable";
+import { HORIZONTAL_AXIS_PADDING, TIME_CANVAS_HEIGHT, TIME_MARKER_POS } from "../constants/tracks";
 
 type TimeAxisProps = {
   width: number;

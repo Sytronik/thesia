@@ -13,7 +13,7 @@ import { useHotkeys } from "react-hotkeys-hook";
 import Control from "./prototypes/Control/Control";
 import MainViewer from "./prototypes/MainViewer/MainViewer";
 import PlayerControl from "./prototypes/PlayerControl/PlayerControl";
-import { SUPPORTED_TYPES } from "./prototypes/constants/tracks";
+import { SUPPORTED_TYPES } from "@thesia/viewer/prototypes/constants/tracks";
 import useTracks from "./hooks/useTracks";
 import useSelectedTracks from "./hooks/useSelectedTracks";
 import { DevicePixelRatioProvider } from "./context-providers";

@@ -1,3 +1,4 @@
+import { desktopViewerHost } from "src/api/viewer-host";
 import { useRef, useState, useEffect } from "react";
 import { difference } from "src/utils/arrayUtils";
 import useEvent from "react-use-event-hook";
@@ -88,7 +89,9 @@ function useTracks(userSettings: UserSettings) {
           return trackIds.length + i;
         });
 
-        const addedIds = await BackendAPI.addTracks(newIds, newPaths);
+        const addedIds = await desktopViewerHost.addTracks(
+          newPaths.map((path, i) => ({ id: newIds[i], path })),
+        );
         if (addedIds.length) {
           setTrackIds((prevTrackIds) => {
             if (index === null) {
@@ -156,7 +159,7 @@ function useTracks(userSettings: UserSettings) {
 
     addToWaitingIds(ids);
     try {
-      await BackendAPI.removeTracks(ids);
+      await desktopViewerHost.removeTracks(ids);
     } catch (err) {
       console.error("Could not remove track", err);
       alert("Could not remove track");
@@ -193,7 +196,7 @@ function useTracks(userSettings: UserSettings) {
 
   const setSpecSetting = useEvent(async (v: SpecSetting) => {
     setIsLoading(true);
-    await BackendAPI.setSpecSetting(v);
+    await desktopViewerHost.updateConfig({ specSetting: v });
     const specSetting = await BackendAPI.getSpecSetting();
     setCurrentSpecSetting(specSetting);
     await BackendAPI.setUserSettings({ specSetting });
@@ -208,7 +211,7 @@ function useTracks(userSettings: UserSettings) {
 
   const setdBRange = useEvent(async (v: number) => {
     setIsLoading(true);
-    await BackendAPI.setdBRange(v);
+    await desktopViewerHost.updateConfig({ dBRange: v });
     const dBRange = await BackendAPI.getdBRange();
     setCurrentdBRange(dBRange);
     await BackendAPI.setUserSettings({ dBRange });

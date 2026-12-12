@@ -10,10 +10,11 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import useEvent from "react-use-event-hook";
-import { DevicePixelRatioContext } from "../contexts";
+import { DevicePixelRatioContext, useTileHost } from "../contexts";
 import { AXIS_STYLE } from "../prototypes/constants/tracks";
 import styles from "./AxisCanvas.module.scss";
-import BackendAPI, { AxisKind } from "../api";
+import type { AxisKind } from "../api/host";
+import type { Markers } from "../api/wasm-wrapper";
 
 const { LINE_WIDTH, TICK_COLOR, LABEL_COLOR, LABEL_FONT } = AXIS_STYLE;
 
@@ -70,6 +71,7 @@ const AxisCanvas = forwardRef(
       onClick,
       formatTooltip,
     } = props;
+    const backend = useTileHost();
     const devicePixelRatio = useContext(DevicePixelRatioContext);
     const canvasElem = useRef<HTMLCanvasElement | null>(null);
     const bgColor = useRef<string>("");
@@ -350,7 +352,7 @@ const AxisCanvas = forwardRef(
           style={{ width, height }}
           onContextMenu={(e) => {
             e.preventDefault();
-            BackendAPI.showAxisContextMenu(className, id);
+            void backend.showAxisContextMenu?.(className, id);
           }}
           onClick={onClick}
           onMouseEnter={onTooltipMouseMove}

@@ -1,4 +1,4 @@
-import { HexCode, HexCodeColorMap, RGBColorMap } from "src/utils/colorUtils";
+import { HexCode, HexCodeColorMap, RGBColorMap } from "../../utils/colorUtils";
 
 /* Color System */
 // must consistent with color-system.scss

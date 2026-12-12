@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import useEvent from "react-use-event-hook";
 import { WasmAPI } from "src/api";
-import AxisCanvas from "src/modules/AxisCanvas";
-import { getAxisHeight } from "src/modules/axis-canvas-utils";
-import styles from "src/modules/AxisCanvas.module.scss";
-import Draggable, { CursorStateInfo } from "src/modules/Draggable";
+import AxisCanvas from "@thesia/viewer/modules/AxisCanvas";
+import { getAxisHeight } from "@thesia/viewer/modules/axis-canvas-utils";
+import styles from "@thesia/viewer/modules/AxisCanvas.module.scss";
+import Draggable, { CursorStateInfo } from "@thesia/viewer/modules/Draggable";
 import FloatingUserInput from "src/modules/FloatingUserInput";
 import {
   AMP_CANVAS_WIDTH,
@@ -14,7 +14,7 @@ import {
   MAX_ABS_AMP_RANGE,
   VERTICAL_AXIS_PADDING,
   MIN_DIST_FROM_0_FOR_DRAG,
-} from "../constants/tracks";
+} from "@thesia/viewer/prototypes/constants/tracks";
 import { listenMenuEditAmpRange } from "../../api";
 
 type AmpAxisProps = {

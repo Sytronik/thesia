@@ -14,7 +14,7 @@ import init, {
   formatTimeAxisTooltip,
   formatNumberLabel,
 } from "thesia-wasm-module";
-import { FreqScale } from "./backend-wrapper";
+import { FreqScale } from "./host";
 
 let wasmInitialized = false;
 

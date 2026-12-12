@@ -4,7 +4,7 @@ import useEvent from "react-use-event-hook";
 
 import BackendAPI, { AudioRenderMetadata, type WaveformTile } from "../../api";
 import { DevicePixelRatioContext } from "../../contexts";
-import { WaveformTileCache } from "../../lib/audio-render-tiles";
+import { WaveformTileCache } from "@thesia/viewer/lib/audio-render-tiles";
 import {
   destroyPixiChildren,
   renderWaveformTiles,
@@ -13,7 +13,7 @@ import {
   waveformTileRange,
   WAV_CLIPPING_COLOR,
   WAV_COLOR,
-} from "../../lib/waveform-renderer";
+} from "@thesia/viewer/lib/waveform-renderer";
 
 const WAVEFORM_TILE_BUDGET_BYTES = 8 * 1024 * 1024;
 const OVERVIEW_CH_GAP_HEIGHT = 1;
