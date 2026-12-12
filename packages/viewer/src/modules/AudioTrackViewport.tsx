@@ -138,7 +138,8 @@ function AudioTrackViewport(props: Props) {
   const renderFrameRef = useRef<FrameRequestCallback | null>(null);
   const latestProps = useRef(props);
   const visibleRowsKey = useRef("");
-  const requestViewport = useRef("");
+  const visibleTileKeys = useRef(new Set<string>());
+  const queuedTiles = useRef(new Map<string, () => Promise<boolean>>());
   const hasTile = useRef(false);
   const firstRenderReported = useRef(false);
   const [metadata, setMetadata] = useState(new Map<string, AudioRenderMetadata>());
@@ -189,6 +190,8 @@ function AudioTrackViewport(props: Props) {
     const pixi = new Application();
     const textures = textureCache.current;
     const wavTiles = waveformTiles.current;
+    const visibleKeys = visibleTileKeys.current;
+    const tileQueue = queuedTiles.current;
     const compositeTextures = waveformCompositeTextures.current;
     const initReady = pixi
       .init({
@@ -229,6 +232,8 @@ function AudioTrackViewport(props: Props) {
     return () => {
       disposed = true;
       tileRequestRevision.current += 1;
+      visibleKeys.clear();
+      tileQueue.clear();
       textures.clear();
       wavTiles.clear();
       if (app.current === pixi) {
@@ -269,7 +274,7 @@ function AudioTrackViewport(props: Props) {
         waveformTiles.current.clear();
         waveformLevels.current.clear();
         waveformFadeSprites.current.clear();
-        tileRequestRevision.current += 1;
+        queuedTiles.current.clear();
         metadataRef.current = next;
         setMetadata(next);
       })
@@ -314,98 +319,75 @@ function AudioTrackViewport(props: Props) {
     [],
   );
 
-  const requestWaveformTile = useEvent(
-    (idChStr: string, rowMetadata: AudioRenderMetadata, level: number, tileIndex: number) => {
-      const key = waveformKey(idChStr, rowMetadata.waveformRevision, level, tileIndex);
-      if (waveformTiles.current.get(key)) return;
-      if (
-        pending.current.has(key) ||
-        pending.current.size >= (backend.maxConcurrentTiles ?? Infinity)
-      )
-        return;
+  const drainTileQueue = useEvent(function drain() {
+    const limit = backend.maxConcurrentTiles ?? Infinity;
+    for (const [key, loadTile] of queuedTiles.current) {
+      if (pending.current.size >= limit) break;
+      queuedTiles.current.delete(key);
       pending.current.add(key);
-      const requestRevision = tileRequestRevision.current;
-      const viewport = requestViewport.current;
-      void backend
-        .getWaveformTile(idChStr, level, tileIndex)
-        .then((tile) => {
-          if (
-            requestRevision !== tileRequestRevision.current ||
-            viewport !== requestViewport.current
-          )
-            return;
-          if (metadataRef.current.get(idChStr)?.waveformRevision !== tile.revision) return;
-          waveformTiles.current.set(key, tile);
-          hasTile.current = true;
-          setSceneRevision((revision) => revision + 1);
-        })
-        .catch((error) => console.error("Failed to fetch waveform tile", error))
-        .finally(() => {
-          pending.current.delete(key);
-          if (
-            backend.maxConcurrentTiles &&
-            (viewport !== requestViewport.current ||
-              requestRevision !== tileRequestRevision.current)
-          ) {
+      void loadTile()
+        .then((cached) => {
+          if (cached && visibleTileKeys.current.has(key)) {
             setSceneRevision((revision) => revision + 1);
           }
+        })
+        .catch((error) => console.error("Failed to fetch audio tile", key, error))
+        .finally(() => {
+          pending.current.delete(key);
+          drain();
         });
+    }
+  });
+
+  const queueTile = useEvent((key: string, loadTile: () => Promise<boolean>) => {
+    if (pending.current.has(key)) return;
+    queuedTiles.current.set(key, loadTile);
+    drainTileQueue();
+  });
+
+  const requestWaveformTile = useEvent(
+    (key: string, idChStr: string, revision: number, level: number, tileIndex: number) => {
+      queueTile(key, async () => {
+        const requestRevision = tileRequestRevision.current;
+        const tile = await backend.getWaveformTile(idChStr, level, tileIndex);
+        if (
+          requestRevision !== tileRequestRevision.current ||
+          tile.revision !== revision ||
+          metadataRef.current.get(idChStr)?.waveformRevision !== revision
+        ) {
+          return false;
+        }
+        waveformTiles.current.set(key, tile);
+        return true;
+      });
     },
   );
 
   const requestSpectrogramTile = useEvent(
     (
+      key: string,
       idChStr: string,
-      rowMetadata: AudioRenderMetadata,
+      revision: number,
       levelX: number,
       levelY: number,
       tileX: number,
       tileY: number,
     ) => {
-      const key = spectrogramKey(
-        idChStr,
-        rowMetadata.spectrogramRevision,
-        levelX,
-        levelY,
-        tileX,
-        tileY,
-      );
-      if (textureCache.current.get(key)) {
-        return;
-      }
-      if (
-        pending.current.has(key) ||
-        pending.current.size >= (backend.maxConcurrentTiles ?? Infinity)
-      )
-        return;
-      pending.current.add(key);
-      const requestRevision = tileRequestRevision.current;
-      const viewport = requestViewport.current;
-      void backend
-        .getSpectrogramTile(idChStr, levelX, levelY, tileX, tileY)
-        .then((tile) => {
-          if (
-            requestRevision !== tileRequestRevision.current ||
-            viewport !== requestViewport.current
-          )
-            return;
-          if (metadataRef.current.get(idChStr)?.spectrogramRevision !== tile.revision) return;
-          if (tile.width === 0 || tile.height === 0) return;
-          textureCache.current.set(key, tile);
-          hasTile.current = true;
-          setSceneRevision((revision) => revision + 1);
-        })
-        .catch((error) => console.error("Failed to fetch spectrogram tile", error))
-        .finally(() => {
-          pending.current.delete(key);
-          if (
-            backend.maxConcurrentTiles &&
-            (viewport !== requestViewport.current ||
-              requestRevision !== tileRequestRevision.current)
-          ) {
-            setSceneRevision((revision) => revision + 1);
-          }
-        });
+      queueTile(key, async () => {
+        const requestRevision = tileRequestRevision.current;
+        const tile = await backend.getSpectrogramTile(idChStr, levelX, levelY, tileX, tileY);
+        if (
+          requestRevision !== tileRequestRevision.current ||
+          tile.revision !== revision ||
+          metadataRef.current.get(idChStr)?.spectrogramRevision !== revision ||
+          tile.width === 0 ||
+          tile.height === 0
+        ) {
+          return false;
+        }
+        textureCache.current.set(key, tile);
+        return true;
+      });
     },
   );
 
@@ -510,11 +492,21 @@ function AudioTrackViewport(props: Props) {
             tileX,
             tileY,
           );
+          visibleTileKeys.current.add(key);
           const cachedTexture = textureCache.current.get(key);
           if (!cachedTexture) {
-            requestSpectrogramTile(row.idChStr, rowMetadata, levelX, levelY, tileX, tileY);
+            requestSpectrogramTile(
+              key,
+              row.idChStr,
+              rowMetadata.spectrogramRevision,
+              levelX,
+              levelY,
+              tileX,
+              tileY,
+            );
             continue;
           }
+          hasTile.current = true;
           const { texture, originX, originY } = cachedTexture;
           const sprite = new Sprite(texture);
           sprite.x = ((originX * scaleX) / basePxPerSec - startSec) * pxPerSec;
@@ -585,17 +577,9 @@ function AudioTrackViewport(props: Props) {
   });
 
   const redrawRows = useEvent(() => {
-    if (backend.maxConcurrentTiles) {
-      requestViewport.current = [
-        getVisibleRowsKey(),
-        startSec,
-        pxPerSec,
-        width,
-        imageHeight,
-        ...hzRange,
-        blend,
-      ].join(":");
-    }
+    // Rebuild the queue for the new viewport while allowing in-flight tiles to finish.
+    visibleTileKeys.current.clear();
+    queuedTiles.current.clear();
     const pixi = app.current;
     const layer = rowLayer.current;
     const rect = getViewportRect();
@@ -653,16 +637,18 @@ function AudioTrackViewport(props: Props) {
         const loadedTiles: WaveformTile[] = [];
         for (let tileIndex = firstTile; tileIndex <= lastTile; tileIndex += 1) {
           const key = waveformKey(row.idChStr, rowMetadata.waveformRevision, level, tileIndex);
+          visibleTileKeys.current.add(key);
           const tile = waveformTiles.current.get(key);
           if (!tile) {
             if (requestMissingTiles) {
-              requestWaveformTile(row.idChStr, rowMetadata, level, tileIndex);
+              requestWaveformTile(key, row.idChStr, rowMetadata.waveformRevision, level, tileIndex);
             }
             continue;
           }
           loadedTiles.push(tile);
         }
         if (loadedTiles.length === 0) return null;
+        hasTile.current = true;
         if (rowMetadata.isClipped) {
           renderWaveformTiles({
             layer: wavLayer,
