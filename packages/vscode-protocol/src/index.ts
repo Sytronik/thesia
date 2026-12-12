@@ -22,6 +22,11 @@ export type NapiOperation =
   | { kind: "remove"; id: number }
   | ({ kind: "config" } & AnalysisConfig);
 
+export type SpectrogramSettingsPatch = {
+  freqScale?: AnalysisConfig["specSetting"]["freqScale"];
+  dBRange?: AnalysisConfig["dBRange"];
+};
+
 export type Request =
   | { kind: "ready"; colormap: number[] }
   | { kind: "viewerError"; message: string }
@@ -33,7 +38,8 @@ export type Request =
   | { kind: "firstRender"; milliseconds: number }
   | { kind: "tileTiming"; count: number; milliseconds: number }
   | { kind: "position"; position: TimelinePosition }
-  | Exclude<NapiOperation, { kind: "add" }>;
+  | ({ kind: "config" } & SpectrogramSettingsPatch)
+  | Exclude<NapiOperation, { kind: "add" | "config" }>;
 
 export type WebviewMessage = { client: string; requestId: number; request: Request };
 

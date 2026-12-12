@@ -340,8 +340,15 @@ class ThesiaPanel implements vscode.Disposable {
         return;
       case "config":
         await this.#enqueue(async () => {
-          await this.#execute(request);
-          this.#config = { specSetting: request.specSetting, dBRange: request.dBRange };
+          const config = {
+            specSetting: {
+              ...this.#config.specSetting,
+              freqScale: request.freqScale ?? this.#config.specSetting.freqScale,
+            },
+            dBRange: request.dBRange ?? this.#config.dBRange,
+          };
+          await this.#execute({ kind: "config", ...config });
+          this.#config = config;
           this.#revision += 1;
         });
         return;
