@@ -9,8 +9,8 @@ use num_traits::{AsPrimitive, Float, FloatConst};
 use rayon::prelude::*;
 use realfft::{FftNum, num_complex::Complex};
 
-use super::super::utils::{Pad, PadMode};
-use super::super::windows::{WindowType, calc_normalized_win};
+use super::windows::{WindowType, calc_normalized_win};
+use crate::array::pad::{Pad, PadMode};
 use realfft::{RealFftPlanner, RealToComplex};
 
 pub fn perform_stft<'a, A>(

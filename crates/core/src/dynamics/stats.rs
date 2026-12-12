@@ -7,8 +7,8 @@ use ndarray_stats::MaybeNan;
 use num_traits::{AsPrimitive, Float};
 use rayon::prelude::*;
 
-use super::super::simd::{MinSIMD, abs_max, sum_squares};
-use super::super::utils::Planes;
+use crate::array::Planes;
+use crate::array::simd::{MinSIMD, abs_max, sum_squares};
 
 use super::decibel::DeciBel;
 use super::guardclipping::GuardClippingResult;

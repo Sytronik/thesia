@@ -6,7 +6,7 @@ use ndarray::prelude::*;
 use ndarray_stats::{MaybeNan, QuantileExt};
 use num_traits::{AsPrimitive, Float};
 
-use super::super::simd::ScalarMulSIMDInplace;
+use crate::array::simd::ScalarMulSIMDInplace;
 
 const AMIN_AMP_DEFAULT: f32 = 0.0;
 const AMIN_POWER_DEFAULT: f32 = 0.0;

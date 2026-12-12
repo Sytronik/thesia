@@ -9,7 +9,7 @@ use fast_image_resize::images::{TypedImage, TypedImageRef};
 use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer, pixels};
 use ndarray::ArrayView2;
 
-use super::simd::{find_min_max, sum as simd_sum};
+use super::array::simd::{find_min_max, sum as simd_sum};
 
 pub const WAVEFORM_TILE_BINS: usize = 1024;
 pub const SPECTROGRAM_TILE_SIZE: usize = 512;

@@ -5,17 +5,15 @@
 extern crate blas_src;
 
 mod analyzer;
+mod array;
 mod audio;
 mod dynamics;
 mod render_tiles;
 mod session;
-mod simd;
 mod spectrogram;
 mod track;
 mod tuple_hasher;
 mod utils;
-pub mod visualize;
-mod windows;
 
 pub use analyzer::MultiTrackAnalyzer;
 pub use audio::AudioFormatInfo;

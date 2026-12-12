@@ -4,10 +4,9 @@ use rayon::prelude::*;
 
 use crate::{
     IdCh, IdChArr, IdChMap, IdChVec, SpecSetting, TrackList,
-    simd::find_min_max,
-    spectrogram::{SpectrogramAnalyzer, SrWinNfft},
+    array::simd::find_min_max,
+    spectrogram::{SpectrogramAnalyzer, SrWinNfft, convert_spectrogram_to_img},
     tuple_hasher::TupleIntSet,
-    visualize,
 };
 
 #[readonly::make]
@@ -211,7 +210,7 @@ impl MultiTrackAnalyzer {
                         sr,
                         spec.shape()[1],
                     );
-                    let spec_img = visualize::convert_spectrogram_to_img(
+                    let spec_img = convert_spectrogram_to_img(
                         spec,
                         i_freq_range,
                         (self.min_dB, self.max_dB),
