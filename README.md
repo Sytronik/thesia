@@ -12,66 +12,62 @@ The core algorithms for rendering spectrograms and waveforms are not AI-generate
 
 ![design_draft](https://github.com/Sytronik/thesia/assets/61383377/938e0425-999f-408c-ae16-82ddf207bc63)
 
-## Build Setup
+## Develop the VS Code extension
 
-1. Install prerequisites
-   - Common
-     - [Rust](https://www.rust-lang.org/tools/install)
-     - [node.js](https://nodejs.org/en/download/current) >= v22
-       - The most recent version tested: v24.12.0
-   - macOS
-     - Xcode
-       - `xcode-select --install` to install Command Line Tools for Xcode
-   - Windows
-    - Webview2
-      - need to install only on Windows < 10
-      - see [Tauri's prerequisites](https://v2.tauri.app/ko/start/prerequisites/#webview2-%EC%84%A4%EC%B9%98)
-     - vcpkg & OpenBLAS
-       ```powershell
-       git clone https://github.com/microsoft/vcpkg
-       .\vcpkg\bootstrap-vcpkg.bat
-       .\vcpkg\vcpkg integrate install
-       # add vcpkg directory to PATH and restart the terminal, then run:
-       vcpkg install openblas:x64-windows-static openblas:x64-windows-static-md
-       ```
-   - Linux
-     - ALSA
-       - For Debian/Ubuntu: `sudo apt install libasound2-dev`
-2. Install npm packages & build
-   ```bash
-   # clone thesia repo & cd to the directory
-   npm install
-   npm run build:wasm
-   ```
+Install Rust stable and Node.js 22 or later, then run:
 
-## Run in Dev Mode
-
-```bash
-# if you need the WASM build for debugging, run `npm run build:wasm.debug` first
-npm run tauri dev
+```sh
+npm ci
+npm run dev
 ```
 
-### DevTools
+Press **F5** in VS Code to start the Extension Development Host. The launch
+configuration runs the same build before launch. Select audio files in Explorer
+and choose **Open in Thesia**. Rebuild and relaunch after changing the extension
+or addon.
 
-You can use the system webview's developer tools in dev mode.
+The extension host runs the Rust analysis and stores tracks for the lifetime of
+the Thesia tab. In Remote SSH, Explorer files are read on the SSH host.
+The local Webview displays the destination before uploading files dropped from
+the OS. Use **Open in Thesia** when VS Code omits Explorer resource URIs from a
+drop. The **Thesia** output channel reports first-render time, tile bytes,
+request latency at the host, and extension host RSS.
 
-#### React DevTools (for frontend)
-```bash
-npm install -g react-devtools
-npx react-devtools
-# run thesia in dev mode
+To package the first release target, run `npm run package:vscode` on Linux x64
+with a C build toolchain. CI builds on Ubuntu 22.04 and uploads
+`dist/thesia-linux-x64.vsix`. The addon links OpenBLAS statically. Install the
+VSIX in the SSH workspace from **Extensions: Install from VSIX…**.
+
+## Develop the Tauri desktop app
+
+Install the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+On Linux, also install ALSA and system OpenBLAS development packages
+(`libasound2-dev` and `libopenblas-dev` on Debian or Ubuntu). On Windows,
+install `openblas:x64-windows-static` and `openblas:x64-windows-static-md`
+through vcpkg.
+
+```sh
+npm ci
+npm run build:wasm
+npm run dev:desktop
+npm run build:desktop
 ```
 
-#### Tauri DevTools (for backend)
-When you run `npm run tauri dev`, the address of the Tauri devtools is displayed in the terminal (not the web console).
+Desktop bundles appear under `target/release/bundle`. The desktop app retains
+its native playback, file associations, and platform BLAS configuration.
+Build the Linux VSIX and the desktop app through their respective commands so
+Cargo resolves each artifact's BLAS features separately.
 
-## Packaging into an executable binary
+## Repository layout
 
-```bash
-npm run tauri build [--debug]
-```
+- `apps/vscode` contains the extension host and Webview entry point.
+- `apps/desktop` contains the Tauri app and desktop UI.
+- `packages/viewer` contains the shared Pixi viewport, time axis, host types, and tile decoders.
+- `packages/vscode-protocol` defines extension host and Webview messages.
+- `crates/core`, `crates/napi`, `crates/common`, and `crates/wasm` contain the shared analysis engine, Node bindings, shared Rust utilities, and axis WASM.
 
-The target binary is under `target/release/bundle/<os>/thesia.app`.
+Run `cargo test --workspace`, `npm run lint`, and `npm exec tsc` before
+requesting review. The TypeScript check needs the generated WASM package.
 
 ## Plan
 
