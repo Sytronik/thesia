@@ -14,7 +14,7 @@ The core algorithms for rendering spectrograms and waveforms are not AI-generate
 
 ## Develop the VS Code extension
 
-Install Rust stable and Node.js 22 or later, then run:
+Install Rust stable and Node.js 22.12 or later, then run:
 
 ```sh
 npm ci

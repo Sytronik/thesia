@@ -11,7 +11,7 @@
 
 ## Build, Test, and Development Commands
 
-- Install Node.js >= 22 and Rust stable, then run `npm ci`.
+- Install Node.js >= 22.12 and Rust stable, then run `npm ci`.
 - `npm run dev` builds the local VS Code extension, Webview, and addon. Use F5 to launch the Extension Development Host.
 - `npm run dev:desktop` and `npm run build:desktop` develop and package the desktop application. Build the WASM package before running the desktop dev server.
 - `npm run build:wasm` builds the shared WASM package. Use `npm run build:wasm.debug` for an unoptimized build.
