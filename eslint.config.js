@@ -49,7 +49,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/vite.config.ts"],
+    files: ["apps/vscode/src/extension.ts", "**/vite.config.ts", "scripts/*.mjs"],
     languageOptions: { globals: globals.node },
   },
   prettier,
