@@ -1,0 +1,63 @@
+.timeline {
+  --track-label-width: clamp(8rem, 25vw, 15rem);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+}
+
+.controls input {
+  min-width: 0;
+  flex: 1;
+}
+
+.axis {
+  padding-left: var(--track-label-width);
+  flex: none;
+  overflow: hidden;
+}
+
+.scroll {
+  display: grid;
+  grid-template-columns: var(--track-label-width) minmax(0, 1fr);
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.canvasArea {
+  min-width: 0;
+}
+
+.track {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.name strong,
+.source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source {
+  color: var(--vscode-descriptionForeground);
+}
