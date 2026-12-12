@@ -3,8 +3,8 @@ members = [
   "crates/common",
   "crates/core",
   "crates/napi",
-  "src-tauri",
-  "src-wasm",
+  "apps/desktop/src-tauri",
+  "crates/wasm",
 ]
 resolver = "2"
 

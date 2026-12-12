@@ -31,15 +31,15 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: install dependencies (ubuntu only)
-        if: matrix.platform == 'ubuntu-22.04' # This must match the platform value defined above.
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libopenblas-dev
 
       - name: setup node
         uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          node-version: 24
           cache: npm
 
       - name: install Rust stable
@@ -51,19 +51,24 @@ jobs:
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
-          workspaces: "./src-tauri -> target"
+          workspaces: ". -> target"
 
       - name: install frontend dependencies
-        # If you don't have `beforeBuildCommand` configured you may want to build your frontend here too.
+        run: npm ci
+
+      - name: Install OpenBLAS (Windows)
+        if: runner.os == 'Windows'
         run: |
-          npm install --global wasm-pack
-          npm run build:wasm
-          npm install
+          git clone https://github.com/microsoft/vcpkg .vcpkg
+          .\.vcpkg\bootstrap-vcpkg.bat
+          .\.vcpkg\vcpkg integrate install
+          .\.vcpkg\vcpkg install openblas:x64-windows-static openblas:x64-windows-static-md
 
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          projectPath: apps/desktop
           tagName: v__VERSION__ # the action automatically replaces \_\_VERSION\_\_ with the app version.
           releaseName: "thesia v__VERSION__"
           releaseBody: "See the assets to download this version and install."

@@ -518,7 +518,7 @@ async fn _refresh_track_player() {
 }
 
 fn _get_project_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 #[cfg(any(windows, target_os = "linux"))]

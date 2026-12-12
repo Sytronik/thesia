@@ -15,7 +15,7 @@ approx = { workspace = true }
 chrono = "0.4.42"
 num-traits = { workspace = true }
 serde-wasm-bindgen = "0.6.5"
-thesia-common = { path = "../crates/common" }
+thesia-common = { path = "../common" }
 wasm-bindgen = "0.2.105"
 
 [package.metadata.wasm-pack.profile.dev]

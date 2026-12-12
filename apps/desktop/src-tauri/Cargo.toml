@@ -41,8 +41,8 @@ tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-os = "2"
 tauri-plugin-store = "2"
-thesia-common = { path = "../crates/common" }
-thesia-core = { path = "../crates/core", features = ["desktop-blas"] }
+thesia-common = { path = "../../../crates/common" }
+thesia-core = { path = "../../../crates/core", features = ["desktop-blas"] }
 tokio = "1"
 tokio-rayon = "2.1.0"
 

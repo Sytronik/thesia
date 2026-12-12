@@ -25,6 +25,7 @@ dist-ssr
 *.sw?
 *.scss.d.ts
 *.png
+!/apps/desktop/src-tauri/icons/*.png
 
 /target
-/src-wasm/pkg
+/crates/wasm/pkg
