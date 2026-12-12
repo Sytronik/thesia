@@ -91,11 +91,10 @@ const uriListType = "text/uri-list";
 const resourceUrlsType = "resourceurls";
 const fileDropTypes = new Set(["Files", resourceUrlsType, codeUriListType, uriListType]);
 
-function explorerUris(transfer: DataTransfer): string[] {
+function explorerUris(transfer: DataTransfer, isRemote: boolean): string[] {
+  const hasFiles = transfer.files.length > 0;
   const lines = transfer.getData(codeUriListType).split(/\r?\n/);
-  // Prefer file contents to generic URI lists, which may point to the local
-  // computer when the extension host is remote.
-  if (!transfer.files.length) lines.push(...transfer.getData(uriListType).split(/\r?\n/));
+  if (!hasFiles) lines.push(...transfer.getData(uriListType).split(/\r?\n/));
   const resources = transfer.getData(resourceUrlsType);
   if (resources) {
     try {
@@ -106,11 +105,9 @@ function explorerUris(transfer: DataTransfer): string[] {
       // Other VS Code versions can omit or use a different representation for this type.
     }
   }
-  return [
-    ...new Set(
-      lines.map((line) => line.trim()).filter((line) => /^(file|vscode-remote):/.test(line)),
-    ),
-  ];
+  // A file URI can point to the local machine even when the extension host is remote.
+  const supportedUris = isRemote && hasFiles ? /^vscode-remote:/ : /^(file|vscode-remote):/;
+  return [...new Set(lines.map((line) => line.trim()).filter((line) => supportedUris.test(line)))];
 }
 
 async function uploadFile(file: File, signal: AbortSignal, progress: (bytes: number) => void) {
@@ -224,7 +221,7 @@ export function Webview() {
     setDragging(false);
     setNotice("");
     const transfer = event.dataTransfer;
-    const uris = explorerUris(transfer);
+    const uris = explorerUris(transfer, snapshot?.isRemote ?? false);
     if (uris.length) {
       await host.addTracks(uris);
       return;

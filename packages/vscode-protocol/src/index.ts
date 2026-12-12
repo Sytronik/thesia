@@ -48,6 +48,7 @@ export interface Snapshot {
   position: TimelinePosition | undefined;
   config: AnalysisConfig;
   revision: number;
+  isRemote: boolean;
   uploadDestination: string;
   busy: boolean;
 }

@@ -126,6 +126,7 @@ class ThesiaPanel implements vscode.Disposable {
         config: this.#config,
         revision: this.#revision,
         busy: this.#pendingMutations > 0,
+        isRemote: Boolean(vscode.env.remoteName),
         uploadDestination: vscode.env.remoteName ? `${hostname()} (${tmpdir()})` : tmpdir(),
       },
     });
