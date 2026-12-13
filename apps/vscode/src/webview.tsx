@@ -13,7 +13,7 @@ import {
   type ImportError,
   type Request,
   type Snapshot,
-  type SpectrogramSettingsPatch,
+  type UserSettingsPatch,
   type WebviewMessage,
 } from "@thesia/vscode-protocol";
 import MainViewer from "./MainViewer";
@@ -60,7 +60,7 @@ const channelIds = (idChannel: string) => {
   return { id: Number(id), channel: Number(channel) };
 };
 
-const host: ViewerHost<string, void, SpectrogramSettingsPatch> = {
+const host: ViewerHost<string, void, UserSettingsPatch> = {
   maxConcurrentTiles: MAX_TILE_REQUESTS,
   addTracks: (uris) => send({ kind: "importUris", uris }),
   removeTracks: async (ids) => {
@@ -294,7 +294,9 @@ export function Webview() {
                 onChange={(event) =>
                   void host
                     .updateUserSettings({
-                      freqScale: event.currentTarget.value === "Linear" ? "Linear" : "Mel",
+                      specSetting: {
+                        freqScale: event.currentTarget.value === "Linear" ? "Linear" : "Mel",
+                      },
                     })
                     .catch(report)
                 }
@@ -311,7 +313,6 @@ export function Webview() {
                 onChange={(event) =>
                   void host
                     .updateUserSettings({
-                      ...snapshot.userSettings,
                       dBRange: Number(event.currentTarget.value),
                     })
                     .catch(report)

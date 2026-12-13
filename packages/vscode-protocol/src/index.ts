@@ -19,12 +19,12 @@ export type NapiOperation =
   | TileOperation
   | { kind: "metadata"; id: number; channel: number }
   | { kind: "add"; id: number; path: string }
+  | { kind: "reload"; id: number }
   | { kind: "remove"; id: number }
   | ({ kind: "config" } & UserSettings);
 
-export type SpectrogramSettingsPatch = {
-  freqScale?: UserSettings["specSetting"]["freqScale"];
-  dBRange?: UserSettings["dBRange"];
+export type UserSettingsPatch = Partial<Omit<UserSettings, "specSetting">> & {
+  specSetting?: Partial<UserSettings["specSetting"]>;
 };
 
 export type Request =
@@ -38,7 +38,7 @@ export type Request =
   | { kind: "firstRender"; milliseconds: number }
   | { kind: "tileTiming"; count: number; milliseconds: number }
   | { kind: "position"; position: TimelinePosition }
-  | ({ kind: "config" } & SpectrogramSettingsPatch)
+  | ({ kind: "config" } & UserSettingsPatch)
   | Exclude<NapiOperation, { kind: "add" | "config" }>;
 
 export type WebviewMessage = { client: string; requestId: number; request: Request };

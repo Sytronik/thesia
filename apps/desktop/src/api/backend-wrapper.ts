@@ -1,5 +1,10 @@
 import type { GuardClippingMode, NormalizeTarget, UserSettings } from "@thesia/viewer/api/host";
-export type { GuardClippingMode, NormalizeTarget, NormalizeOnType, UserSettings } from "@thesia/viewer/api/host";
+export type {
+  GuardClippingMode,
+  NormalizeTarget,
+  NormalizeOnType,
+  UserSettings,
+} from "@thesia/viewer/api/host";
 export { NormalizeOnTypeValues } from "@thesia/viewer/api/host";
 import { invoke } from "@tauri-apps/api/core";
 

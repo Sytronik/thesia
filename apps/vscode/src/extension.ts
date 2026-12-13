@@ -19,17 +19,26 @@ import {
 const napiOperationKinds = {
   add: "addTrack",
   remove: "removeTrack",
+  reload: "reloadTrack",
   metadata: "getMetadata",
   waveform: "getWaveform",
   spectrogram: "getSpectrogram",
 } as const satisfies Record<Exclude<NapiOperation["kind"], "config">, string>;
 
-function toNapiOperation(operation: NapiOperation) {
+function toNapiOperation(operation: NapiOperation, current: UserSettings) {
   if (operation.kind === "config") {
     return {
       kind: "setUserSettings" as const,
       specSetting: operation.specSetting,
       dBRange: operation.dBRange,
+      commonNormalize:
+        operation.commonNormalize !== current.commonNormalize
+          ? operation.commonNormalize
+          : undefined,
+      commonGuardClipping:
+        operation.commonGuardClipping !== current.commonGuardClipping
+          ? operation.commonGuardClipping
+          : undefined,
     };
   }
   return { ...operation, kind: napiOperationKinds[operation.kind] };
@@ -79,7 +88,7 @@ class ThesiaPanel implements vscode.Disposable {
     dBRange: 100,
     blend: 0.5,
     commonNormalize: { type: "Off" },
-    commonGuardClipping: "Clip",
+    commonGuardClipping: "ReduceGlobalLevel",
   };
 
   constructor(
@@ -194,7 +203,7 @@ class ThesiaPanel implements vscode.Disposable {
 
   async #execute(operation: NapiOperation) {
     if (!this.#napi) throw new Error("The thesia session is still starting.");
-    const result = await this.#napi.execute(toNapiOperation(operation));
+    const result = await this.#napi.execute(toNapiOperation(operation, this.#userSettings));
     if (typeof result === "string") return JSON.parse(result) as unknown;
     return Uint8Array.from(result).buffer;
   }
@@ -328,6 +337,18 @@ class ThesiaPanel implements vscode.Disposable {
       case "uploadCancel":
         await this.#cancelUpload(request.upload);
         return;
+      case "reload":
+        await this.#enqueue(async () => {
+          const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
+          if (!entry) return;
+          const data = (await this.#execute(request)) as Pick<
+            AudioTrack,
+            "channels" | "duration" | "sampleRate"
+          >;
+          this.#tracks.set(entry[0], { ...entry[1], ...data });
+          this.#revision += 1;
+        });
+        return;
       case "remove":
         await this.#enqueue(async () => {
           const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
@@ -348,13 +369,34 @@ class ThesiaPanel implements vscode.Disposable {
             ...this.#userSettings,
             specSetting: {
               ...this.#userSettings.specSetting,
-              freqScale: request.freqScale ?? this.#userSettings.specSetting.freqScale,
+              ...request.specSetting,
             },
             dBRange: request.dBRange ?? this.#userSettings.dBRange,
+            blend: request.blend ?? this.#userSettings.blend,
+            commonNormalize: request.commonNormalize ?? this.#userSettings.commonNormalize,
+            commonGuardClipping:
+              request.commonGuardClipping ?? this.#userSettings.commonGuardClipping,
           };
-          await this.#execute({ kind: "config", ...config });
+          if (!Number.isFinite(config.blend) || config.blend < 0 || config.blend > 1) {
+            throw new Error("Blend must be between 0 and 1.");
+          }
+          const normalization = config.commonNormalize;
+          if (
+            normalization.type !== "Off" &&
+            (!Number.isFinite(normalization.target) || normalization.target > 0)
+          ) {
+            throw new Error("The normalization target must be finite and at most 0 dB.");
+          }
+          if (
+            request.specSetting ||
+            request.dBRange !== undefined ||
+            request.commonNormalize ||
+            request.commonGuardClipping
+          ) {
+            await this.#execute({ kind: "config", ...config });
+            this.#revision += 1;
+          }
           this.#userSettings = config;
-          this.#revision += 1;
         });
         return;
       case "metadata":

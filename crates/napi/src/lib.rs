@@ -8,7 +8,7 @@ use napi::bindgen_prelude::{AsyncTask, Buffer, Either, Env, Error, Result, Task}
 use napi_derive::napi;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use thesia_core::{MultiTrackSession, SpecSetting};
+use thesia_core::{GuardClippingMode, MultiTrackSession, NormalizeTarget, SpecSetting};
 
 #[derive(Deserialize)]
 #[serde(
@@ -24,10 +24,15 @@ enum Operation {
     RemoveTrack {
         id: u32,
     },
+    ReloadTrack {
+        id: u32,
+    },
     SetUserSettings {
         spec_setting: SpecSetting,
         #[allow(non_snake_case)]
         dB_range: f32,
+        common_normalize: Option<NormalizeTarget>,
+        common_guard_clipping: Option<GuardClippingMode>,
     },
     GetMetadata {
         id: u32,
@@ -132,13 +137,51 @@ impl Task for SessionTask {
                 session.apply_changes();
                 Ok(Either::A(Value::Null))
             }
+            Operation::ReloadTrack { id } => {
+                let id = *id as usize;
+                {
+                    let mut tracks = session.tracks.write();
+                    if !tracks.has(id) {
+                        return Err(js_error("Track does not exist"));
+                    }
+                    let (changed, valid) = tracks.reload_tracks(&[id]);
+                    if valid.is_empty() {
+                        return Err(js_error("Could not reload audio"));
+                    }
+                    if !changed.is_empty() {
+                        session.analyzer.write().reload_tracks(&tracks, &changed);
+                        session.tiles.write().invalidate_all();
+                    }
+                }
+                session.apply_changes();
+                let tracks = session.tracks.read();
+                let track = &tracks[id];
+                Ok(Either::A(json!({
+                    "channels": track.n_ch(),
+                    "duration": track.sec(),
+                    "sampleRate": track.sr(),
+                })))
+            }
             Operation::SetUserSettings {
                 spec_setting,
                 dB_range,
+                common_normalize,
+                common_guard_clipping,
             } => {
                 session
                     .set_config(spec_setting, *dB_range)
                     .map_err(js_error)?;
+                if common_normalize.is_some() || common_guard_clipping.is_some() {
+                    let mut tracks = session.tracks.write();
+                    if let Some(target) = common_normalize {
+                        tracks.set_common_normalize(*target);
+                    }
+                    if let Some(mode) = common_guard_clipping {
+                        tracks.set_common_guard_clipping(*mode);
+                    }
+                    session.analyzer.write().update_all_specs_imgs(&tracks);
+                    session.tiles.write().invalidate_all();
+                }
                 Ok(Either::A(Value::Null))
             }
             &Operation::GetMetadata { id, channel } => {
