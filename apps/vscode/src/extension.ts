@@ -15,6 +15,7 @@ import {
   type ImportError,
   type NapiOperation,
   type Request,
+  type UserSettingsPatch,
   type WebviewMessage,
 } from "@thesia/vscode-protocol";
 
@@ -65,6 +66,40 @@ type Upload = {
 
 const settingsKey = "thesia.userSettings";
 
+const defaultUserSettings: UserSettings = {
+  specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Mel" },
+  dBRange: 100,
+  blend: 0.5,
+  commonNormalize: { type: "Off" },
+  commonGuardClipping: "ReduceGlobalLevel",
+};
+
+function mergeUserSettings(current: UserSettings, patch: UserSettingsPatch): UserSettings {
+  return {
+    specSetting: { ...current.specSetting, ...patch.specSetting },
+    dBRange: patch.dBRange ?? current.dBRange,
+    blend: patch.blend ?? current.blend,
+    commonNormalize: patch.commonNormalize ?? current.commonNormalize,
+    commonGuardClipping: patch.commonGuardClipping ?? current.commonGuardClipping,
+  };
+}
+
+function workspaceUserSettings(store: vscode.Memento) {
+  const read = () => store.get<UserSettings>(settingsKey);
+  let pending = Promise.resolve();
+
+  return {
+    read,
+    update(patch: UserSettingsPatch) {
+      const write = pending.then(() =>
+        store.update(settingsKey, mergeUserSettings(read() ?? defaultUserSettings, patch)),
+      );
+      pending = write.catch(() => {});
+      return write;
+    },
+  };
+}
+
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 class ThesiaPanel implements vscode.Disposable {
@@ -90,19 +125,13 @@ class ThesiaPanel implements vscode.Disposable {
   #tileCount = 0;
   #tileLatency = 0;
   #firstRendered = false;
-  #userSettings: UserSettings = {
-    specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Mel" },
-    dBRange: 100,
-    blend: 0.5,
-    commonNormalize: { type: "Off" },
-    commonGuardClipping: "ReduceGlobalLevel",
-  };
+  #userSettings = defaultUserSettings;
 
   constructor(
     readonly panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
     readonly output: vscode.OutputChannel,
-    readonly settingsStore: vscode.Memento,
+    readonly settingsStore: ReturnType<typeof workspaceUserSettings>,
   ) {
     const webview = panel.webview;
     const root = vscode.Uri.joinPath(extensionUri, "dist", "webview");
@@ -250,7 +279,7 @@ class ThesiaPanel implements vscode.Disposable {
             NapiSession: new (colormap: Buffer) => NapiSession;
           };
           this.#napi = new addon.NapiSession(Buffer.from(request.colormap));
-          const saved = this.settingsStore.get<UserSettings>(settingsKey);
+          const saved = this.settingsStore.read();
           if (saved) {
             try {
               await this.#execute({ kind: "config", ...saved });
@@ -400,18 +429,7 @@ class ThesiaPanel implements vscode.Disposable {
         return;
       case "config":
         await this.#enqueue(async () => {
-          const config = {
-            ...this.#userSettings,
-            specSetting: {
-              ...this.#userSettings.specSetting,
-              ...request.specSetting,
-            },
-            dBRange: request.dBRange ?? this.#userSettings.dBRange,
-            blend: request.blend ?? this.#userSettings.blend,
-            commonNormalize: request.commonNormalize ?? this.#userSettings.commonNormalize,
-            commonGuardClipping:
-              request.commonGuardClipping ?? this.#userSettings.commonGuardClipping,
-          };
+          const config = mergeUserSettings(this.#userSettings, request);
           if (!Number.isFinite(config.blend) || config.blend < 0 || config.blend > 1) {
             throw new Error("Blend must be between 0 and 1.");
           }
@@ -432,7 +450,7 @@ class ThesiaPanel implements vscode.Disposable {
             this.#revision += 1;
           }
           this.#userSettings = config;
-          await this.settingsStore.update(settingsKey, config);
+          await this.settingsStore.update(request);
         });
         return;
       case "analysisBounds":
@@ -530,6 +548,7 @@ export function activate(context: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel("Thesia");
   let thesiaPanel: ThesiaPanel | undefined;
   const panels = new Set<ThesiaPanel>();
+  const settingsStore = workspaceUserSettings(context.workspaceState);
   function registerPanel(editor: ThesiaPanel) {
     panels.add(editor);
     editor.panel.onDidDispose(() => panels.delete(editor));
@@ -549,7 +568,7 @@ export function activate(context: vscode.ExtensionContext) {
       },
       resolveCustomEditor(document, panel) {
         const editor = registerPanel(
-          new ThesiaPanel(panel, context.extensionUri, output, context.workspaceState),
+          new ThesiaPanel(panel, context.extensionUri, output, settingsStore),
         );
         // The webview must be shown before it can initialize the napi session.
         void editor.append([document.uri]).catch((error) => output.appendLine(errorText(error)));
@@ -571,7 +590,7 @@ export function activate(context: vscode.ExtensionContext) {
             vscode.ViewColumn.Active,
           );
           thesiaPanel = registerPanel(
-            new ThesiaPanel(panel, context.extensionUri, output, context.workspaceState),
+            new ThesiaPanel(panel, context.extensionUri, output, settingsStore),
           );
           panel.onDidDispose(() => {
             thesiaPanel = undefined;
