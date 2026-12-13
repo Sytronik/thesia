@@ -74,6 +74,7 @@ const napiOperationKinds = {
   limiterGain: "getLimiterGain",
   analysisBounds: "getAnalysisBounds",
   metadata: "getMetadata",
+  playbackChunk: "getPlaybackChunk",
   waveform: "getWaveform",
   spectrogram: "getSpectrogram",
 } as const satisfies Record<Exclude<NapiOperation["kind"], "config">, string>;
@@ -292,7 +293,7 @@ class ThesiaPanel implements vscode.Disposable {
       "channels" | "duration" | "sampleRate"
     >;
     if (this.#closed) return;
-    this.#tracks.set(key, { ...track, id, name, source });
+    this.#tracks.set(key, { ...track, id, name, source, audioRevision: 0 });
     if (directory) this.#tempTracks.set(id, directory);
     this.#revision += 1;
     this.#publish();
@@ -304,7 +305,7 @@ class ThesiaPanel implements vscode.Disposable {
       AudioTrack,
       "channels" | "duration" | "sampleRate"
     >;
-    this.#tracks.set(key, { ...track, ...data });
+    this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
     this.#revision += 1;
   }
 
@@ -500,6 +501,9 @@ class ThesiaPanel implements vscode.Disposable {
             request.commonGuardClipping
           ) {
             await this.#execute({ kind: "config", ...config });
+            if (request.commonNormalize || request.commonGuardClipping) {
+              for (const track of this.#tracks.values()) track.audioRevision++;
+            }
             this.#revision += 1;
           }
           this.#userSettings = config;
@@ -507,6 +511,7 @@ class ThesiaPanel implements vscode.Disposable {
         });
         return;
       case "analysisBounds":
+      case "playbackChunk":
       case "limiterGain":
       case "summary":
       case "metadata":

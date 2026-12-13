@@ -59,6 +59,7 @@ export interface TimelinePosition {
 
 export interface AudioTrack {
   id: number;
+  audioRevision: number;
   name: string;
   source: string;
   displayName?: string;

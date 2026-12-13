@@ -45,6 +45,10 @@ enum Operation {
         id: u32,
         channel: u32,
     },
+    GetPlaybackChunk {
+        id: u32,
+        start_frame: usize,
+    },
     GetWaveform {
         id: u32,
         channel: u32,
@@ -239,6 +243,10 @@ impl Task for SessionTask {
                     .map_err(js_error)?;
                 Ok(Either::A(json!(metadata)))
             }
+            &Operation::GetPlaybackChunk { id, start_frame } => session
+                .get_playback_chunk(id as usize, start_frame)
+                .map(Either::B)
+                .map_err(js_error),
             &Operation::GetWaveform {
                 id,
                 channel,

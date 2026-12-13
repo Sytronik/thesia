@@ -17,6 +17,7 @@ export type TileOperation =
 
 export type NapiOperation =
   | TileOperation
+  | { kind: "playbackChunk"; id: number; startFrame: number }
   | { kind: "metadata"; id: number; channel: number }
   | { kind: "add"; id: number; path: string }
   | { kind: "analysisBounds" }

@@ -188,15 +188,26 @@ export function Webview() {
         }
         // A busy-state or blend update does not invalidate the track metadata.
         const next = message.snapshot;
-        setSnapshot((current) =>
-          current?.revision === next.revision
-            ? {
-                ...next,
-                tracks: current.tracks,
-                userSettings: { ...current.userSettings, blend: next.userSettings.blend },
-              }
-            : next,
-        );
+        setSnapshot((current) => {
+          if (!current) return next;
+          if (current.revision === next.revision)
+            return {
+              ...next,
+              tracks: current.tracks,
+              userSettings: { ...current.userSettings, blend: next.userSettings.blend },
+            };
+          // Keep playback running through display-only changes such as STFT updates.
+          const previous = new Map(current.tracks.map((track) => [track.id, track]));
+          const tracks = next.tracks.map((track) => {
+            const old = previous.get(track.id);
+            return old &&
+              old.audioRevision === track.audioRevision &&
+              old.displayName === track.displayName
+              ? old
+              : track;
+          });
+          return { ...next, tracks };
+        });
       } else if ("action" in message) {
         window.dispatchEvent(
           new CustomEvent<ViewerAction>("thesia:action", { detail: message.action }),

@@ -100,6 +100,32 @@ impl MultiTrackSession {
         )))
     }
 
+    /// Planar little-endian f32 for Web Audio. Bound both the lookahead and
+    /// the message size, including for high sample rates and many channels.
+    pub fn get_playback_chunk(&self, id: usize, start_frame: usize) -> anyhow::Result<Vec<u8>> {
+        const MAX_BYTES: usize = 1024 * 1024;
+        let tracks = self.tracks.read();
+        let track = tracks
+            .get(id)
+            .ok_or_else(|| anyhow::anyhow!("Track {id} does not exist"))?;
+        let frame_bytes = track.n_ch() * size_of::<f32>();
+        let frames = (track.sr() as usize)
+            .min(MAX_BYTES / frame_bytes)
+            .min(track.channel(0).len().saturating_sub(start_frame));
+        if frames == 0 {
+            return Ok(Vec::new());
+        }
+
+        let mut bytes = Vec::with_capacity(frames * frame_bytes);
+        for ch in 0..track.n_ch() {
+            // Drawing can use the unclipped waveform. Playback uses the processed samples.
+            let channel = track.channel(ch);
+            let samples = &channel.as_slice().unwrap()[start_frame..start_frame + frames];
+            bytes.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+        }
+        Ok(bytes)
+    }
+
     pub fn get_waveform_tile(
         &self,
         (id, ch): IdCh,
@@ -149,6 +175,39 @@ impl MultiTrackSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playback_reads_bounded_channel_planes_and_short_final_chunk() {
+        let session = MultiTrackSession::new();
+        assert!(session.get_playback_chunk(0, 0).is_err());
+        session
+            .tracks
+            .write()
+            .add_track(0, "../../samples/stereo/sample_48k.wav".into(), || false)
+            .unwrap();
+        let end = session.tracks.read()[0].channel(0).len();
+        for (start, frames) in [(123, 48000), (end - 7, 7)] {
+            let chunk = session.get_playback_chunk(0, start).unwrap();
+            assert_eq!(chunk.len(), frames * 2 * 4);
+            let tracks = session.tracks.read();
+            for ch in 0..2 {
+                for i in 0..frames {
+                    let offset = (ch * frames + i) * 4;
+                    assert_eq!(
+                        chunk[offset..offset + 4],
+                        tracks[0].channel(ch)[start + i].to_le_bytes()
+                    );
+                }
+            }
+        }
+        assert!(session.get_playback_chunk(0, end).unwrap().is_empty());
+        assert!(
+            session
+                .get_playback_chunk(0, usize::MAX)
+                .unwrap()
+                .is_empty()
+        );
+    }
 
     #[allow(non_snake_case)]
     #[test]
