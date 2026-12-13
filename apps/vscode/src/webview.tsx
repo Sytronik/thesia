@@ -23,7 +23,8 @@ import {
   type WebviewMessage,
   type ViewerAction,
 } from "@thesia/vscode-protocol";
-import MainViewer from "./MainViewer";
+import MainViewer, { type DropTarget } from "./MainViewer";
+import "@thesia/viewer/styles/App.scss";
 import "./webview.scss";
 
 declare function acquireVsCodeApi(): {
@@ -156,13 +157,13 @@ export function Webview() {
   const [hostErrors, setHostErrors] = useState<ImportError[]>([]);
   const [reloadErrors, setReloadErrors] = useState<Record<number, string>>({});
   const [notice, setNotice] = useState("");
-  const [dragging, setDragging] = useState(false);
+  const dropTargetRef = useRef<DropTarget | null>(null);
   const [uploadProgress, setUploadProgress] = useState<{
     name: string;
     done: number;
     total: number;
   }>();
-  const [position, setPosition] = useState(
+  const [initialPosition, setInitialPosition] = useState(
     () => vscode.getState() ?? { startSec: 0, zoom: 1, scrollTop: 0 },
   );
   const currentUpload = useRef<AbortController | null>(null);
@@ -180,9 +181,22 @@ export function Webview() {
         if (!restored.current) {
           restored.current = true;
           const savedPosition = vscode.getState() ?? message.snapshot.position;
-          if (savedPosition) setPosition(savedPosition);
+          if (savedPosition) {
+            setInitialPosition(savedPosition);
+            vscode.setState(savedPosition);
+          }
         }
-        setSnapshot(message.snapshot);
+        // A busy-state or blend update does not invalidate the track metadata.
+        const next = message.snapshot;
+        setSnapshot((current) =>
+          current?.revision === next.revision
+            ? {
+                ...next,
+                tracks: current.tracks,
+                userSettings: { ...current.userSettings, blend: next.userSettings.blend },
+              }
+            : next,
+        );
       } else if ("action" in message) {
         window.dispatchEvent(
           new CustomEvent<ViewerAction>("thesia:action", { detail: message.action }),
@@ -211,26 +225,29 @@ export function Webview() {
     return () => window.removeEventListener("message", receive);
   }, [report]);
 
-  useEffect(() => {
-    if (!restored.current) return;
-    const timer = window.setTimeout(() => {
-      void send({ kind: "position", position }).catch(report);
-    }, 100);
-    return () => window.clearTimeout(timer);
-  }, [position, report]);
-
-  const onPosition = useCallback((next: TimelinePosition) => {
-    setPosition(next);
-    vscode.setState(next);
-  }, []);
+  const saveTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+  const onPosition = useCallback(
+    (patch: Partial<TimelinePosition>) => {
+      const position = { ...(vscode.getState() ?? initialPosition), ...patch };
+      vscode.setState(position);
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => {
+        void send({ kind: "position", position }).catch(report);
+      }, 100);
+    },
+    [initialPosition, report],
+  );
   const getAnalysisBounds = useCallback(
     () =>
-      send<{ min: number | null; max: number | null } | null>({ kind: "analysisBounds" }).catch(
-        (error: unknown) => {
+      send<{ min: number | null; max: number | null } | null>({ kind: "analysisBounds" })
+        .then(
+          (bounds) => bounds && { mindB: bounds.min ?? -Infinity, maxdB: bounds.max ?? -Infinity },
+        )
+        .catch((error: unknown) => {
           report(error);
           return null;
-        },
-      ),
+        }),
     [report],
   );
   const getSummary = useCallback(
@@ -279,23 +296,15 @@ export function Webview() {
 
   async function drop(event: DragEvent<HTMLElement>) {
     if (!acceptFileDrag(event)) return;
-    setDragging(false);
+    const target = dropTargetRef.current;
+    let index = target?.dragOver(event.clientY) ?? 0;
+    target?.dragLeave();
     setNotice("");
     const transfer = event.dataTransfer;
-    const target =
-      event.target instanceof Element ? event.target.closest<HTMLElement>("[data-track-id]") : null;
-    const anchor = target ? Number(target.dataset.trackId) : undefined;
     const insert = (ids: number[]) => {
-      if (anchor === undefined || !ids.length) return;
-      const latest = vscode.getState() ?? position;
-      const previous = latest.trackOrder ?? [];
-      const order = [
-        ...new Set([...previous, ...(snapshot?.tracks.map((track) => track.id) ?? [])]),
-      ];
-      const index = order.indexOf(anchor);
-      if (index < 0) return;
-      order.splice(index, 0, ...ids);
-      onPosition({ ...latest, trackOrder: order });
+      if (!ids.length) return;
+      target?.insert(ids, index);
+      index += ids.length;
     };
     const uris = explorerUris(transfer, snapshot?.isRemote ?? false);
     if (uris.length) {
@@ -338,20 +347,22 @@ export function Webview() {
   }
 
   return (
-    // A drop target supplements the Open files button.
+    // The entire viewer accepts file drops.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <main
-      className={dragging ? "dragging" : undefined}
+      id="App"
+      className="App"
       onDragEnter={(event) => {
-        if (acceptFileDrag(event)) setDragging(true);
+        if (acceptFileDrag(event)) dropTargetRef.current?.dragOver(event.clientY);
       }}
       onDragOver={(event) => {
         if (!acceptFileDrag(event)) return;
         event.dataTransfer.dropEffect = "copy";
-        setDragging(true);
+        dropTargetRef.current?.dragOver(event.clientY);
       }}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          dropTargetRef.current?.dragLeave();
       }}
       onDrop={(event) => {
         void drop(event).catch(report);
@@ -380,54 +391,46 @@ export function Webview() {
           ))}
         </details>
       )}
-      {snapshot && snapshot.tracks.length === 0 && (
-        <p className="empty">
-          {snapshot.busy
-            ? "Analyzing audio…"
-            : "Drop audio files here or select them in Explorer and choose Open in Thesia."}
-        </p>
-      )}
       {snapshot && (
-        <div className="viewer-layout">
-          <Control
-            {...snapshot.userSettings}
-            isLoading={snapshot.busy}
-            setSpecSetting={(specSetting) => host.updateUserSettings({ specSetting }).catch(report)}
-            setBlend={(blend) => void host.updateUserSettings({ blend }).catch(report)}
-            setdBRange={(dBRange) => void host.updateUserSettings({ dBRange }).catch(report)}
-            setCommonNormalize={(commonNormalize) =>
-              host.updateUserSettings({ commonNormalize }).catch(report)
-            }
-            setCommonGuardClipping={(commonGuardClipping) =>
-              host.updateUserSettings({ commonGuardClipping }).catch(report)
-            }
-          />
-          <TileHostContext.Provider value={host}>
-            <MainViewer
-              tracks={snapshot.tracks}
-              userSettings={snapshot.userSettings}
-              revision={snapshot.revision}
-              busy={snapshot.busy}
-              position={position}
-              onPosition={onPosition}
-              onOpenFiles={() => void send({ kind: "pickFiles" }).catch(report)}
-              onRemove={(ids) => void host.removeTracks(ids).catch(report)}
-              onReload={reloadTracks}
-              reloadErrors={reloadErrors}
-              onIgnoreReloadError={dismissReloadError}
-              getAnalysisBounds={getAnalysisBounds}
-              getSummary={getSummary}
-              onFirstRender={onFirstRender}
+        <TileHostContext.Provider value={host}>
+          <MainViewer
+            snapshot={snapshot}
+            initialPosition={initialPosition}
+            dropTargetRef={dropTargetRef}
+            onPosition={onPosition}
+            onOpenFiles={() => void send({ kind: "pickFiles" }).catch(report)}
+            onRemove={(ids) => void host.removeTracks(ids).catch(report)}
+            onReload={reloadTracks}
+            reloadErrors={reloadErrors}
+            onIgnoreReloadError={dismissReloadError}
+            getAnalysisBounds={getAnalysisBounds}
+            getSummary={getSummary}
+            onFirstRender={onFirstRender}
+          >
+            <Control
+              {...snapshot.userSettings}
+              isLoading={snapshot.busy}
+              setSpecSetting={(specSetting) =>
+                host.updateUserSettings({ specSetting }).catch(report)
+              }
+              setBlend={(blend) => void host.updateUserSettings({ blend }).catch(report)}
+              setdBRange={(dBRange) => void host.updateUserSettings({ dBRange }).catch(report)}
+              setCommonNormalize={(commonNormalize) =>
+                host.updateUserSettings({ commonNormalize }).catch(report)
+              }
+              setCommonGuardClipping={(commonGuardClipping) =>
+                host.updateUserSettings({ commonGuardClipping }).catch(report)
+              }
             />
-          </TileHostContext.Provider>
-        </div>
+          </MainViewer>
+        </TileHostContext.Provider>
       )}
     </main>
   );
 }
 
 const root = createRoot(document.getElementById("root")!);
-void initWasm()
+void Promise.all([initWasm(), document.fonts.load("10.5px Pretendard").catch(console.warn)])
   .then(() => root.render(<Webview />))
   .catch((error: unknown) => {
     vscode.postMessage({

@@ -1,88 +1,75 @@
-* {
-  box-sizing: border-box;
-}
+@use "../../../packages/viewer/src/styles/variables/box-sizes";
+@use "../../../packages/viewer/src/styles/variables/colors";
+@use "../../../packages/viewer/src/styles/variables/layout";
+@use "../../../packages/viewer/src/styles/variables/typography";
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
+// Bundle only the desktop weights used by the viewer. Chromium supports WOFF2.
+@each $weight, $name in (400: Regular, 500: Medium, 600: SemiBold, 700: Bold) {
+  @font-face {
+    font-family: "Pretendard";
+    font-weight: $weight;
+    font-display: swap;
+    src:
+      local("Pretendard #{$name}"),
+      url("../../desktop/src/assets/fonts/pretendard/woff2/Pretendard-#{$name}.woff2")
+        format("woff2");
+  }
 }
 
 body {
-  color: var(--vscode-foreground);
-  background: var(--vscode-editor-background);
+  color-scheme: dark;
+  color: colors.$text-white;
+  font-weight: normal;
+  line-height: normal;
 }
 
-main {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 12px;
+.viewer-layout {
+  min-height: 0;
+  min-width: 0;
 }
 
-main.dragging {
-  outline: 2px dashed var(--vscode-focusBorder);
-  outline-offset: -4px;
+.upload,
+.errors {
+  margin: box-sizes.$component-gap * 0.5;
+  padding: layout.$spacer;
+  background-color: colors.$bg-primary;
+  font-size: typography.$body-font-size;
 }
 
 .upload {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-}
-
-button,
-select {
-  font: inherit;
-  padding: 4px 8px;
-  border: 1px solid var(--vscode-button-border, transparent);
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
-  cursor: pointer;
-}
-
-button:hover:enabled,
-select:hover:enabled {
-  background: var(--vscode-button-hoverBackground);
-}
-
-button:disabled,
-select:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-.empty {
-  color: var(--vscode-descriptionForeground);
-  margin: 8px 0;
+  gap: layout.$spacer;
+  button {
+    padding: layout.$spacer-1 layout.$spacer-2;
+    color: colors.$button-white;
+    background: colors.$button-primary;
+    &:hover {
+      background: colors.$button-primary-hover;
+    }
+  }
 }
 
 .errors {
-  color: var(--vscode-errorForeground);
   max-height: 9rem;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.viewer-layout {
-  --thesia-control-background: var(--vscode-sideBar-background);
-  --thesia-control-foreground: var(--vscode-sideBar-foreground, var(--vscode-foreground));
-  --thesia-control-input-background: var(--vscode-input-background);
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-  gap: 8px;
-}
+// A split editor can be narrower than the desktop window's minimum width.
+@media (max-width: 700px) {
+  .viewer-layout {
+    flex-direction: column;
 
-.viewer-layout > :first-child {
-  overflow: auto;
-  flex-shrink: 0;
-}
+    > :first-child {
+      width: auto;
+      height: min(22vh, 156px);
+    }
 
-.viewer-layout button[aria-pressed="true"] {
-  outline: 2px solid var(--vscode-focusBorder);
+    > :last-child {
+      width: 100%;
+    }
+  }
 }
