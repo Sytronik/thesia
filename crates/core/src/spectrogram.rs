@@ -16,6 +16,8 @@ use stft::perform_stft;
 use thesia_common::{self as mel, FreqScale};
 
 const DEFAULT_WINTYPE: WindowType = WindowType::Hann;
+// Mel analysis also allocates a dense filter bank sized by the FFT.
+const MAX_FFT_SIZE: usize = 16_384;
 
 type FramingParams = (usize, usize, usize); // hop, win, n_fft
 type WinNfft = (usize, usize);
@@ -61,7 +63,16 @@ impl SpecSetting {
         );
         anyhow::ensure!(self.t_overlap > 0, "Time overlap must be positive");
         anyhow::ensure!(self.f_overlap > 0, "Frequency overlap must be positive");
+        anyhow::ensure!(
+            self.t_overlap as usize <= self.max_win_length(),
+            "Analysis overlaps exceed the maximum FFT size of {MAX_FFT_SIZE} samples"
+        );
         Ok(())
+    }
+
+    fn max_win_length(&self) -> usize {
+        let limit = MAX_FFT_SIZE / self.f_overlap as usize;
+        (limit + 1).next_power_of_two() / 2
     }
 
     #[inline]
@@ -71,7 +82,9 @@ impl SpecSetting {
 
     #[inline]
     pub fn calc_hop_length(&self, sr: u32) -> usize {
-        ((self.calc_win_length_float(sr) / self.t_overlap as f64).round() as usize).max(1)
+        let max_hop_length = self.max_win_length() / self.t_overlap as usize;
+        let requested = (self.calc_win_length_float(sr) / self.t_overlap as f64).round();
+        (requested as usize).clamp(1, max_hop_length)
     }
 
     #[inline]
@@ -300,6 +313,32 @@ mod tests {
     use ndarray::array;
 
     use super::*;
+
+    #[test]
+    fn framing_caps_fft_size_after_rounding_and_frequency_overlap() {
+        let setting = SpecSetting {
+            win_ms: 1_000_000.,
+            t_overlap: 3,
+            f_overlap: 3,
+            ..SpecSetting::default()
+        };
+        setting.validate().unwrap();
+
+        for sr in [8_000, 48_000, 192_000] {
+            let (hop, window, fft) = setting.calc_framing_params(sr);
+            let cached = setting.calc_sr_win_nfft(sr);
+            assert_eq!(window, hop * 3);
+            assert_eq!(window, cached.win_length);
+            assert_eq!(fft, cached.n_fft);
+            assert_eq!(fft, 12_288);
+        }
+
+        let invalid = SpecSetting {
+            t_overlap: 4_097,
+            ..setting
+        };
+        assert!(invalid.validate().is_err());
+    }
 
     #[test]
     #[allow(non_snake_case)]
