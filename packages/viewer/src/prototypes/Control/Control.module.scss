@@ -12,12 +12,15 @@
   width: box-sizes.$track-control-width;
   margin: box-sizes.$component-gap * 0.5;
 
-  background-color: colors.$bg-primary;
+  background-color: var(--thesia-control-background, #{colors.$bg-primary});
+  color: var(--thesia-control-foreground, inherit);
   font-size: typography.$body-font-size-small;
   font-weight: 500;
 
   select {
     @include inputs.select-basic(layout.$spacer);
+    background-color: var(--thesia-control-input-background, #{colors.$bg-primary-light});
+    color: var(--thesia-control-foreground, #{colors.$text-white});
   }
 
   *:focus {

@@ -71,6 +71,9 @@ select:disabled {
 }
 
 .viewer-layout {
+  --thesia-control-background: var(--vscode-sideBar-background);
+  --thesia-control-foreground: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+  --thesia-control-input-background: var(--vscode-input-background);
   display: flex;
   flex: 1;
   min-height: 0;
