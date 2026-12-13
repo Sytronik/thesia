@@ -34,6 +34,13 @@ enum Operation {
         common_normalize: Option<NormalizeTarget>,
         common_guard_clipping: Option<GuardClippingMode>,
     },
+    GetAnalysisBounds,
+    GetLimiterGain {
+        id: u32,
+    },
+    GetTrackSummary {
+        id: u32,
+    },
     GetMetadata {
         id: u32,
         channel: u32,
@@ -183,6 +190,48 @@ impl Task for SessionTask {
                     session.tiles.write().invalidate_all();
                 }
                 Ok(Either::A(Value::Null))
+            }
+            Operation::GetAnalysisBounds => {
+                let analyzer = session.analyzer.read();
+                Ok(Either::A(json!({
+                    "min": analyzer.min_dB.is_finite().then_some(analyzer.min_dB),
+                    "max": analyzer.max_dB.is_finite().then_some(analyzer.max_dB),
+                })))
+            }
+            Operation::GetLimiterGain { id } => {
+                let tracks = session.tracks.read();
+                let gain = tracks
+                    .get(*id as usize)
+                    .and_then(|track| track.guard_clipping_gain());
+                let Some(gain) = gain else {
+                    return Ok(Either::A(Value::Null));
+                };
+                let bins = gain.len().min(4096);
+                let mut envelope = vec![1.0_f32; bins];
+                for (index, value) in gain.iter().enumerate() {
+                    let bin = index * bins / gain.len();
+                    envelope[bin] = envelope[bin].min(*value);
+                }
+                Ok(Either::A(json!(envelope)))
+            }
+            Operation::GetTrackSummary { id } => {
+                let tracks = session.tracks.read();
+                let track = tracks
+                    .get(*id as usize)
+                    .ok_or_else(|| js_error("Track does not exist"))?;
+                let mode = tracks.common_guard_clipping;
+                let clipping = track.format_guard_clip_stats(mode, |(channel, stat)| {
+                    let text = stat.to_string();
+                    (!text.is_empty()).then_some((channel, text))
+                });
+                let loudness = track.stats().global_lufs;
+                Ok(Either::A(json!({
+                    "format": track.format_info.name,
+                    "bitDepth": track.format_info.bit_depth,
+                    "bitrate": track.format_info.bitrate,
+                    "loudness": loudness.is_finite().then_some(loudness),
+                    "clipping": clipping,
+                })))
             }
             &Operation::GetMetadata { id, channel } => {
                 let metadata = session

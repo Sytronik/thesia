@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 const require = createRequire(import.meta.url);
 const { NapiSession } = require(resolve(process.argv[2] ?? "apps/vscode/dist/thesia.node"));
 const source = resolve("samples/sample_48k.wav");
 const palette = Buffer.from([0, 0, 0, 255, 255, 255, 255, 255]);
 const session = new NapiSession(palette);
+const directory = mkdtempSync(join(tmpdir(), "thesia-addon-smoke-"));
 try {
   const result = JSON.parse(await session.execute({ kind: "addTrack", id: 0, path: source }));
   assert.equal(result.sampleRate, 48000);
@@ -49,6 +52,39 @@ try {
   assert.equal(updated.waveformRevision, metadata.waveformRevision);
   assert.ok(updated.spectrogramRevision > metadata.spectrogramRevision);
 
+  const reloadPath = join(directory, "reload.wav");
+  copyFileSync(source, reloadPath);
+  await session.execute({ kind: "addTrack", id: 2, path: reloadPath });
+  copyFileSync(resolve("samples/sample_24k.wav"), reloadPath);
+  const reloaded = JSON.parse(await session.execute({ kind: "reloadTrack", id: 2 }));
+  assert.equal(reloaded.sampleRate, 24000);
+  copyFileSync(resolve("samples/invalid_audio.wav"), reloadPath);
+  await assert.rejects(session.execute({ kind: "reloadTrack", id: 2 }));
+  const retained = JSON.parse(await session.execute({ kind: "getMetadata", id: 2, channel: 0 }));
+  assert.equal(retained.sampleRate, 24000);
+
+  const beforeNormalization = JSON.parse(
+    await session.execute({
+      kind: "getMetadata",
+      id: 0,
+      channel: 0,
+    }),
+  );
+  await session.execute({
+    kind: "setUserSettings",
+    specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Linear" },
+    dBRange: 80,
+    commonNormalize: { type: "LUFS", target: -20 },
+    commonGuardClipping: "Limiter",
+  });
+  const summary = JSON.parse(await session.execute({ kind: "getTrackSummary", id: 0 }));
+  assert.equal(typeof summary.format, "string");
+  assert.ok(Math.abs(summary.loudness - -20) < 0.5);
+  const normalized = JSON.parse(await session.execute({ kind: "getMetadata", id: 0, channel: 0 }));
+  assert.ok(normalized.waveformRevision > beforeNormalization.waveformRevision);
+  const limiterGain = JSON.parse(await session.execute({ kind: "getLimiterGain", id: 0 }));
+  assert.ok(limiterGain === null || limiterGain.length <= 4096);
+
   const other = new NapiSession(palette);
   try {
     assert.equal(JSON.parse(await other.execute({ kind: "getMetadata", id: 0, channel: 0 })), null);
@@ -59,5 +95,6 @@ try {
   assert.equal(JSON.parse(await session.execute({ kind: "getMetadata", id: 0, channel: 0 })), null);
 } finally {
   session.close();
+  rmSync(directory, { recursive: true, force: true });
 }
 assert.throws(() => session.execute({ kind: "getMetadata", id: 0, channel: 0 }), /closed/i);
