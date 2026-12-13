@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, globSync, mkdirSync } from "node:fs";
+import { copyFileSync, globSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
@@ -47,7 +47,15 @@ const library = {
 if (!library) throw new Error(`Unsupported addon platform: ${process.platform}`);
 const destination = join(root, "apps", "vscode", "dist");
 mkdirSync(destination, { recursive: true });
-copyFileSync(join(target, "release", library), join(destination, "thesia.node"));
+// Replace the inode so macOS does not reuse the previous binary's code-signing state.
+const staging = mkdtempSync(join(destination, ".addon-"));
+try {
+  const addon = join(staging, "thesia.node");
+  copyFileSync(join(target, "release", library), addon);
+  renameSync(addon, join(destination, "thesia.node"));
+} finally {
+  rmSync(staging, { recursive: true, force: true });
+}
 
 if (staticBlas) {
   const [license] = globSync("release/build/openblas-src-*/out/OpenBLAS-*/LICENSE", {
