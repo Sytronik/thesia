@@ -52,7 +52,6 @@ export interface Snapshot {
   userSettings: UserSettings;
   revision: number;
   isRemote: boolean;
-  uploadDestination: string;
   busy: boolean;
 }
 

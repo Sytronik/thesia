@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
 import { readFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
@@ -180,7 +180,6 @@ class ThesiaPanel implements vscode.Disposable {
         revision: this.#revision,
         busy: this.#pendingMutations > 0,
         isRemote: Boolean(vscode.env.remoteName),
-        uploadDestination: vscode.env.remoteName ? `${hostname()} (${tmpdir()})` : tmpdir(),
       },
     });
   }

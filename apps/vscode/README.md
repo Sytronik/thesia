@@ -10,13 +10,11 @@ choose **Open With… → Thesia**. To make Thesia the default for that extensio
 choose **Open With… → Configure default editor for '*.ext'… → Thesia**.
 Thesia supports AAC, FLAC, M4A, MP3, OGA, OGG, Opus, and WAV.
 
-Use **+**, **−**, or **Fit** to change the timeline scale. Drag the time ruler
-or use the timeline slider to pan. Ctrl/Command and the mouse wheel zoom around
+Use **+**, **−**, or **Fit** to change the timeline scale. Drag the time ruler or the overview lens to pan. Ctrl/Command and the mouse wheel zoom around
 the pointer. Shift and the wheel scroll the timeline horizontally.
 
 On Remote SSH, install Thesia in the SSH workspace. Explorer files are read on
-that host. Files dropped from your computer are uploaded to the temporary
-directory shown in the Thesia tab.
+that host. Files dropped from your computer are uploaded to a temporary directory on that host.
 
 The analysis controls adjust waveform and spectrogram blend, dynamic range,
 STFT window and time overlap, frequency scale, loudness normalization, and

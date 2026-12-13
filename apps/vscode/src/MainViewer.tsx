@@ -14,9 +14,18 @@ import type {
 import WasmAPI from "@thesia/viewer/api/wasm-wrapper";
 import { DevicePixelRatioContext } from "@thesia/viewer/contexts";
 import useAxisMarkers from "@thesia/viewer/hooks/useAxisMarkers";
+import AxisCanvas from "@thesia/viewer/modules/AxisCanvas";
 import AudioTrackViewport from "@thesia/viewer/modules/AudioTrackViewport";
 import TimeAxis from "@thesia/viewer/prototypes/MainViewer/TimeAxis";
 import {
+  AMP_BOUNDARIES,
+  AMP_CANVAS_WIDTH,
+  AMP_MARKER_POS,
+  AMP_TICK_NUM,
+  FREQ_BOUNDARIES,
+  FREQ_CANVAS_WIDTH,
+  FREQ_MARKER_POS,
+  FREQ_TICK_NUM,
   TIME_BOUNDARIES,
   TIME_CANVAS_HEIGHT,
   TIME_TICK_SIZE,
@@ -229,6 +238,30 @@ export default function MainViewer({
     drawOptions: { startSec, endSec: startSec + visibleSec, maxSec: duration || 1 },
   });
 
+  const imageHeight = rowHeight - 2 * VERTICAL_AXIS_PADDING;
+  const freqScale = userSettings.specSetting.freqScale;
+  const ampDrawOptions = useMemo(() => ({ ampRange }), [ampRange]);
+  const freqDrawOptions = useMemo(
+    () => ({ maxTrackHz, hzRange, freqScale }),
+    [maxTrackHz, hzRange, freqScale],
+  );
+  const ampMarkers = useAxisMarkers({
+    scaleTable: AMP_TICK_NUM,
+    boundaries: AMP_BOUNDARIES,
+    getMarkers: WasmAPI.calcAmpAxisMarkers,
+    canvasLength: imageHeight,
+    scaleDeterminant: Math.max(imageHeight, AMP_BOUNDARIES.at(-1) ?? 0),
+    drawOptions: ampDrawOptions,
+  });
+  const freqMarkers = useAxisMarkers({
+    scaleTable: FREQ_TICK_NUM,
+    boundaries: FREQ_BOUNDARIES,
+    getMarkers: WasmAPI.calcFreqAxisMarkers,
+    canvasLength: imageHeight,
+    scaleDeterminant: Math.max(imageHeight, FREQ_BOUNDARIES.at(-1) ?? 0),
+    drawOptions: freqDrawOptions,
+  });
+
   const getViewportRect = useEvent(() => {
     const rect = canvasArea.current?.getBoundingClientRect();
     const viewport = scroll.current?.getBoundingClientRect();
@@ -372,16 +405,6 @@ export default function MainViewer({
           >
             Track details
           </button>
-          <input
-            type="range"
-            aria-label="Timeline position"
-            min={0}
-            max={lastStart || 1}
-            step="any"
-            disabled={!lastStart}
-            value={startSec}
-            onChange={(event) => pan(event.currentTarget.valueAsNumber)}
-          />
         </div>
         {tracks
           .filter((track) => reloadErrors[track.id])
@@ -582,18 +605,45 @@ export default function MainViewer({
                 />
               )}
           </div>
+          <div className={styles.trackAxes} style={{ paddingTop: HEADER_HEIGHT }}>
+            {rows.map(({ idChStr, trackId }) => (
+              <div key={idChStr} className={styles.channelAxes}>
+                <AxisCanvas
+                  id={trackId}
+                  width={AMP_CANVAS_WIDTH}
+                  height={rowHeight}
+                  axisPadding={VERTICAL_AXIS_PADDING}
+                  markerPos={AMP_MARKER_POS}
+                  markersAndLength={ampMarkers}
+                  direction="V"
+                  className="ampAxis"
+                />
+                <AxisCanvas
+                  id={trackId}
+                  width={FREQ_CANVAS_WIDTH}
+                  height={rowHeight}
+                  axisPadding={VERTICAL_AXIS_PADDING}
+                  markerPos={FREQ_MARKER_POS}
+                  markersAndLength={freqMarkers}
+                  direction="V"
+                  className="freqAxis"
+                  endInclusive
+                />
+              </div>
+            ))}
+          </div>
         </div>
         <AudioTrackViewport
           rows={rows}
           getViewportRect={getViewportRect}
           width={width}
           rowHeight={rowHeight}
-          imageHeight={rowHeight - 2 * VERTICAL_AXIS_PADDING}
+          imageHeight={imageHeight}
           getScrollTop={getScrollTop}
           startSec={startSec}
           pxPerSec={pxPerSec}
           maxTrackHz={maxTrackHz}
-          freqScale={userSettings.specSetting.freqScale}
+          freqScale={freqScale}
           hzRange={hzRange}
           ampRange={ampRange}
           blend={userSettings.blend}

@@ -13,11 +13,6 @@
   padding: 4px 0;
 }
 
-.controls input {
-  min-width: 0;
-  flex: 1;
-}
-
 .axis {
   padding-left: var(--track-label-width);
   flex: none;
@@ -26,7 +21,7 @@
 
 .scroll {
   display: grid;
-  grid-template-columns: var(--track-label-width) minmax(0, 1fr);
+  grid-template-columns: var(--track-label-width) minmax(0, 1fr) max-content;
   flex: 1;
   overflow: auto;
   scrollbar-gutter: stable;
@@ -106,4 +101,8 @@
 .colorScale span:nth-child(2) {
   width: 8rem;
   height: 0.5rem;
+}
+
+.channelAxes {
+  display: flex;
 }

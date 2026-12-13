@@ -349,11 +349,6 @@ export function Webview() {
           Open files
         </button>
       </header>
-      {snapshot && (
-        <p className="upload-destination">
-          Files dropped from your computer are uploaded to {snapshot.uploadDestination}.
-        </p>
-      )}
       {uploadProgress && (
         <div className="upload">
           <span>
