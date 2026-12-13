@@ -24,6 +24,26 @@
       {
         "command": "thesia.open",
         "title": "Open in Thesia"
+      },
+      {
+        "command": "thesia.selectAll",
+        "title": "Select All Tracks",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.removeSelected",
+        "title": "Remove Selected Tracks",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.reloadSelected",
+        "title": "Reload Selected Tracks",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.fitTimeline",
+        "title": "Fit Timeline",
+        "category": "Thesia"
       }
     ],
     "menus": {
@@ -32,6 +52,24 @@
           "command": "thesia.open",
           "when": "!explorerResourceIsFolder",
           "group": "navigation@20"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "thesia.selectAll",
+          "when": "webview == 'thesia.panel'"
+        },
+        {
+          "command": "thesia.removeSelected",
+          "when": "webview == 'thesia.panel'"
+        },
+        {
+          "command": "thesia.reloadSelected",
+          "when": "webview == 'thesia.panel'"
+        },
+        {
+          "command": "thesia.fitTimeline",
+          "when": "webview == 'thesia.panel'"
         }
       ]
     },

@@ -1,7 +1,13 @@
+import Control from "@thesia/viewer/prototypes/Control/Control";
 import "pixi.js/unsafe-eval";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { createRoot } from "react-dom/client";
-import type { AudioRenderMetadata, ViewerHost, TimelinePosition } from "@thesia/viewer/api/host";
+import type {
+  AudioRenderMetadata,
+  ViewerHost,
+  TimelinePosition,
+  TrackSummary,
+} from "@thesia/viewer/api/host";
 import { decodeSpectrogramTile, decodeWaveformTile } from "@thesia/viewer/api/tiles";
 import { initWasm } from "@thesia/viewer/api/wasm-wrapper";
 import { TileHostContext } from "@thesia/viewer/contexts";
@@ -15,6 +21,7 @@ import {
   type Snapshot,
   type UserSettingsPatch,
   type WebviewMessage,
+  type ViewerAction,
 } from "@thesia/vscode-protocol";
 import MainViewer from "./MainViewer";
 import "./webview.scss";
@@ -60,7 +67,11 @@ const channelIds = (idChannel: string) => {
   return { id: Number(id), channel: Number(channel) };
 };
 
-const host: ViewerHost<string, void, UserSettingsPatch> = {
+const host: ViewerHost<string, number[] | undefined, UserSettingsPatch> = {
+  getLimiterGainSeq: async (id) => {
+    const values = await send<number[] | null>({ kind: "limiterGain", id });
+    return values ? Float32Array.from(values) : null;
+  },
   maxConcurrentTiles: MAX_TILE_REQUESTS,
   addTracks: (uris) => send({ kind: "importUris", uris }),
   removeTracks: async (ids) => {
@@ -128,7 +139,7 @@ async function uploadFile(file: File, signal: AbortSignal, progress: (bytes: num
       progress(offset + bytes.length);
     }
     signal.throwIfAborted();
-    await send({ kind: "uploadFinish", upload });
+    return await send<number | undefined>({ kind: "uploadFinish", upload });
   } catch (error) {
     await send({ kind: "uploadCancel", upload });
     throw error;
@@ -138,6 +149,7 @@ async function uploadFile(file: File, signal: AbortSignal, progress: (bytes: num
 export function Webview() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [hostErrors, setHostErrors] = useState<ImportError[]>([]);
+  const [reloadErrors, setReloadErrors] = useState<Record<number, string>>({});
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{
@@ -166,6 +178,10 @@ export function Webview() {
           if (savedPosition) setPosition(savedPosition);
         }
         setSnapshot(message.snapshot);
+      } else if ("action" in message) {
+        window.dispatchEvent(
+          new CustomEvent<ViewerAction>("thesia:action", { detail: message.action }),
+        );
       } else if ("errors" in message) setHostErrors(message.errors);
       else {
         const entry = pending.get(message.requestId);
@@ -202,9 +218,41 @@ export function Webview() {
     setPosition(next);
     vscode.setState(next);
   }, []);
+  const getAnalysisBounds = useCallback(
+    () =>
+      send<{ min: number | null; max: number | null } | null>({ kind: "analysisBounds" }).catch(
+        (error: unknown) => {
+          report(error);
+          return null;
+        },
+      ),
+    [report],
+  );
   const onFirstRender = useCallback(() => {
     void send({ kind: "firstRender", milliseconds: performance.now() - startedAt }).catch(report);
   }, [report]);
+
+  const dismissReloadError = (id: number) => {
+    setReloadErrors((current) => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const reloadTracks = (ids: number[]) => {
+    for (const id of ids) {
+      void send({ kind: "reload", id }).then(
+        () => dismissReloadError(id),
+        (error: unknown) =>
+          setReloadErrors((current) => ({
+            ...current,
+            [id]: error instanceof Error ? error.message : String(error),
+          })),
+      );
+    }
+  };
 
   function acceptFileDrag(event: DragEvent<HTMLElement>) {
     if (!snapshot || !event.dataTransfer.types.some((type) => fileDropTypes.has(type))) {
@@ -221,9 +269,24 @@ export function Webview() {
     setDragging(false);
     setNotice("");
     const transfer = event.dataTransfer;
+    const target =
+      event.target instanceof Element ? event.target.closest<HTMLElement>("[data-track-id]") : null;
+    const anchor = target ? Number(target.dataset.trackId) : undefined;
+    const insert = (ids: number[]) => {
+      if (anchor === undefined || !ids.length) return;
+      const latest = vscode.getState() ?? position;
+      const previous = latest.trackOrder ?? [];
+      const order = [
+        ...new Set([...previous, ...(snapshot?.tracks.map((track) => track.id) ?? [])]),
+      ];
+      const index = order.indexOf(anchor);
+      if (index < 0) return;
+      order.splice(index, 0, ...ids);
+      onPosition({ ...latest, trackOrder: order });
+    };
     const uris = explorerUris(transfer, snapshot?.isRemote ?? false);
     if (uris.length) {
-      await host.addTracks(uris);
+      insert((await host.addTracks(uris)) ?? []);
       return;
     }
     const files = Array.from(transfer.files);
@@ -245,9 +308,10 @@ export function Webview() {
         if (controller.signal.aborted) break;
         setUploadProgress({ name: file.name, done: 0, total: file.size });
         try {
-          await uploadFile(file, controller.signal, (done) =>
+          const id = await uploadFile(file, controller.signal, (done) =>
             setUploadProgress({ name: file.name, done, total: file.size }),
           );
+          if (id !== undefined) insert([id]);
         } catch (error) {
           if (!controller.signal.aborted)
             errors.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -284,49 +348,6 @@ export function Webview() {
         <button onClick={() => void send({ kind: "pickFiles" }).catch(report)} disabled={!snapshot}>
           Open files
         </button>
-        {snapshot && (
-          <>
-            <label>
-              Frequency scale
-              <select
-                value={snapshot.userSettings.specSetting.freqScale}
-                disabled={snapshot.busy}
-                onChange={(event) =>
-                  void host
-                    .updateUserSettings({
-                      specSetting: {
-                        freqScale: event.currentTarget.value === "Linear" ? "Linear" : "Mel",
-                      },
-                    })
-                    .catch(report)
-                }
-              >
-                <option value="Mel">Mel</option>
-                <option value="Linear">Linear</option>
-              </select>
-            </label>
-            <label>
-              Spectrogram range
-              <select
-                value={snapshot.userSettings.dBRange}
-                disabled={snapshot.busy}
-                onChange={(event) =>
-                  void host
-                    .updateUserSettings({
-                      dBRange: Number(event.currentTarget.value),
-                    })
-                    .catch(report)
-                }
-              >
-                {[60, 80, 100, 120].map((value) => (
-                  <option value={value} key={value}>
-                    {value} dB
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        )}
       </header>
       {snapshot && (
         <p className="upload-destination">
@@ -364,18 +385,43 @@ export function Webview() {
         </p>
       )}
       {snapshot && (
-        <TileHostContext.Provider value={host}>
-          <MainViewer
-            tracks={snapshot.tracks}
-            userSettings={snapshot.userSettings}
-            revision={snapshot.revision}
-            busy={snapshot.busy}
-            position={position}
-            onPosition={onPosition}
-            onRemove={(id) => void host.removeTracks([id]).catch(report)}
-            onFirstRender={onFirstRender}
+        <div className="viewer-layout">
+          <Control
+            {...snapshot.userSettings}
+            isLoading={snapshot.busy}
+            setSpecSetting={(specSetting) => host.updateUserSettings({ specSetting }).catch(report)}
+            setBlend={(blend) => void host.updateUserSettings({ blend }).catch(report)}
+            setdBRange={(dBRange) => void host.updateUserSettings({ dBRange }).catch(report)}
+            setCommonNormalize={(commonNormalize) =>
+              host.updateUserSettings({ commonNormalize }).catch(report)
+            }
+            setCommonGuardClipping={(commonGuardClipping) =>
+              host.updateUserSettings({ commonGuardClipping }).catch(report)
+            }
           />
-        </TileHostContext.Provider>
+          <TileHostContext.Provider value={host}>
+            <MainViewer
+              tracks={snapshot.tracks}
+              userSettings={snapshot.userSettings}
+              revision={snapshot.revision}
+              busy={snapshot.busy}
+              position={position}
+              onPosition={onPosition}
+              onRemove={(ids) => void host.removeTracks(ids).catch(report)}
+              onReload={reloadTracks}
+              reloadErrors={reloadErrors}
+              onIgnoreReloadError={dismissReloadError}
+              getAnalysisBounds={getAnalysisBounds}
+              getSummary={(id) =>
+                send<TrackSummary | null>({ kind: "summary", id }).catch((error: unknown) => {
+                  report(error);
+                  return null;
+                })
+              }
+              onFirstRender={onFirstRender}
+            />
+          </TileHostContext.Provider>
+        </div>
       )}
     </main>
   );

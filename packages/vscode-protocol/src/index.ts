@@ -19,6 +19,9 @@ export type NapiOperation =
   | TileOperation
   | { kind: "metadata"; id: number; channel: number }
   | { kind: "add"; id: number; path: string }
+  | { kind: "analysisBounds" }
+  | { kind: "limiterGain"; id: number }
+  | { kind: "summary"; id: number }
   | { kind: "reload"; id: number }
   | { kind: "remove"; id: number }
   | ({ kind: "config" } & UserSettings);
@@ -55,8 +58,17 @@ export interface Snapshot {
 
 export type ImportError = { source: string; message: string };
 
+export const VIEWER_ACTIONS = [
+  "selectAll",
+  "removeSelected",
+  "reloadSelected",
+  "fitTimeline",
+] as const;
+export type ViewerAction = (typeof VIEWER_ACTIONS)[number];
+
 export type HostMessage =
   | { client: string; requestId: number; value: unknown }
   | { client: string; requestId: number; error: string }
+  | { client: string; action: ViewerAction }
   | { client: string; snapshot: Snapshot }
   | { client: string; errors: ImportError[] };

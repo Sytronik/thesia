@@ -69,3 +69,20 @@ select:disabled {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.viewer-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  gap: 8px;
+}
+
+.viewer-layout > :first-child {
+  overflow: auto;
+  flex-shrink: 0;
+}
+
+.viewer-layout button[aria-pressed="true"] {
+  outline: 2px solid var(--vscode-focusBorder);
+}

@@ -8,6 +8,8 @@ import { performance } from "node:perf_hooks";
 import type { UserSettings, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
 import {
   MAX_TILE_REQUESTS,
+  VIEWER_ACTIONS,
+  type ViewerAction,
   UPLOAD_CHUNK_BYTES,
   type HostMessage,
   type ImportError,
@@ -20,6 +22,9 @@ const napiOperationKinds = {
   add: "addTrack",
   remove: "removeTrack",
   reload: "reloadTrack",
+  summary: "getTrackSummary",
+  limiterGain: "getLimiterGain",
+  analysisBounds: "getAnalysisBounds",
   metadata: "getMetadata",
   waveform: "getWaveform",
   spectrogram: "getSpectrogram",
@@ -58,6 +63,8 @@ type Upload = {
   file: FileHandle;
 };
 
+const settingsKey = "thesia.userSettings";
+
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 class ThesiaPanel implements vscode.Disposable {
@@ -95,6 +102,7 @@ class ThesiaPanel implements vscode.Disposable {
     readonly panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
     readonly output: vscode.OutputChannel,
+    readonly settingsStore: vscode.Memento,
   ) {
     const webview = panel.webview;
     const root = vscode.Uri.joinPath(extensionUri, "dist", "webview");
@@ -123,6 +131,10 @@ class ThesiaPanel implements vscode.Disposable {
       );
   }
 
+  runAction(action: ViewerAction) {
+    this.#post({ client: this.#client, action });
+  }
+
   #post(message: HostMessage) {
     if (!this.#closed && this.#client === message.client) {
       void this.panel.webview.postMessage(message);
@@ -144,23 +156,27 @@ class ThesiaPanel implements vscode.Disposable {
     });
   }
 
-  #enqueue(work: () => Promise<void>) {
+  #enqueue<Result>(work: () => Promise<Result>) {
     this.#pendingMutations += 1;
     this.#publish();
     const task = this.#mutations
       .then(async () => {
-        if (!this.#closed) await work();
+        if (!this.#closed) return work();
       })
       .finally(() => {
         this.#pendingMutations -= 1;
         this.#publish();
       });
-    this.#mutations = task.catch(() => {});
+    this.#mutations = task.then(
+      () => {},
+      () => {},
+    );
     return task;
   }
 
   append(uris: (vscode.Uri | string)[]) {
     return this.#enqueue(async () => {
+      const addedIds: number[] = [];
       const initializationError = await this.#ready;
       for (const input of uris) {
         if (this.#closed) break;
@@ -171,11 +187,17 @@ class ThesiaPanel implements vscode.Disposable {
           if (!["file", "vscode-remote"].includes(uri.scheme)) {
             throw new Error("Select an audio file accessible to the extension host.");
           }
-          await this.#add(source, uri.fsPath, basename(uri.fsPath), uri.fsPath);
+          const existing = this.#tracks.get(source);
+          if (existing) await this.#reload(source, existing);
+          else {
+            const id = await this.#add(source, uri.fsPath, basename(uri.fsPath), uri.fsPath);
+            if (id !== undefined) addedIds.push(id);
+          }
         } catch (error) {
           this.#report({ source, message: errorText(error) });
         }
       }
+      return addedIds;
     });
   }
 
@@ -199,6 +221,16 @@ class ThesiaPanel implements vscode.Disposable {
     if (directory) this.#tempTracks.set(id, directory);
     this.#revision += 1;
     this.#publish();
+    return id;
+  }
+
+  async #reload(key: string, track: AudioTrack) {
+    const data = (await this.#execute({ kind: "reload", id: track.id })) as Pick<
+      AudioTrack,
+      "channels" | "duration" | "sampleRate"
+    >;
+    this.#tracks.set(key, { ...track, ...data });
+    this.#revision += 1;
   }
 
   async #execute(operation: NapiOperation) {
@@ -218,6 +250,15 @@ class ThesiaPanel implements vscode.Disposable {
             NapiSession: new (colormap: Buffer) => NapiSession;
           };
           this.#napi = new addon.NapiSession(Buffer.from(request.colormap));
+          const saved = this.settingsStore.get<UserSettings>(settingsKey);
+          if (saved) {
+            try {
+              await this.#execute({ kind: "config", ...saved });
+              this.#userSettings = saved;
+            } catch (error) {
+              this.#report({ source: "Saved settings", message: errorText(error) });
+            }
+          }
         }
         this.#resolveReady(null);
         this.#client = client;
@@ -256,8 +297,7 @@ class ThesiaPanel implements vscode.Disposable {
         return;
       }
       case "importUris":
-        await this.append(request.uris);
-        return;
+        return this.append(request.uris);
       case "uploadStart": {
         if (
           this.#uploads.has(request.upload) ||
@@ -319,20 +359,20 @@ class ThesiaPanel implements vscode.Disposable {
         try {
           await upload.file.close();
           if (upload.received !== upload.size) throw new Error("Upload is incomplete.");
-          await this.#enqueue(async () => {
-            await this.#add(
+          return await this.#enqueue(async () => {
+            const id = await this.#add(
               `upload:${request.upload}`,
               upload.path,
               upload.name,
               `Uploaded from this computer · ${upload.name}`,
               upload.directory,
             );
-            imported = !this.#closed;
+            imported = id !== undefined;
+            return id;
           });
         } finally {
           if (!imported) await rm(upload.directory, { recursive: true, force: true });
         }
-        return;
       }
       case "uploadCancel":
         await this.#cancelUpload(request.upload);
@@ -341,12 +381,7 @@ class ThesiaPanel implements vscode.Disposable {
         await this.#enqueue(async () => {
           const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
           if (!entry) return;
-          const data = (await this.#execute(request)) as Pick<
-            AudioTrack,
-            "channels" | "duration" | "sampleRate"
-          >;
-          this.#tracks.set(entry[0], { ...entry[1], ...data });
-          this.#revision += 1;
+          await this.#reload(...entry);
         });
         return;
       case "remove":
@@ -397,8 +432,12 @@ class ThesiaPanel implements vscode.Disposable {
             this.#revision += 1;
           }
           this.#userSettings = config;
+          await this.settingsStore.update(settingsKey, config);
         });
         return;
+      case "analysisBounds":
+      case "limiterGain":
+      case "summary":
       case "metadata":
         await this.#mutations;
         if (this.#closed || !this.panel.visible || this.#client !== client) return null;
@@ -490,14 +529,28 @@ class ThesiaPanel implements vscode.Disposable {
 export function activate(context: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel("Thesia");
   let thesiaPanel: ThesiaPanel | undefined;
+  const panels = new Set<ThesiaPanel>();
+  function registerPanel(editor: ThesiaPanel) {
+    panels.add(editor);
+    editor.panel.onDidDispose(() => panels.delete(editor));
+    return editor;
+  }
   context.subscriptions.push(
     output,
+    ...VIEWER_ACTIONS.map((action) =>
+      vscode.commands.registerCommand(`thesia.${action}`, () => {
+        const active = [...panels].find((editor) => editor.panel.active);
+        active?.runAction(action);
+      }),
+    ),
     vscode.window.registerCustomEditorProvider("thesia.panel", {
       openCustomDocument(uri) {
         return { uri, dispose() {} };
       },
       resolveCustomEditor(document, panel) {
-        const editor = new ThesiaPanel(panel, context.extensionUri, output);
+        const editor = registerPanel(
+          new ThesiaPanel(panel, context.extensionUri, output, context.workspaceState),
+        );
         // The webview must be shown before it can initialize the napi session.
         void editor.append([document.uri]).catch((error) => output.appendLine(errorText(error)));
       },
@@ -517,7 +570,9 @@ export function activate(context: vscode.ExtensionContext) {
             "Thesia",
             vscode.ViewColumn.Active,
           );
-          thesiaPanel = new ThesiaPanel(panel, context.extensionUri, output);
+          thesiaPanel = registerPanel(
+            new ThesiaPanel(panel, context.extensionUri, output, context.workspaceState),
+          );
           panel.onDidDispose(() => {
             thesiaPanel = undefined;
           });

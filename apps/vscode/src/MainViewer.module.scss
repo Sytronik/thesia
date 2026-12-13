@@ -61,3 +61,49 @@
 .source {
   color: var(--vscode-descriptionForeground);
 }
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+}
+
+.controls {
+  flex-wrap: wrap;
+}
+
+.ranges label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px;
+}
+
+.ranges input[type="number"] {
+  width: 6rem;
+}
+
+.canvasArea {
+  position: relative;
+}
+
+.cursor {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px solid var(--vscode-focusBorder);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.colorScale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.colorScale span:nth-child(2) {
+  width: 8rem;
+  height: 0.5rem;
+}

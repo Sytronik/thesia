@@ -1,7 +1,16 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ViewerAction } from "@thesia/vscode-protocol";
+import { COLORMAP_RGBA8 } from "@thesia/viewer/prototypes/constants/colors";
+import { useHotkeys } from "react-hotkeys-hook";
+import Overview from "@thesia/viewer/prototypes/Overview/Overview";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import useEvent from "react-use-event-hook";
 import { useDevicePixelRatio } from "use-device-pixel-ratio";
-import type { UserSettings, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
+import type {
+  UserSettings,
+  AudioTrack,
+  TimelinePosition,
+  TrackSummary,
+} from "@thesia/viewer/api/host";
 import WasmAPI from "@thesia/viewer/api/wasm-wrapper";
 import { DevicePixelRatioContext } from "@thesia/viewer/contexts";
 import useAxisMarkers from "@thesia/viewer/hooks/useAxisMarkers";
@@ -16,6 +25,12 @@ import {
 } from "@thesia/viewer/prototypes/constants/tracks";
 import styles from "./MainViewer.module.scss";
 
+const paletteStops = Array.from({ length: 16 }, (_, index) => {
+  const offset = Math.round((index * (COLORMAP_RGBA8.length / 4 - 1)) / 15) * 4;
+  return `rgb(${COLORMAP_RGBA8[offset]}, ${COLORMAP_RGBA8[offset + 1]}, ${COLORMAP_RGBA8[offset + 2]})`;
+});
+const paletteGradient = `linear-gradient(to right, ${paletteStops.join(", ")})`;
+
 type Props = {
   tracks: AudioTrack[];
   userSettings: UserSettings;
@@ -23,15 +38,16 @@ type Props = {
   busy: boolean;
   position: TimelinePosition;
   onPosition: (position: TimelinePosition) => void;
-  onRemove: (id: number) => void;
+  onRemove: (ids: number[]) => void;
+  reloadErrors: Record<number, string>;
+  onIgnoreReloadError: (id: number) => void;
+  onReload: (ids: number[]) => void;
+  getAnalysisBounds: () => Promise<{ min: number | null; max: number | null } | null>;
+  getSummary: (id: number) => Promise<TrackSummary | null>;
   onFirstRender: () => void;
 };
 
-const ROW_HEIGHT = 120;
-const IMAGE_HEIGHT = ROW_HEIGHT - 2 * VERTICAL_AXIS_PADDING;
 const HEADER_HEIGHT = TIME_CANVAS_HEIGHT + TINY_MARGIN;
-const AMPLITUDE: [number, number] = [-1, 1];
-const noop = () => {};
 
 export default function MainViewer({
   tracks,
@@ -41,19 +57,132 @@ export default function MainViewer({
   position,
   onPosition,
   onRemove,
+  onReload,
+  reloadErrors,
+  onIgnoreReloadError,
+  getSummary,
+  getAnalysisBounds,
   onFirstRender,
 }: Props) {
   const dpr = useDevicePixelRatio({ round: false });
   const scroll = useRef<HTMLDivElement>(null);
   const canvasArea = useRef<HTMLDivElement>(null);
   const renderRequest = useRef<(() => void) | null>(null);
+  const selection = position.selectedTrackIds;
+  const order = position.trackOrder;
+  const setSelection = (selectedTrackIds: number[]) =>
+    onPosition({ ...position, selectedTrackIds });
+  const setOrder = (trackOrder: number[]) => onPosition({ ...position, trackOrder });
+  const [summary, setSummary] = useState<{ id: number; revision: number; value: TrackSummary }>();
+  const [summaryTrack, setSummaryTrack] = useState<number>();
+  const orderedTracks = useMemo(() => {
+    const byId = new Map(tracks.map((track) => [track.id, track]));
+    const ordered = (order ?? []).flatMap((id) => {
+      const track = byId.get(id);
+      byId.delete(id);
+      return track ? [track] : [];
+    });
+    return [...ordered, ...byId.values()];
+  }, [order, tracks]);
+  const orderedIds = useMemo(() => orderedTracks.map((track) => track.id), [orderedTracks]);
+  const trackIds = useMemo(() => new Set(orderedIds), [orderedIds]);
+  const selected = useMemo(
+    () => (selection ?? []).filter((id) => trackIds.has(id)),
+    [selection, trackIds],
+  );
+  const selectedIds = useMemo(() => new Set(selected), [selected]);
+  const select = (id: number, extend: boolean, toggle: boolean) => {
+    const anchor = selected.at(-1);
+    if (extend && anchor !== undefined) {
+      const from = orderedIds.indexOf(anchor);
+      const to = orderedIds.indexOf(id);
+      setSelection(orderedIds.slice(Math.min(from, to), Math.max(from, to) + 1));
+    } else if (toggle) {
+      setSelection(
+        selectedIds.has(id) ? selected.filter((value) => value !== id) : [...selected, id],
+      );
+    } else {
+      setSelection([id]);
+    }
+  };
+  const draggedTrack = useRef<number | null>(null);
+  const moveTrack = (targetId: number) => {
+    const sourceId = draggedTrack.current;
+    if (sourceId === null || sourceId === targetId) return;
+    const destination = orderedIds.indexOf(targetId);
+    const reordered = orderedIds.filter((id) => id !== sourceId);
+    reordered.splice(destination, 0, sourceId);
+    setOrder(reordered);
+  };
+  const moveSelection = (offset: number) => {
+    const ids = [...orderedIds];
+    const indices = ids.flatMap((id, index) => (selectedIds.has(id) ? [index] : []));
+    if (offset > 0) indices.reverse();
+    for (const index of indices) {
+      const target = index + offset;
+      if (target >= 0 && target < ids.length && !selectedIds.has(ids[target])) {
+        [ids[index], ids[target]] = [ids[target], ids[index]];
+      }
+    }
+    setOrder(ids);
+  };
+  const selectAll = () => setSelection(orderedIds);
+  const fitTimeline = () => onPosition({ ...position, startSec: 0, zoom: 1 });
+  const canModifySelected = selected.length > 0 && !busy;
+  const runAction = useEvent((action: ViewerAction) => {
+    switch (action) {
+      case "selectAll":
+        selectAll();
+        break;
+      case "removeSelected":
+        if (canModifySelected) onRemove(selected);
+        break;
+      case "reloadSelected":
+        if (canModifySelected) onReload(selected);
+        break;
+      case "fitTimeline":
+        fitTimeline();
+        break;
+    }
+  });
+  useHotkeys("mod+a", selectAll, { enabled: tracks.length > 0, preventDefault: true });
+  useHotkeys("delete,backspace", () => runAction("removeSelected"), {
+    enabled: canModifySelected,
+    preventDefault: true,
+  });
+  useEffect(() => {
+    const listener = (event: Event) => runAction((event as CustomEvent<ViewerAction>).detail);
+    window.addEventListener("thesia:action", listener);
+    return () => window.removeEventListener("thesia:action", listener);
+  }, [runAction]);
+  const [analysisBounds, setAnalysisBounds] = useState<{
+    min: number | null;
+    max: number | null;
+  } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void getAnalysisBounds().then((value) => {
+      if (current) setAnalysisBounds(value);
+    });
+    return () => {
+      current = false;
+    };
+  }, [getAnalysisBounds, revision, busy]);
+  const [rowHeight, setRowHeight] = useState(120);
+  const [amplitude, setAmplitude] = useState(1);
+  const [minHz, setMinHz] = useState(0);
+  const [upperHz, setUpperHz] = useState<number>();
+  const [cursorSec, setCursorSec] = useState<number>();
+  const ampRange = useMemo<[number, number]>(() => [-amplitude, amplitude], [amplitude]);
   const [bounds, setBounds] = useState({ width: 1, revision: 0 });
   const duration = Math.max(0, ...tracks.map((track) => track.duration));
   const maxTrackHz = Math.max(1, ...tracks.map((track) => track.sampleRate / 2));
-  const hzRange = useMemo<[number, number]>(() => [0, maxTrackHz], [maxTrackHz]);
+  const maxHz = Math.min(upperHz ?? maxTrackHz, maxTrackHz);
+  const lowerHz = Math.min(minHz, Math.max(0, maxHz - 1));
+  const hzRange = useMemo<[number, number]>(() => [lowerHz, maxHz], [lowerHz, maxHz]);
   const rows = useMemo(
     () =>
-      tracks
+      orderedTracks
         .flatMap((track) =>
           Array.from({ length: track.channels }, (_, channel) => ({
             channel,
@@ -63,14 +192,26 @@ export default function MainViewer({
         .map(({ track, channel }, index) => ({
           idChStr: `${track.id}_${channel}`,
           trackId: track.id,
-          top: index * ROW_HEIGHT,
+          top: index * rowHeight,
           hidden: false,
           track,
           channel,
         })),
-    [tracks],
+    [orderedTracks, rowHeight],
   );
 
+  const overviewTrack =
+    orderedTracks.find((track) => track.id === selected.at(-1)) ?? orderedTracks[0];
+  const overviewChannels = useMemo(
+    () =>
+      overviewTrack
+        ? Array.from(
+            { length: overviewTrack.channels },
+            (_, channel) => `${overviewTrack.id}_${channel}`,
+          )
+        : [],
+    [overviewTrack],
+  );
   const width = bounds.width;
   const visibleSec = (duration || 1) / position.zoom;
   const lastStart = Math.max(0, duration - visibleSec);
@@ -152,6 +293,28 @@ export default function MainViewer({
   return (
     <DevicePixelRatioContext.Provider value={dpr}>
       <div className={styles.timeline}>
+        {overviewTrack && (
+          <Overview
+            key={revision}
+            trackId={overviewTrack.id}
+            idChArr={overviewChannels}
+            maxTrackSec={duration}
+            startSec={startSec}
+            lensDurationSec={visibleSec}
+            moveLens={(sec, anchor) => pan(sec - visibleSec * anchor)}
+            resizeLensLeft={(sec) => {
+              const end = startSec + visibleSec;
+              const nextStart = Math.max(0, Math.min(end - duration / 1024, sec));
+              onPosition({ ...position, startSec: nextStart, zoom: duration / (end - nextStart) });
+            }}
+            resizeLensRight={(sec) => {
+              const end = Math.min(duration, Math.max(startSec + duration / 1024, sec));
+              onPosition({ ...position, zoom: duration / (end - startSec) });
+            }}
+            resetLens={fitTimeline}
+            needRefresh={false}
+          />
+        )}
         <div className={styles.controls}>
           <button
             disabled={!duration || position.zoom <= 1}
@@ -167,11 +330,44 @@ export default function MainViewer({
           >
             +
           </button>
-          <button
-            disabled={!duration}
-            onClick={() => onPosition({ ...position, startSec: 0, zoom: 1 })}
-          >
+          <button disabled={!duration} onClick={fitTimeline}>
             Fit
+          </button>
+          <button disabled={!tracks.length} onClick={selectAll}>
+            Select all
+          </button>
+          <button disabled={!canModifySelected} onClick={() => runAction("reloadSelected")}>
+            Reload
+          </button>
+          <button disabled={!canModifySelected} onClick={() => runAction("removeSelected")}>
+            Remove selected
+          </button>
+          <button
+            disabled={!selected.length}
+            onClick={() => moveSelection(-1)}
+            aria-label="Move selected tracks up"
+          >
+            ↑
+          </button>
+          <button
+            disabled={!selected.length}
+            onClick={() => moveSelection(1)}
+            aria-label="Move selected tracks down"
+          >
+            ↓
+          </button>
+          <button
+            disabled={!canModifySelected}
+            onClick={() => {
+              const id = selected.at(-1);
+              if (id === undefined) return;
+              setSummaryTrack(id);
+              void getSummary(id).then((value) => {
+                if (value) setSummary({ id, revision, value });
+              });
+            }}
+          >
+            Track details
           </button>
           <input
             type="range"
@@ -184,6 +380,109 @@ export default function MainViewer({
             onChange={(event) => pan(event.currentTarget.valueAsNumber)}
           />
         </div>
+        {tracks
+          .filter((track) => reloadErrors[track.id])
+          .map((track) => (
+            <div key={track.id} className={styles.details} role="alert">
+              <span>
+                {track.name} · {reloadErrors[track.id]}
+              </span>
+              <button disabled={busy} onClick={() => onReload([track.id])}>
+                Retry
+              </button>
+              <button onClick={() => onIgnoreReloadError(track.id)}>Ignore</button>
+              <button disabled={busy} onClick={() => onRemove([track.id])}>
+                Remove
+              </button>
+            </div>
+          ))}
+        {summary && summary.id === summaryTrack && summary.revision === revision && (
+          <div className={styles.details}>
+            <strong>{tracks.find((track) => track.id === summary.id)?.name}</strong>
+            <span>
+              {summary.value.format} · {summary.value.bitDepth} · {summary.value.bitrate}
+            </span>
+            <span>
+              {summary.value.loudness === null ? "−∞" : summary.value.loudness.toFixed(2)} LUFS
+            </span>
+            {summary.value.clipping.map(([channel, value]) => (
+              <span key={channel}>
+                {channel >= 0 ? `Channel ${channel + 1} · ` : ""}
+                {value}
+              </span>
+            ))}
+            <button onClick={() => setSummaryTrack(undefined)}>Close</button>
+          </div>
+        )}
+        {tracks.length > 0 && userSettings.blend > 0 && analysisBounds && (
+          <div className={styles.colorScale}>
+            <span>{analysisBounds.min?.toFixed(0) ?? "−∞"} dB</span>
+            <span style={{ background: paletteGradient }} />
+            <span>{analysisBounds.max?.toFixed(0) ?? "−∞"} dB</span>
+          </div>
+        )}
+        <details className={styles.ranges}>
+          <summary>Axis ranges</summary>
+          <label>
+            Amplitude ±{" "}
+            <input
+              type="number"
+              step="0.1"
+              min="0.01"
+              value={amplitude}
+              onChange={(event) => {
+                const value = event.currentTarget.valueAsNumber;
+                if (value >= 0.01) setAmplitude(value);
+              }}
+            />
+          </label>
+          <label>
+            Lower frequency (Hz){" "}
+            <input
+              type="number"
+              min={0}
+              max={maxHz - 1}
+              value={lowerHz}
+              onChange={(event) => {
+                const value = event.currentTarget.valueAsNumber;
+                if (value >= 0 && value < maxHz) setMinHz(value);
+              }}
+            />
+          </label>
+          <label>
+            Upper frequency (Hz){" "}
+            <input
+              type="number"
+              min={lowerHz + 1}
+              max={maxTrackHz}
+              value={maxHz}
+              onChange={(event) => {
+                const value = event.currentTarget.valueAsNumber;
+                if (value > lowerHz && value <= maxTrackHz) setUpperHz(value);
+              }}
+            />
+          </label>
+          <label>
+            Channel height{" "}
+            <input
+              type="range"
+              min={80}
+              max={400}
+              value={rowHeight}
+              onChange={(event) => setRowHeight(event.currentTarget.valueAsNumber)}
+            />
+          </label>
+          <button
+            onClick={() => {
+              setAmplitude(1);
+              setMinHz(0);
+              setUpperHz(undefined);
+              setRowHeight(120);
+            }}
+          >
+            Reset ranges
+          </button>
+        </details>
         <div className={styles.axis}>
           <TimeAxis
             width={width}
@@ -192,9 +491,18 @@ export default function MainViewer({
             startSec={startSec}
             pxPerSec={pxPerSec}
             moveLens={(sec, anchor) => pan(sec - anchor * visibleSec)}
-            resetTimeAxis={() => onPosition({ ...position, startSec: 0, zoom: 1 })}
+            resetTimeAxis={fitTimeline}
             enableInteraction={Boolean(duration)}
-            onClickWithoutMods={noop}
+            onClickWithoutMods={(event) => {
+              const rect = getViewportRect();
+              if (rect)
+                setCursorSec(
+                  Math.max(
+                    0,
+                    Math.min(duration, startSec + (event.clientX - rect.left) / pxPerSec),
+                  ),
+                );
+            }}
           />
         </div>
         <div
@@ -211,13 +519,44 @@ export default function MainViewer({
               <div
                 key={idChStr}
                 className={styles.track}
-                style={{ height: ROW_HEIGHT }}
+                style={{ height: rowHeight }}
                 title={track.source}
+                data-track-id={track.id}
+                role="presentation"
+                onDragOver={(event) => {
+                  if (draggedTrack.current !== null) event.preventDefault();
+                }}
+                onDrop={(event) => {
+                  if (draggedTrack.current === null) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  moveTrack(track.id);
+                  draggedTrack.current = null;
+                }}
               >
                 <div className={styles.name}>
-                  <strong>{track.name}</strong>
+                  <button
+                    type="button"
+                    aria-pressed={selectedIds.has(track.id)}
+                    draggable
+                    onDragStart={(event) => {
+                      draggedTrack.current = track.id;
+                      event.dataTransfer.setData("application/x-thesia-track", String(track.id));
+                    }}
+                    onDragEnd={() => {
+                      draggedTrack.current = null;
+                    }}
+                    onClick={(event) =>
+                      select(track.id, event.shiftKey, event.ctrlKey || event.metaKey)
+                    }
+                  >
+                    {track.name}
+                  </button>
                   {channel === 0 && (
-                    <button onClick={() => onRemove(track.id)} aria-label={`Remove ${track.name}`}>
+                    <button
+                      onClick={() => onRemove([track.id])}
+                      aria-label={`Remove ${track.name}`}
+                    >
                       ×
                     </button>
                   )}
@@ -230,23 +569,32 @@ export default function MainViewer({
               </div>
             ))}
           </div>
-          <div ref={canvasArea} className={styles.canvasArea} />
+          <div ref={canvasArea} className={styles.canvasArea}>
+            {cursorSec !== undefined &&
+              cursorSec >= startSec &&
+              cursorSec <= startSec + visibleSec && (
+                <span
+                  className={styles.cursor}
+                  style={{ left: (cursorSec - startSec) * pxPerSec }}
+                />
+              )}
+          </div>
         </div>
         <AudioTrackViewport
           rows={rows}
           getViewportRect={getViewportRect}
           width={width}
-          rowHeight={ROW_HEIGHT}
-          imageHeight={IMAGE_HEIGHT}
+          rowHeight={rowHeight}
+          imageHeight={rowHeight - 2 * VERTICAL_AXIS_PADDING}
           getScrollTop={getScrollTop}
           startSec={startSec}
           pxPerSec={pxPerSec}
           maxTrackHz={maxTrackHz}
           freqScale={userSettings.specSetting.freqScale}
           hzRange={hzRange}
-          ampRange={AMPLITUDE}
+          ampRange={ampRange}
           blend={userSettings.blend}
-          selectedTrackIds={[]}
+          selectedTrackIds={selected}
           isLoading={busy}
           isPlaying={false}
           getPlayheadSec={() => null}
