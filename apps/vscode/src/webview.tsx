@@ -352,11 +352,6 @@ export function Webview() {
         void drop(event).catch(report);
       }}
     >
-      <header>
-        <button onClick={() => void send({ kind: "pickFiles" }).catch(report)} disabled={!snapshot}>
-          Open files
-        </button>
-      </header>
       {uploadProgress && (
         <div className="upload">
           <span>
@@ -410,6 +405,7 @@ export function Webview() {
               busy={snapshot.busy}
               position={position}
               onPosition={onPosition}
+              onOpenFiles={() => void send({ kind: "pickFiles" }).catch(report)}
               onRemove={(ids) => void host.removeTracks(ids).catch(report)}
               onReload={reloadTracks}
               reloadErrors={reloadErrors}

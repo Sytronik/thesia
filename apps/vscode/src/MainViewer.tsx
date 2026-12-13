@@ -59,6 +59,7 @@ type Props = {
   busy: boolean;
   position: TimelinePosition;
   onPosition: (position: TimelinePosition) => void;
+  onOpenFiles: () => void;
   onRemove: (ids: number[]) => void;
   reloadErrors: Record<number, string>;
   onIgnoreReloadError: (id: number) => void;
@@ -86,6 +87,7 @@ export default function MainViewer({
   busy,
   position,
   onPosition,
+  onOpenFiles,
   onRemove,
   onReload,
   reloadErrors,
@@ -530,20 +532,7 @@ export default function MainViewer({
           />
         )}
         <div className={styles.controls}>
-          <button
-            disabled={!duration || timelineZoom <= 1}
-            onClick={() => zoom(0.5)}
-            aria-label="Zoom out"
-          >
-            −
-          </button>
-          <button
-            disabled={!duration || timelineZoom >= maxZoom}
-            onClick={() => zoom(2)}
-            aria-label="Zoom in"
-          >
-            +
-          </button>
+          <button onClick={onOpenFiles}>Open files</button>
           <button disabled={!duration} onClick={fitTimeline}>
             Fit
           </button>
