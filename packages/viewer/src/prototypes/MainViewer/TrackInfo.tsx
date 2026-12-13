@@ -215,6 +215,11 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
         showTrackContextMenu();
       }}
       style={{ opacity: isDragging ? 0 : 1, ...style }}
+      data-vscode-context={
+        showTrackContextMenu
+          ? undefined
+          : '{"preventDefaultContextMenuItems":true,"webviewSection":"track"}'
+      }
       data-track-id={id}
       data-handler-id={handlerId}
     >

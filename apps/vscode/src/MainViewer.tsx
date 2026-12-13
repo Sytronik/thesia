@@ -132,6 +132,18 @@ export default function MainViewer({
     if (hidden.length) insert(hidden, index + 1);
     setHidden([]);
   });
+  const moveSelection = useEvent((offset: number) => {
+    const next = orderedIds.slice();
+    const indices = next.flatMap((id, index) => (selectedTrackIds.includes(id) ? [index] : []));
+    if (offset > 0) indices.reverse();
+    for (const index of indices) {
+      const target = index + offset;
+      if (target >= 0 && target < next.length && !selectedTrackIds.includes(next[target]))
+        [next[index], next[target]] = [next[target], next[index]];
+    }
+    setOrder(next);
+  });
+
   const [cursorSec, setCursorSec] = useState(initialPosition.cursorSec ?? 0);
   const selectSecRef = useRef(cursorSec);
   const setSelectSec = useEvent((sec: number) => {
@@ -168,6 +180,11 @@ export default function MainViewer({
   const subscribe = useCallback(
     (actions: ViewerActions) => {
       dropTargetRef.current = { ...actions, insert };
+      let contextTarget: Element | null = null;
+      const rememberTarget = (event: MouseEvent) => {
+        contextTarget =
+          event.target instanceof Element ? event.target.closest("[data-vscode-context]") : null;
+      };
       const listener = (event: Event) => {
         const action = (event as CustomEvent<ViewerAction>).detail;
         switch (action) {
@@ -175,17 +192,32 @@ export default function MainViewer({
           case "reloadSelected":
             modifySelection(action);
             break;
+          case "editAmpRange":
+          case "editUpperHz":
+          case "editLowerHz":
+            contextTarget
+              ?.querySelector<HTMLButtonElement>(`[data-axis-action="${action}"]`)
+              ?.click();
+            break;
+          case "moveUp":
+            moveSelection(-1);
+            break;
+          case "moveDown":
+            moveSelection(1);
+            break;
           default:
             actions[action]();
         }
       };
+      window.addEventListener("contextmenu", rememberTarget, true);
       window.addEventListener("thesia:action", listener);
       return () => {
         dropTargetRef.current = null;
+        window.removeEventListener("contextmenu", rememberTarget, true);
         window.removeEventListener("thesia:action", listener);
       };
     },
-    [dropTargetRef, insert, modifySelection],
+    [dropTargetRef, insert, modifySelection, moveSelection],
   );
 
   const fetchData = useCallback(

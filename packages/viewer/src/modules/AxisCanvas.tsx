@@ -351,8 +351,9 @@ const AxisCanvas = forwardRef(
           ref={canvasElemCallback}
           style={{ width, height }}
           onContextMenu={(e) => {
+            if (!backend.showAxisContextMenu) return;
             e.preventDefault();
-            void backend.showAxisContextMenu?.(className, id);
+            void backend.showAxisContextMenu(className, id);
           }}
           onClick={onClick}
           onMouseEnter={onTooltipMouseMove}

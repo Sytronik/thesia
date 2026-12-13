@@ -44,6 +44,61 @@
         "command": "thesia.fitTimeline",
         "title": "Fit Timeline",
         "category": "Thesia"
+      },
+      {
+        "command": "thesia.moveUp",
+        "title": "Move Selected Tracks Up",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.moveDown",
+        "title": "Move Selected Tracks Down",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.resetAmpRange",
+        "title": "Reset Amplitude Range",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.resetHzRange",
+        "title": "Reset Frequency Range",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.freqZoomIn",
+        "title": "Increase Channel Height",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.freqZoomOut",
+        "title": "Decrease Channel Height",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.timeZoomIn",
+        "title": "Zoom In on Time Axis",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.timeZoomOut",
+        "title": "Zoom Out on Time Axis",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.editAmpRange",
+        "title": "Edit Amplitude Range",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.editUpperHz",
+        "title": "Edit Upper Frequency Limit",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.editLowerHz",
+        "title": "Edit Lower Frequency Limit",
+        "category": "Thesia"
       }
     ],
     "menus": {
@@ -57,19 +112,61 @@
       "webview/context": [
         {
           "command": "thesia.selectAll",
-          "when": "webview == 'thesia.panel'"
+          "when": "webviewId == 'thesia.panel'"
         },
         {
           "command": "thesia.removeSelected",
-          "when": "webview == 'thesia.panel'"
+          "when": "webviewId == 'thesia.panel'"
         },
         {
           "command": "thesia.reloadSelected",
-          "when": "webview == 'thesia.panel'"
+          "when": "webviewId == 'thesia.panel'"
         },
         {
           "command": "thesia.fitTimeline",
-          "when": "webview == 'thesia.panel'"
+          "when": "webviewId == 'thesia.panel'"
+        },
+        {
+          "command": "thesia.moveUp",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'track'"
+        },
+        {
+          "command": "thesia.moveDown",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'track'"
+        },
+        {
+          "command": "thesia.resetAmpRange",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'ampAxis'"
+        },
+        {
+          "command": "thesia.resetHzRange",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'freqAxis'"
+        },
+        {
+          "command": "thesia.editAmpRange",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'ampAxis'"
+        },
+        {
+          "command": "thesia.editUpperHz",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'freqAxis'"
+        },
+        {
+          "command": "thesia.editLowerHz",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'freqAxis'"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "thesia.editAmpRange",
+          "when": "false"
+        },
+        {
+          "command": "thesia.editUpperHz",
+          "when": "false"
+        },
+        {
+          "command": "thesia.editLowerHz",
+          "when": "false"
         }
       ]
     },

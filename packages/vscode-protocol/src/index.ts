@@ -62,6 +62,17 @@ export const VIEWER_ACTIONS = [
   "removeSelected",
   "reloadSelected",
   "fitTimeline",
+  "moveUp",
+  "moveDown",
+  "resetAmpRange",
+  "resetHzRange",
+  "editAmpRange",
+  "editUpperHz",
+  "editLowerHz",
+  "freqZoomIn",
+  "freqZoomOut",
+  "timeZoomIn",
+  "timeZoomOut",
 ] as const;
 export type ViewerAction = (typeof VIEWER_ACTIONS)[number];
 

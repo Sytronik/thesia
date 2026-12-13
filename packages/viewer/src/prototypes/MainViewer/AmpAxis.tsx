@@ -206,11 +206,19 @@ function AmpAxis(props: AmpAxisProps) {
     </>
   );
   return (
-    <div className={styles.ampAxisWrapper}>
+    <div
+      className={styles.ampAxisWrapper}
+      data-vscode-context={
+        keyboardActions && enableInteraction
+          ? '{"preventDefaultContextMenuItems":true,"webviewSection":"ampAxis"}'
+          : undefined
+      }
+    >
       {keyboardActions && enableInteraction && (
         <div className={styles.axisActions}>
           <button
             type="button"
+            data-axis-action="editAmpRange"
             onClick={(e) => {
               setEditButton(e.currentTarget);
               onEditAxisRangeMenu();

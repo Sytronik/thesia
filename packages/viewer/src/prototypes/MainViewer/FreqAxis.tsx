@@ -331,11 +331,19 @@ function FreqAxis(props: FreqAxisProps) {
   );
 
   return (
-    <div className={styles.freqAxisWrapper}>
+    <div
+      className={styles.freqAxisWrapper}
+      data-vscode-context={
+        keyboardActions && enableInteraction
+          ? '{"preventDefaultContextMenuItems":true,"webviewSection":"freqAxis"}'
+          : undefined
+      }
+    >
       {keyboardActions && enableInteraction && (
         <div className={styles.axisActions}>
           <button
             type="button"
+            data-axis-action="editUpperHz"
             onClick={(e) => {
               setMaxHzEditButton(e.currentTarget);
               setMaxHzInputHidden(false);
@@ -345,6 +353,7 @@ function FreqAxis(props: FreqAxisProps) {
           </button>
           <button
             type="button"
+            data-axis-action="editLowerHz"
             onClick={(e) => {
               setMinHzEditButton(e.currentTarget);
               setMinHzInputHidden(false);

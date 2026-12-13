@@ -85,3 +85,18 @@
     pointer-events: none;
   }
 }
+
+.axisActions:focus-within {
+  background: colors.$bg-primary;
+  z-index: 8;
+
+  button {
+    padding: layout.$spacer;
+    color: colors.$text-white;
+
+    &:focus-visible {
+      background: colors.$bg-primary-light;
+      outline: 1px solid colors.$border-primary-light;
+    }
+  }
+}
