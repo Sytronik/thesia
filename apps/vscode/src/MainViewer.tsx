@@ -4,16 +4,17 @@ import useEvent from "react-use-event-hook";
 import { DndProvider } from "react-dnd";
 import { TouchBackend } from "react-dnd-touch-backend";
 import { useDevicePixelRatio } from "use-device-pixel-ratio";
-import type { TimelinePosition, TrackSummary } from "@thesia/viewer/api/host";
+import type { TimelinePosition } from "@thesia/viewer/api/host";
 import WasmAPI from "@thesia/viewer/api/wasm-wrapper";
 import { DevicePixelRatioContext } from "@thesia/viewer/contexts";
 import useSelectedTracks from "@thesia/viewer/hooks/useSelectedTracks";
 import { useOverlayScrollbars } from "@thesia/viewer/hooks/useOverlayScrollbars";
 import Viewer, { type ViewerActions } from "@thesia/viewer/prototypes/MainViewer/MainViewer";
 import NavigationBar from "@thesia/viewer/prototypes/NavigationBar/NavigationBar";
-import type { Snapshot, ViewerAction } from "@thesia/vscode-protocol";
+import type { ViewerAction } from "@thesia/vscode-protocol";
 import usePlayer from "./usePlayer";
 import type { ReadPlaybackChunk } from "./playback";
+import type { ViewerSnapshot } from "./viewerTracks";
 
 export type DropTarget = {
   dragOver: ViewerActions["dragOver"];
@@ -22,7 +23,7 @@ export type DropTarget = {
 };
 
 type Props = {
-  snapshot: Snapshot;
+  snapshot: ViewerSnapshot;
   initialPosition: TimelinePosition;
   onPosition: (patch: Partial<TimelinePosition>) => void;
   dropTargetRef: RefObject<DropTarget | null>;
@@ -33,7 +34,6 @@ type Props = {
   getAnalysisBounds: () => Promise<{ mindB: number; maxdB: number } | null>;
   readPlaybackChunk: ReadPlaybackChunk;
   onPlaybackError: (error: unknown) => void;
-  getSummary: (id: number) => Promise<TrackSummary | null>;
   onFirstRender: () => void;
   children: React.ReactNode;
 };
@@ -51,7 +51,6 @@ export default function MainViewer({
   onRemove,
   onReload,
   onIgnoreReloadError,
-  getSummary,
   readPlaybackChunk,
   onPlaybackError,
   getAnalysisBounds,
@@ -165,8 +164,12 @@ export default function MainViewer({
   useEffect(() => {
     if (!busy && cursorSec > maxTrackSec) setSelectSec(maxTrackSec);
   }, [busy, cursorSec, maxTrackSec, setSelectSec]);
+  const tracksById = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks]);
   const selectedId = selectedTrackIds.at(-1);
-  const playbackTrack = tracks.find(({ id }) => id === selectedId && !(id in reloadErrors));
+  const playbackTrack =
+    selectedId !== undefined && !(selectedId in reloadErrors)
+      ? tracksById.get(selectedId)
+      : undefined;
   const player = usePlayer(
     playbackTrack,
     selectSecRef,
@@ -265,8 +268,8 @@ export default function MainViewer({
 
   const fetchData = useCallback(
     async (id: number) => {
-      const track = tracks.find((item) => item.id === id)!;
-      const summary = await getSummary(id);
+      const track = tracksById.get(id)!;
+      const summary = await track.getSummary();
       return {
         fileName: (track.displayName ?? track.name).replaceAll("\\", "/"),
         time: new Date(track.duration * 1000).toISOString().substring(11, 23),
@@ -278,7 +281,7 @@ export default function MainViewer({
         guardClipStats: summary?.clipping ?? [],
       };
     },
-    [getSummary, tracks],
+    [tracksById],
   );
 
   return (

@@ -18,12 +18,12 @@ import {
   type HostMessage,
   type ImportError,
   type Request,
-  type Snapshot,
   type UserSettingsPatch,
   type WebviewMessage,
   type ViewerAction,
 } from "@thesia/vscode-protocol";
 import MainViewer, { type DropTarget } from "./MainViewer";
+import { reconcileTracks, type ViewerSnapshot } from "./viewerTracks";
 import "@thesia/viewer/styles/App.scss";
 import "./webview.scss";
 
@@ -156,7 +156,7 @@ async function uploadFile(file: File, signal: AbortSignal, progress: (bytes: num
 }
 
 export function Webview() {
-  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [snapshot, setSnapshot] = useState<ViewerSnapshot>();
   const [hostErrors, setHostErrors] = useState<ImportError[]>([]);
   const [notice, setNotice] = useState("");
   const dropTargetRef = useRef<DropTarget | null>(null);
@@ -176,6 +176,11 @@ export function Webview() {
   );
 
   useEffect(() => {
+    const readSummary = (id: number) =>
+      send<TrackSummary | null>({ kind: "summary", id }).catch((error: unknown) => {
+        report(error);
+        return null;
+      });
     const receive = (event: MessageEvent<HostMessage>) => {
       const message = event.data;
       if (message.client !== client) return;
@@ -191,23 +196,13 @@ export function Webview() {
         // A busy-state or blend update does not invalidate the track metadata.
         const next = message.snapshot;
         setSnapshot((current) => {
-          if (!current) return next;
-          if (current.revision === next.revision)
+          if (current?.revision === next.revision)
             return {
               ...next,
               tracks: current.tracks,
               userSettings: { ...current.userSettings, blend: next.userSettings.blend },
             };
-          // Keep playback running through display-only changes such as STFT updates.
-          const previous = new Map(current.tracks.map((track) => [track.id, track]));
-          const tracks = next.tracks.map((track) => {
-            const old = previous.get(track.id);
-            return old &&
-              old.audioRevision === track.audioRevision &&
-              old.displayName === track.displayName
-              ? old
-              : track;
-          });
+          const tracks = reconcileTracks(current?.tracks ?? [], next.tracks, readSummary);
           return { ...next, tracks };
         });
       } else if ("action" in message) {
@@ -261,14 +256,6 @@ export function Webview() {
           report(error);
           return null;
         }),
-    [report],
-  );
-  const getSummary = useCallback(
-    (id: number) =>
-      send<TrackSummary | null>({ kind: "summary", id }).catch((error: unknown) => {
-        report(error);
-        return null;
-      }),
     [report],
   );
   const onFirstRender = useCallback(() => {
@@ -398,7 +385,6 @@ export function Webview() {
             onReload={reloadTracks}
             onIgnoreReloadError={(id) => void send({ kind: "ignoreReloadError", id }).catch(report)}
             getAnalysisBounds={getAnalysisBounds}
-            getSummary={getSummary}
             readPlaybackChunk={readPlaybackChunk}
             onPlaybackError={report}
             onFirstRender={onFirstRender}
