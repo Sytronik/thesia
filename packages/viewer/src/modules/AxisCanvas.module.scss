@@ -71,3 +71,17 @@
   flex: 0 0 auto;
   background-color: colors.$bg-main;
 }
+
+.axisActions {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  z-index: 2;
+  width: max-content;
+  display: grid;
+
+  &:not(:focus-within) {
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+}

@@ -4,6 +4,7 @@ type FloatingUserInputProps = {
   value: string;
   onEndEditing: (v: string | null) => void;
   hidden: boolean;
+  returnFocusTo?: HTMLButtonElement;
   className?: string;
   focusOnShow?: boolean;
   style?: React.CSSProperties;
@@ -11,7 +12,14 @@ type FloatingUserInputProps = {
 
 const FloatingUserInput = forwardRef(
   ({ focusOnShow = true, ...props }: FloatingUserInputProps, ref) => {
-    const { value, onEndEditing: endEditingCallback, hidden, className, style } = props;
+    const {
+      value,
+      onEndEditing: endEditingCallback,
+      hidden,
+      className,
+      style,
+      returnFocusTo,
+    } = props;
     const changedRef = useRef<boolean>(false);
     const inputElem = useRef<HTMLInputElement>(null);
 
@@ -56,10 +64,12 @@ const FloatingUserInput = forwardRef(
           switch (e.key) {
             case "Enter":
               target.blur();
+              returnFocusTo?.focus();
               break;
             case "Escape":
               changedRef.current = false;
               target.blur();
+              returnFocusTo?.focus();
               break;
             case "Tab":
               e.preventDefault();

@@ -13,6 +13,8 @@
     "./modules/AudioTrackViewport": "./src/modules/AudioTrackViewport.tsx",
     "./modules/AxisCanvas": "./src/modules/AxisCanvas.tsx",
     "./modules/Draggable": "./src/modules/Draggable.tsx",
+    "./prototypes/MainViewer/AmpAxis": "./src/prototypes/MainViewer/AmpAxis.tsx",
+    "./prototypes/MainViewer/FreqAxis": "./src/prototypes/MainViewer/FreqAxis.tsx",
     "./prototypes/MainViewer/TimeAxis": "./src/prototypes/MainViewer/TimeAxis.tsx"
   }
 }
