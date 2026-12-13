@@ -8,9 +8,9 @@ import {
   FreqScale,
   NormalizeOnType,
   NormalizeOnTypeValues,
-} from "src/api/backend-wrapper";
-import FloatRangeInput from "src/modules/FloatRangeInput";
-import FloatingUserInput from "src/modules/FloatingUserInput";
+} from "@thesia/viewer/api/host";
+import FloatRangeInput from "@thesia/viewer/modules/FloatRangeInput";
+import FloatingUserInput from "@thesia/viewer/modules/FloatingUserInput";
 import styles from "./Control.module.scss";
 import {
   COMMON_NORMALIZE_DB_DETENTS,

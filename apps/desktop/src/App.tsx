@@ -10,7 +10,7 @@ import BackendAPI, {
   listenOpenFiles,
 } from "./api";
 import { useHotkeys } from "react-hotkeys-hook";
-import Control from "./prototypes/Control/Control";
+import Control from "@thesia/viewer/prototypes/Control/Control";
 import MainViewer from "./prototypes/MainViewer/MainViewer";
 import PlayerControl from "./prototypes/PlayerControl/PlayerControl";
 import { SUPPORTED_TYPES } from "@thesia/viewer/prototypes/constants/tracks";

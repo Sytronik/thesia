@@ -1,10 +1,10 @@
-@use "../../../../../packages/viewer/src/styles/index.scss";
-@use "../../../../../packages/viewer/src/styles/mixins/inputs";
-@use "../../../../../packages/viewer/src/styles/variables/box-sizes";
-@use "../../../../../packages/viewer/src/styles/variables/color-system";
-@use "../../../../../packages/viewer/src/styles/variables/colors";
-@use "../../../../../packages/viewer/src/styles/variables/layout";
-@use "../../../../../packages/viewer/src/styles/variables/typography";
+@use "../../styles/index.scss";
+@use "../../styles/mixins/inputs";
+@use "../../styles/variables/box-sizes";
+@use "../../styles/variables/color-system";
+@use "../../styles/variables/colors";
+@use "../../styles/variables/layout";
+@use "../../styles/variables/typography";
 
 .Control {
   display: flex;

@@ -6,7 +6,7 @@ import AxisCanvas from "@thesia/viewer/modules/AxisCanvas";
 import { getAxisHeight, getAxisPos } from "@thesia/viewer/modules/axis-canvas-utils";
 import styles from "@thesia/viewer/modules/AxisCanvas.module.scss";
 import Draggable, { CursorStateInfo } from "@thesia/viewer/modules/Draggable";
-import FloatingUserInput from "src/modules/FloatingUserInput";
+import FloatingUserInput from "@thesia/viewer/modules/FloatingUserInput";
 import {
   FREQ_CANVAS_WIDTH,
   FREQ_MARKER_POS,

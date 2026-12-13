@@ -6,6 +6,9 @@
   "exports": {
     "./*.scss": "./src/*.scss",
     "./*": "./src/*.ts",
+    "./modules/FloatRangeInput": "./src/modules/FloatRangeInput.tsx",
+    "./modules/FloatingUserInput": "./src/modules/FloatingUserInput.tsx",
+    "./prototypes/Control/Control": "./src/prototypes/Control/Control.tsx",
     "./modules/AudioTrackViewport": "./src/modules/AudioTrackViewport.tsx",
     "./modules/AxisCanvas": "./src/modules/AxisCanvas.tsx",
     "./modules/Draggable": "./src/modules/Draggable.tsx",
