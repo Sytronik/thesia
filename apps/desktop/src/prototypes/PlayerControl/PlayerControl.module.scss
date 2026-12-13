@@ -1,16 +1,6 @@
 @use "../../../../../packages/viewer/src/styles/index.scss";
-@use "../../../../../packages/viewer/src/styles/mixins/inputs";
 @use "../../../../../packages/viewer/src/styles/variables/box-sizes";
-@use "../../../../../packages/viewer/src/styles/variables/colors";
 @use "../../../../../packages/viewer/src/styles/variables/typography";
-
-.PlayerControl {
-  background-color: colors.$bg-primary;
-  height: box-sizes.$player-control-height;
-  margin: box-sizes.$component-gap * 0.5;
-  align-items: center;
-  justify-content: center;
-}
 
 .volumeIcon {
   margin-left: box-sizes.$component-gap;
@@ -18,29 +8,6 @@
 
   width: 20px;
   height: 20px;
-}
-
-.positionInput {
-  @include inputs.input-text-transparent();
-
-  margin: box-sizes.$component-gap;
-  width: 6.1em;
-
-  font-size: typography.$body-font-size-large;
-}
-
-.playerButton {
-  margin: box-sizes.$component-gap;
-
-  button {
-    width: 30px;
-    height: 30px;
-
-    img {
-      width: 15px;
-      height: 15px;
-    }
-  }
 }
 
 .volumeRangeInput {
