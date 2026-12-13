@@ -48,6 +48,10 @@ export interface TimelinePosition {
   zoom: number;
   scrollTop: number;
   rowHeight?: number;
+  cursorSec?: number;
+  dividerWidth?: number;
+  ampRange?: [number, number];
+  hzRange?: [number, number | null];
   selectedTrackIds?: number[];
   selectionAnchorId?: number;
   trackOrder?: number[];

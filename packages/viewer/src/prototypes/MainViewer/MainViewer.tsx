@@ -1,18 +1,16 @@
 import React, { useRef, useCallback, useEffect, useMemo, useState, useLayoutEffect } from "react";
 import { throttle } from "throttle-debounce";
-import useRefs from "src/hooks/useRefs";
+import useRefs from "@thesia/viewer/hooks/useRefs";
 import AudioTrackViewport, {
   AudioTrackViewportRect,
   AudioTrackViewportRow,
 } from "@thesia/viewer/modules/AudioTrackViewport";
-import SplitView from "src/modules/SplitView";
+import SplitView from "../../modules/SplitView";
 import useAxisMarkers from "@thesia/viewer/hooks/useAxisMarkers";
 import useEvent from "react-use-event-hook";
 import { useHotkeys } from "react-hotkeys-hook";
-import { DragDropEvent, getCurrentWindow } from "@tauri-apps/api/window";
-import { Event } from "@tauri-apps/api/event";
-
-import { Player } from "../../hooks/usePlayer";
+import type { FreqScale, TimelinePosition } from "../../api/host";
+import WasmAPI from "../../api/wasm-wrapper";
 import Locator from "../../modules/Locator";
 import styles from "./MainViewer.module.scss";
 import AmpAxis from "./AmpAxis";
@@ -24,7 +22,6 @@ import TrackInfo from "./TrackInfo";
 import TimeUnitSection from "./TimeUnitSection";
 import TimeAxis from "@thesia/viewer/prototypes/MainViewer/TimeAxis";
 import TrackAddButtonSection from "./TrackAddButtonSection";
-import BackendAPI, { FreqScale, WasmAPI } from "../../api";
 import {
   TIME_TICK_SIZE,
   TIME_BOUNDARIES,
@@ -34,6 +31,7 @@ import {
   FREQ_BOUNDARIES,
   DB_TICK_NUM,
   DB_BOUNDARIES,
+  MIN_HZ_RANGE,
   MIN_HEIGHT,
   MAX_HEIGHT,
   VERTICAL_AXIS_PADDING,
@@ -47,35 +45,66 @@ import {
   AXIS_SPACE,
 } from "@thesia/viewer/prototypes/constants/tracks";
 import { getViewerWheelAction } from "@thesia/viewer/utils/viewerWheel";
-import { isApple } from "../../utils/osSpecifics";
 import TrackInfoDragLayer from "./TrackInfoDragLayer";
-import {
-  listenFreqZoomIn,
-  listenFreqZoomOut,
-  listenMenuResetAxisRange,
-  listenMenuSelectAllTracks,
-  listenTimeZoomIn,
-  listenTimeZoomOut,
-} from "../../api";
 
-type MainViewerProps = {
+export type ViewerActions = {
+  freqZoomIn: () => void;
+  freqZoomOut: () => void;
+  timeZoomIn: () => void;
+  timeZoomOut: () => void;
+  resetAmpRange: () => void;
+  resetHzRange: () => void;
+  fitTimeline: () => void;
+  selectAll: () => void;
+  dragOver: (y: number) => number;
+  dragLeave: () => void;
+  drop: (paths: string[], y: number) => void;
+};
+
+type ListenEdit = (id: number, edit: () => void) => Promise<() => void>;
+
+export type ViewerBindings = {
+  isApple: boolean;
+  fetchData: (id: number) => Promise<TrackSummaryData>;
+  getAnalysisBounds: () => Promise<{ mindB: number; maxdB: number } | null>;
+  subscribe: (actions: ViewerActions) => () => void;
+  showTrackContextMenu?: () => void;
+  listenEdit?: ListenEdit;
+  listenEditUpper?: ListenEdit;
+  listenEditLower?: ListenEdit;
+};
+
+type MainViewerProps = ViewerBindings & {
+  cursorSec?: number;
+  initialPosition?: TimelinePosition;
+  onPosition?: (position: Partial<TimelinePosition>) => void;
+  onFirstRender?: () => void;
+  revision?: number;
+  freqScale: FreqScale;
+  reloadErrors?: Record<number, string>;
   trackIds: number[];
   erroredTrackIds: number[];
   selectedTrackIds: number[];
   selectionIsAdded: boolean;
   trackIdChMap: IdChMap;
   isLoading: boolean;
-  needRefreshTrackIdChArr: IdChArr;
+  needRefreshTrackIdChArr?: IdChArr;
   maxTrackSec: number;
   maxTrackHz: number;
   blend: number;
   commonNormalize: NormalizeTarget;
   commonGuardClipping: GuardClippingMode;
-  player: Player;
-  openAudioTracksHandler: () => Promise<void>;
-  addDroppedFile: (paths: string[], index: number) => Promise<void>;
-  reloadTracks: (ids: number[]) => Promise<void>;
-  refreshTracks: () => Promise<void>;
+  player: {
+    selectSecRef: React.RefObject<number>;
+    setSelectSec: (sec: number) => void;
+    isPlaying?: boolean;
+    positionSecRef?: React.RefObject<number>;
+    seek?: (sec: number) => void;
+  };
+  openAudioTracksHandler: () => void | Promise<void>;
+  addDroppedFile?: (paths: string[], index: number) => void | Promise<void>;
+  reloadTracks: (ids: number[]) => void | Promise<void>;
+  refreshTracks?: () => void | Promise<void>;
   ignoreError: (id: number) => void;
   removeTracks: (ids: number[]) => void;
   hideTracks: (dragId: number, ids: number[]) => number;
@@ -83,7 +112,7 @@ type MainViewerProps = {
   showHiddenTracks: (hoverIndex: number) => void;
   selectTrack: (e: MouseOrKeyboardEvent | null, id: number, trackIds: number[]) => number[];
   selectAllTracks: (trackIds: number[]) => void;
-  finishRefreshTracks: () => void;
+  finishRefreshTracks?: () => void;
 };
 
 const FILE_DROP_INDICATOR_HEIGHT = 10;
@@ -92,13 +121,19 @@ const OVERVIEW_TRACK_BORDER_WIDTH = 2;
 
 function MainViewer(props: MainViewerProps) {
   const {
+    subscribe,
+    getAnalysisBounds,
+    freqScale,
+    initialPosition,
+    onPosition,
+    revision,
     trackIds,
     erroredTrackIds,
     selectedTrackIds,
     selectionIsAdded,
     trackIdChMap,
     isLoading,
-    needRefreshTrackIdChArr,
+    needRefreshTrackIdChArr = [],
     maxTrackSec,
     maxTrackHz,
     blend,
@@ -124,21 +159,34 @@ function MainViewer(props: MainViewerProps) {
 
   const [startSec, setStartSec] = useState<number>(0);
   const [pxPerSec, setPxPerSec] = useState<number>(100);
-  const prevSelectSecRef = useRef<number>(0);
+  const prevSelectSecRef = useRef(initialPosition?.cursorSec ?? 0);
   const [canvasIsFit, setCanvasIsFit] = useState<boolean>(true);
-  const [hzRange, setHzRange] = useState<[number, number]>([0, Infinity]);
+  const [requestedHzRange, setHzRange] = useState<[number, number]>([
+    initialPosition?.hzRange?.[0] ?? 0,
+    initialPosition?.hzRange?.[1] ?? Infinity,
+  ]);
+  const hzRange = useMemo<[number, number]>(() => {
+    const minSpan = Math.min(MIN_HZ_RANGE, maxTrackHz);
+    const upper = Math.max(minSpan, Math.min(requestedHzRange[1], maxTrackHz));
+    return [
+      Math.min(requestedHzRange[0], upper - minSpan),
+      requestedHzRange[1] === Infinity ? Infinity : upper,
+    ];
+  }, [maxTrackHz, requestedHzRange]);
   const setHzRangeIfNotSame = useEvent((newHzRange: [number, number]) => {
     if (hzRange[0] !== newHzRange[0] || hzRange[1] !== newHzRange[1]) setHzRange(newHzRange);
   });
-  const [ampRange, setAmpRange] = useState<[number, number]>([...DEFAULT_AMP_RANGE]);
+  const [ampRange, setAmpRange] = useState<[number, number]>(
+    initialPosition?.ampRange ?? [...DEFAULT_AMP_RANGE],
+  );
   const setAmpRangeIfNotSame = useEvent((newAmpRange: [number, number]) => {
     if (ampRange[0] !== newAmpRange[0] || ampRange[1] !== newAmpRange[1]) setAmpRange(newAmpRange);
   });
 
-  const [width, setWidth] = useState(600);
+  const [width, setWidth] = useState(0);
   const endSec = startSec + width / Math.max(pxPerSec, 1e-8);
 
-  const [height, setHeight] = useState(250);
+  const [height, setHeight] = useState(initialPosition?.rowHeight ?? 250);
   const pendingScrollTopRef = useRef<number | null>(null);
   const pendingHeightRef = useRef<number | null>(null);
   const logicalScrollTopRef = useRef<number | null>(null);
@@ -147,7 +195,7 @@ function MainViewer(props: MainViewerProps) {
   const scrollCorrectionFrameRef = useRef(0);
   const [viewportLayoutRevision, setViewportLayoutRevision] = useState(0);
   const imgHeight = height - 2 * VERTICAL_AXIS_PADDING;
-  const [colorMapHeight, setColorMapHeight] = useState<number>(250);
+  const [colorMapHeight, setColorMapHeight] = useState(250);
   const colorBarHeight = colorMapHeight - 2 * VERTICAL_AXIS_PADDING;
 
   const splitViewElem = useRef<SplitViewHandleElement>(null);
@@ -190,28 +238,16 @@ function MainViewer(props: MainViewerProps) {
     return dropIndex;
   });
 
-  const onFileDragDropEvent = useEvent((event: Event<DragDropEvent>) => {
-    if (event.payload.type === "over") {
-      const { y } = event.payload.position;
-      const index = calculateDropIndex(y);
-      setFileDropIndex(index);
-    } else if (event.payload.type === "drop") {
-      addDroppedFile(event.payload.paths, fileDropIndex);
-      setFileDropIndex(-1);
-    } else if (event.payload.type === "leave") {
-      setFileDropIndex(-1);
-    }
+  const dragOver = useEvent((y: number) => {
+    const index = calculateDropIndex(y);
+    setFileDropIndex(index);
+    return index;
   });
-
-  // Tauri drag & drop event handler
-  useEffect(() => {
-    const currentWindow = getCurrentWindow();
-    const unlisten = currentWindow.onDragDropEvent(onFileDragDropEvent);
-
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-  }, [onFileDragDropEvent]);
+  const dragLeave = useEvent(() => setFileDropIndex(-1));
+  const drop = useEvent((paths: string[], y: number) => {
+    addDroppedFile?.(paths, calculateDropIndex(y));
+    dragLeave();
+  });
 
   const getIdChArr = useEvent(() => Array.from(trackIdChMap.values()).flat());
   const audioViewportRows = useMemo(() => {
@@ -314,12 +350,6 @@ function MainViewer(props: MainViewerProps) {
     drawOptions: ampMarkersDrawOptions,
   });
 
-  const [freqScale, setFreqScale] = useState<FreqScale>("Mel");
-  useEffect(() => {
-    BackendAPI.getSpecSetting().then(({ freqScale: _freqScale }) => {
-      setFreqScale(_freqScale);
-    });
-  });
   const freqMarkersDrawOptions = useMemo(
     () => ({ maxTrackHz, hzRange, freqScale }),
     [maxTrackHz, hzRange, freqScale],
@@ -347,15 +377,20 @@ function MainViewer(props: MainViewerProps) {
     drawOptions: minMaxdB,
   });
 
+  const boundsRequest = useRef(0);
+  const needsRefresh = needRefreshTrackIdChArr.length > 0;
   useEffect(() => {
-    if (trackIds.length === 0 || needRefreshTrackIdChArr.length === 0) return;
-    Promise.all([BackendAPI.getMindB(), BackendAPI.getMaxdB()]).then(([mindB, maxdB]) => {
-      setMinMaxdB({ mindB, maxdB });
+    if (!trackIds.length || (revision === undefined && !needsRefresh)) return;
+    const request = ++boundsRequest.current;
+    void getAnalysisBounds().then((bounds) => {
+      if (request === boundsRequest.current && bounds) setMinMaxdB(bounds);
     });
-  }, [trackIds, needRefreshTrackIdChArr]);
+  }, [getAnalysisBounds, needsRefresh, revision, trackIds.length]);
 
   const setSelectSec = useEvent(player.setSelectSec);
   const throttledSetSelectSec = useMemo(() => throttle(1000 / 70, setSelectSec), [setSelectSec]);
+
+  useEffect(() => () => throttledSetSelectSec.cancel(), [throttledSetSelectSec]);
 
   const normalizeStartSec = useEvent((_startSec, _pxPerSec, maxEndSec) =>
     Math.min(Math.max(_startSec, 0), Math.max(maxEndSec - width / Math.max(_pxPerSec, 1e-8), 0)),
@@ -492,7 +527,7 @@ function MainViewer(props: MainViewerProps) {
   const onMouseDown = (e: React.MouseEvent) => {
     const rect = timeAxisCanvasElem.current?.getBoundingClientRect() ?? null;
     if (rect === null) return;
-    if (e.clientX < rect.left) return; // TrackInfo handles selection on mouseup
+    if (e.button !== 0 || e.clientX < rect.left || e.clientX >= rect.right) return; // TrackInfo handles selection on mouseup
     if (e.clientY < rect.bottom) return; // click on TimeAxis fires the other event
 
     if (selectLocatorElem.current?.isOnLocator(e.clientX) ?? false) {
@@ -510,6 +545,7 @@ function MainViewer(props: MainViewerProps) {
         }
       }
       changeLocatorByMouse(e, player.isPlaying, false, false);
+      if (player.isPlaying === undefined) onSelectLocatorMouseDown();
     }
   };
 
@@ -539,7 +575,7 @@ function MainViewer(props: MainViewerProps) {
   const handleWheel = useEvent((e: WheelEvent) => {
     if (!trackIds.length) return;
 
-    const action = getViewerWheelAction(e, isApple());
+    const action = getViewerWheelAction(e, props.isApple);
     if (!action) return;
 
     e.preventDefault();
@@ -575,6 +611,7 @@ function MainViewer(props: MainViewerProps) {
   const viewportResizeRequestRef = useRef<number | null>(null);
   const onVerticalViewportChange = useEvent(() => {
     const actualScrollTop = splitViewElem.current?.scrollTop() ?? 0;
+    onPosition?.({ scrollTop: actualScrollTop });
     const programmaticTarget = programmaticScrollTargetRef.current;
     if (programmaticTarget !== null && Math.abs(programmaticTarget - actualScrollTop) <= 1) {
       logicalScrollTopRef.current = programmaticTarget;
@@ -640,7 +677,7 @@ function MainViewer(props: MainViewerProps) {
       mainViewerElem.current.style.cursor = "col-resize";
 
       const sec = startSec + cursorX / pxPerSec;
-      if (isPlayhead) player.seek(sec);
+      if (isPlayhead) player.seek?.(sec);
       else throttledSetSelectSec(sec);
     },
   );
@@ -652,6 +689,14 @@ function MainViewer(props: MainViewerProps) {
   const endSelectLocatorDrag = useEvent(() => {
     document.removeEventListener("mousemove", changeLocatorByMouse);
   });
+
+  useEffect(
+    () => () => {
+      document.removeEventListener("mousemove", changeLocatorByMouse);
+      document.removeEventListener("mouseup", endSelectLocatorDrag);
+    },
+    [changeLocatorByMouse, endSelectLocatorDrag],
+  );
 
   // Browsing Hotkeys
   useHotkeys(
@@ -702,15 +747,6 @@ function MainViewer(props: MainViewerProps) {
   const freqZoomOut = useEvent(() => zoomHeightAndScrollToSelectedTrack(true));
   useHotkeys("mod+down", freqZoomIn, { preventDefault: true }, [freqZoomIn]);
   useHotkeys("mod+up", freqZoomOut, { preventDefault: true }, [freqZoomOut]);
-  useEffect(() => {
-    const promiseUnlistenFreqZoomIn = listenFreqZoomIn(freqZoomIn);
-    const promiseUnlistenFreqZoomOut = listenFreqZoomOut(freqZoomOut);
-    return () => {
-      promiseUnlistenFreqZoomIn.then((unlistenFn) => unlistenFn());
-      promiseUnlistenFreqZoomOut.then((unlistenFn) => unlistenFn());
-    };
-  }, [freqZoomIn, freqZoomOut]);
-
   const zoomLens = useEvent((isZoomOut: boolean) => {
     let pxPerSecDelta = 2 ** (Math.floor(Math.log2(pxPerSec)) - 1.2);
     if (isZoomOut) pxPerSecDelta = -pxPerSecDelta;
@@ -739,25 +775,9 @@ function MainViewer(props: MainViewerProps) {
     { preventDefault: true },
     [timeZoomIn, timeZoomOut],
   );
-  useEffect(() => {
-    const promiseUnlistenTimeZoomIn = listenTimeZoomIn(timeZoomIn);
-    const promiseUnlistenTimeZoomOut = listenTimeZoomOut(timeZoomOut);
-    return () => {
-      promiseUnlistenTimeZoomIn.then((unlistenFn) => unlistenFn());
-      promiseUnlistenTimeZoomOut.then((unlistenFn) => unlistenFn());
-    };
-  }, [timeZoomIn, timeZoomOut]);
-
   // Track Selection Hotkeys
   const selectAllTracksEvent = useEvent(() => selectAllTracks(trackIds));
   useHotkeys("mod+a", selectAllTracksEvent, { preventDefault: true }, [selectAllTracksEvent]);
-  useEffect(() => {
-    const promiseUnlisten = listenMenuSelectAllTracks(selectAllTracksEvent);
-    return () => {
-      promiseUnlisten.then((unlistenFn) => unlistenFn());
-    };
-  }, [selectAllTracksEvent]);
-
   useHotkeys(
     "down, up, shift+down, shift+up",
     (e, hotkey) => {
@@ -775,18 +795,36 @@ function MainViewer(props: MainViewerProps) {
   const resetHzRange = useEvent(() => setTimeout(() => setHzRange([0, Infinity])));
   const resetAmpRange = useEvent(() => setTimeout(() => setAmpRange([...DEFAULT_AMP_RANGE])));
   const resetTimeAxis = useEvent(() => setCanvasIsFit(true));
-  useEffect(() => {
-    const promiseUnlisten = listenMenuResetAxisRange(
-      new Map([
-        ["freqAxis", resetHzRange],
-        ["ampAxis", resetAmpRange],
-        ["timeRuler", resetTimeAxis],
-      ]),
-    );
-    return () => {
-      promiseUnlisten.then((unlistenFns) => unlistenFns.forEach((unlistenFn) => unlistenFn()));
-    };
-  }, [resetHzRange, resetAmpRange, resetTimeAxis]);
+  useEffect(
+    () =>
+      subscribe({
+        freqZoomIn,
+        freqZoomOut,
+        timeZoomIn,
+        timeZoomOut,
+        selectAll: selectAllTracksEvent,
+        fitTimeline: resetTimeAxis,
+        resetHzRange,
+        resetAmpRange,
+        dragOver,
+        dragLeave,
+        drop,
+      }),
+    [
+      subscribe,
+      freqZoomIn,
+      freqZoomOut,
+      timeZoomIn,
+      timeZoomOut,
+      selectAllTracksEvent,
+      resetTimeAxis,
+      resetHzRange,
+      resetAmpRange,
+      dragOver,
+      dragLeave,
+      drop,
+    ],
+  );
 
   const applyVerticalZoomScrollTop = useEvent((targetScrollTop: number) => {
     logicalScrollTopRef.current = targetScrollTop;
@@ -833,10 +871,10 @@ function MainViewer(props: MainViewerProps) {
     if (player.isPlaying) {
       if (
         needFollowCursor.current &&
-        player.positionSecRef.current !== null &&
-        (endSec < player.positionSecRef.current || startSec > player.positionSecRef.current)
+        player.positionSecRef?.current != null &&
+        (endSec < player.positionSecRef?.current || startSec > player.positionSecRef?.current)
       ) {
-        updateLensParams({ startSec: player.positionSecRef.current }, false);
+        updateLensParams({ startSec: player.positionSecRef?.current }, false);
       }
     } else {
       needFollowCursor.current = true;
@@ -857,10 +895,17 @@ function MainViewer(props: MainViewerProps) {
   });
 
   useEffect(() => {
+    if (player.isPlaying === undefined) return;
     updateByPlayerStatusRef.current = updateByPlayerStatus;
     requestRef.current = requestAnimationFrame(updateByPlayerStatusRef.current);
     return () => cancelAnimationFrame(requestRef.current);
-  }, [updateByPlayerStatus]);
+  }, [updateByPlayerStatus, player.isPlaying]);
+
+  // A non-playing host updates the selection through React, without polling playback.
+  const cursorSec = props.cursorSec;
+  useEffect(() => {
+    if (cursorSec !== undefined && player.isPlaying === undefined) void updateByPlayerStatus();
+  }, [cursorSec, player.isPlaying, updateByPlayerStatus]);
 
   // locator
   const getTimeAxisBoundingLeftWidthTop = useEvent(() => {
@@ -885,7 +930,7 @@ function MainViewer(props: MainViewerProps) {
   // playhead
   const getTimeAxisPlayheadTopBottom = useEvent(() => [0, TIME_CANVAS_HEIGHT] as [number, number]);
   const calcPlayheadPos = useEvent(() =>
-    player.isPlaying ? ((player.positionSecRef.current ?? 0) - startSec) * pxPerSec : -Infinity,
+    player.isPlaying ? ((player.positionSecRef?.current ?? 0) - startSec) * pxPerSec : -Infinity,
   );
 
   // auto-scroll to the recently selected track
@@ -904,7 +949,7 @@ function MainViewer(props: MainViewerProps) {
       const chCount = trackIdChMap.get(selectedTrackIds[selectedTrackIds.length - 1])?.length ?? 0;
       if (chCount <= 0) return prev;
       const trackInfoElem = trackInfosRef.current[`${id}`];
-      if (trackInfoElem === null) return prev;
+      if (!trackInfoElem) return prev;
       const infoRect = trackInfoElem.getBoundingClientRect();
       if (infoRect === null) return prev;
       let currTopPlusHalf = infoRect.top + infoRect.height / chCount / 2;
@@ -970,20 +1015,59 @@ function MainViewer(props: MainViewerProps) {
     const newPxPerSec =
       prevTrackCountRef.current === 0 || _CanvasIsFit
         ? newWidth / Math.max(maxTrackSec, 1e-8)
-        : normalizePxPerSec(pxPerSec, startSec);
+        : normalizePxPerSec(pxPerSec, newStartSec);
     updateLensParams({ startSec: newStartSec, pxPerSec: newPxPerSec }, false);
   });
 
-  // should be useLayoutEffect to avoid jittering of overview lens by width change
+  const restored = useRef(!initialPosition);
   useLayoutEffect(() => {
-    if (trackIds.length > 0) setLensParamsForFitCanvas(width, canvasIsFit);
-
+    if (width <= 0) return;
+    if (!restored.current && initialPosition) {
+      if (isLoading) return;
+      if (maxTrackSec > 0) {
+        const scale = normalizePxPerSec((width * initialPosition.zoom) / maxTrackSec, 0);
+        updateLensParams({
+          startSec: normalizeStartSec(initialPosition.startSec, scale, maxTrackSec),
+          pxPerSec: scale,
+        });
+        applyVerticalZoomScrollTop(initialPosition.scrollTop);
+      }
+      restored.current = true;
+    } else if (trackIds.length > 0 && maxTrackSec > 0) {
+      setLensParamsForFitCanvas(width, canvasIsFit);
+    }
     prevTrackCountRef.current = trackIds.length;
-  }, [trackIds, width, setLensParamsForFitCanvas, canvasIsFit, maxTrackSec]);
+  }, [
+    trackIds,
+    width,
+    setLensParamsForFitCanvas,
+    canvasIsFit,
+    maxTrackSec,
+    isLoading,
+    initialPosition,
+    normalizePxPerSec,
+    normalizeStartSec,
+    updateLensParams,
+    applyVerticalZoomScrollTop,
+  ]);
 
   useEffect(() => {
-    if (needRefreshTrackIdChArr.length > 0) finishRefreshTracks();
-  }, [needRefreshTrackIdChArr, finishRefreshTracks]);
+    if (!restored.current || !width || !maxTrackSec) return;
+    onPosition?.({
+      ampRange,
+      hzRange: [
+        requestedHzRange[0],
+        Number.isFinite(requestedHzRange[1]) ? requestedHzRange[1] : null,
+      ],
+      startSec,
+      zoom: Math.max(1, (pxPerSec * maxTrackSec) / width),
+      rowHeight: height,
+    });
+  }, [ampRange, requestedHzRange, width, maxTrackSec, startSec, pxPerSec, height, onPosition]);
+
+  useEffect(() => {
+    if (needsRefresh) finishRefreshTracks?.();
+  }, [needsRefresh, finishRefreshTracks]);
 
   const mainViewerElemCallback = useCallback(
     (node: HTMLDivElement | null) => {
@@ -999,7 +1083,7 @@ function MainViewer(props: MainViewerProps) {
   );
 
   const selectTrackByTrackInfo = useEvent((e, id) => selectTrack(e, id, trackIds));
-  const getPlayheadSec = useEvent(() => player.positionSecRef.current);
+  const getPlayheadSec = useEvent(() => player.positionSecRef?.current ?? null);
   const registerAudioViewportRenderRequest = useEvent((requestRender: (() => void) | null) => {
     requestAudioViewportRenderRef.current = requestRender;
   });
@@ -1031,6 +1115,8 @@ function MainViewer(props: MainViewerProps) {
         const isSelected = selectedTrackIds.includes(trackId);
         return (
           <TrackInfo
+            fetchData={props.fetchData}
+            showTrackContextMenu={props.showTrackContextMenu}
             ref={registerTrackInfos(`${trackId}`)}
             key={trackId}
             id={trackId}
@@ -1095,10 +1181,11 @@ function MainViewer(props: MainViewerProps) {
         blend={blend}
         selectedTrackIds={selectedTrackIds}
         isLoading={isLoading}
-        isPlaying={player.isPlaying}
+        isPlaying={!!player.isPlaying}
         getPlayheadSec={getPlayheadSec}
         registerRenderRequest={registerAudioViewportRenderRequest}
-        refreshToken={needRefreshTrackIdChArr.join(",")}
+        onFirstRender={props.onFirstRender}
+        refreshToken={revision === undefined ? needRefreshTrackIdChArr.join(",") : String(revision)}
         layoutRevision={viewportLayoutRevision}
       />
       {trackIdsWithFileDropIndicator.map((id) => {
@@ -1127,19 +1214,22 @@ function MainViewer(props: MainViewerProps) {
                   {erroredTrackIds.includes(id) ? (
                     <ErrorBox
                       trackId={id}
+                      message={props.reloadErrors?.[id]}
                       width={width}
                       handleReload={async (trackId) => {
                         await reloadTracks([trackId]);
-                        await refreshTracks();
+                        await refreshTracks?.();
                       }}
                       handleIgnore={ignoreError}
                       handleClose={async (trackId) => {
                         await removeTracks([trackId]);
-                        await refreshTracks();
+                        await refreshTracks?.();
                       }}
                     />
                   ) : null}
                   <AmpAxis
+                    listenEdit={props.listenEdit}
+                    keyboardActions={!props.listenEdit}
                     id={id}
                     height={height}
                     markersAndLength={ampMarkersAndLength}
@@ -1149,6 +1239,9 @@ function MainViewer(props: MainViewerProps) {
                     enableInteraction={blend < 1}
                   />
                   <FreqAxis
+                    listenEditLower={props.listenEditLower}
+                    listenEditUpper={props.listenEditUpper}
+                    keyboardActions={!props.listenEditLower}
                     id={id}
                     height={height}
                     markersAndLength={freqMarkersAndLength}
@@ -1176,6 +1269,7 @@ function MainViewer(props: MainViewerProps) {
     <div className={`flex-container-column flex-item-auto ${styles.mainViewerWrapper}`}>
       {trackIds.length ? (
         <Overview
+          key={revision}
           trackId={overviewTrackId}
           idChArr={overviewIdChArr}
           maxTrackSec={maxTrackSec}
@@ -1200,6 +1294,8 @@ function MainViewer(props: MainViewerProps) {
       >
         <SplitView
           ref={splitViewElem}
+          initialDividerWidth={initialPosition?.dividerWidth}
+          onDividerChange={(dividerWidth) => onPosition?.({ dividerWidth })}
           left={leftPane}
           right={rightPane}
           contentOverlay={overviewTrackOutline}
@@ -1207,14 +1303,21 @@ function MainViewer(props: MainViewerProps) {
           onVerticalViewportChange={onVerticalViewportChange}
           onVerticalViewportResize={onVerticalViewportResize}
         />
-        <Locator // on time axis
-          locatorStyle="playhead"
-          getLineTopBottom={getTimeAxisPlayheadTopBottom}
-          getBoundingLeftWidthTop={getTimeAxisBoundingLeftWidthTop}
-          calcLocatorPos={calcPlayheadPos}
-        />
+        {player.isPlaying !== undefined && (
+          <Locator // on time axis
+            locatorStyle="playhead"
+            getLineTopBottom={getTimeAxisPlayheadTopBottom}
+            getBoundingLeftWidthTop={getTimeAxisBoundingLeftWidthTop}
+            calcLocatorPos={calcPlayheadPos}
+          />
+        )}
         <Locator
           ref={selectLocatorElem}
+          redrawOnChange={
+            cursorSec === undefined
+              ? undefined
+              : [cursorSec, startSec, pxPerSec, width, viewportLayoutRevision]
+          }
           locatorStyle="selection"
           getLineTopBottom={getSelectLocatorTopBottom}
           getBoundingLeftWidthTop={getTimeAxisBoundingLeftWidthTop}

@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useCallback, useEffect, useContext } from "react";
-import { chunk } from "src/utils/arrayUtils";
+import { chunk } from "@thesia/viewer/utils/arrayUtils";
 import { COLORBAR_CANVAS_WIDTH } from "@thesia/viewer/prototypes/constants/tracks";
-import { DevicePixelRatioContext } from "src/contexts";
+import { DevicePixelRatioContext } from "@thesia/viewer/contexts";
 import styles from "./ColorBarCanvas.module.scss";
 import { COLORMAP_RGBA8 } from "@thesia/viewer/prototypes/constants/colors";
 

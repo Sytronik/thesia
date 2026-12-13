@@ -1,6 +1,6 @@
 import { desktopViewerHost } from "src/api/viewer-host";
 import { useRef, useState, useEffect } from "react";
-import { difference } from "src/utils/arrayUtils";
+import { difference } from "@thesia/viewer/utils/arrayUtils";
 import useEvent from "react-use-event-hook";
 import update from "immutability-helper";
 import { UserSettings } from "src/api/backend-wrapper";

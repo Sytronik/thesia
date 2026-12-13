@@ -16,6 +16,7 @@
     "./prototypes/MainViewer/AmpAxis": "./src/prototypes/MainViewer/AmpAxis.tsx",
     "./prototypes/MainViewer/FreqAxis": "./src/prototypes/MainViewer/FreqAxis.tsx",
     "./prototypes/MainViewer/TimeAxis": "./src/prototypes/MainViewer/TimeAxis.tsx",
+    "./prototypes/MainViewer/MainViewer": "./src/prototypes/MainViewer/MainViewer.tsx",
     "./prototypes/NavigationBar/NavigationBar": "./src/prototypes/NavigationBar/NavigationBar.tsx"
   }
 }

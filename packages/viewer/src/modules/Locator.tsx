@@ -1,6 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import useEvent from "react-use-event-hook";
-import { areDOMRectsEqual } from "src/utils/arrayUtils";
+import { areDOMRectsEqual } from "@thesia/viewer/utils/arrayUtils";
 import styles from "./Locator.module.scss";
 
 type LocatorProps = {
@@ -9,10 +9,12 @@ type LocatorProps = {
   getBoundingLeftWidthTop: () => [number, number, number] | null;
   calcLocatorPos: () => number;
   zIndex?: number;
+  redrawOnChange?: readonly number[];
 };
 
 const Locator = forwardRef((props: LocatorProps, ref) => {
   const { locatorStyle, getLineTopBottom, getBoundingLeftWidthTop, calcLocatorPos, zIndex } = props;
+  const { redrawOnChange } = props;
   const locatorElem = useRef<HTMLCanvasElement | null>(null);
   const locatorCtxRef = useRef<CanvasRenderingContext2D | null>(null);
   const locatorElemCallback = useCallback((node: HTMLCanvasElement | null) => {
@@ -95,10 +97,11 @@ const Locator = forwardRef((props: LocatorProps, ref) => {
   });
 
   useEffect(() => {
-    drawRef.current = draw;
-    requestRef.current = requestAnimationFrame(drawRef.current);
+    // With no player, cursor and viewport changes already trigger React renders.
+    drawRef.current = redrawOnChange ? null : draw;
+    requestRef.current = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(requestRef.current);
-  }, [draw]);
+  }, [draw, redrawOnChange]);
 
   const imperativeHandleRef = useRef<LocatorHandleElement>({
     isOnLocator: (clientX: number) => {

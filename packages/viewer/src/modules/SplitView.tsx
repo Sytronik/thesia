@@ -12,12 +12,14 @@ import { useOverlayScrollbar } from "@thesia/viewer/hooks/useOverlayScrollbars";
 import { AXIS_SPACE } from "@thesia/viewer/prototypes/constants/tracks";
 import styles from "./SplitView.module.scss";
 
-const MARGIN = 2;
+const MIN_PLOT_WIDTH = 120;
 const MIN_WIDTH = 140 + 32;
 const INIT_WIDTH = 230 + 32;
 const MAX_WIDTH = 480 + 32;
 
 type SplitViewProps = {
+  initialDividerWidth?: number;
+  onDividerChange?: (width: number) => void;
   left: ReactNode;
   right: ReactNode;
   contentOverlay?: ReactNode;
@@ -39,7 +41,13 @@ const SplitView = forwardRef(
   ) => {
     const { left, right, contentOverlay, setCanvasWidth } = props;
 
-    const [leftWidth, setLeftWidth] = useState<number>(INIT_WIDTH);
+    const [preferredWidth, setPreferredWidth] = useState(props.initialDividerWidth ?? INIT_WIDTH);
+    const [paneWidth, setPaneWidth] = useState(Infinity);
+    // Keep a usable plot when an editor group shrinks, without forgetting the divider.
+    const leftWidth = Math.min(
+      preferredWidth,
+      Math.max(80, paneWidth - AXIS_SPACE - MIN_PLOT_WIDTH),
+    );
     const [separatorXPosition, setSeparatorXPosition] = useState<number>(0);
 
     const splitPaneElem = useRef<HTMLDivElement>(null);
@@ -61,18 +69,9 @@ const SplitView = forwardRef(
     );
 
     const setNormalizedLeftWidth = useEvent((value: number) => {
-      let newLeftWidth = Math.max(value, MIN_WIDTH);
-      if (splitPaneElem.current && newLeftWidth >= splitPaneElem.current.clientWidth - MARGIN) {
-        setLeftWidth(splitPaneElem.current.clientWidth - MARGIN);
-        return;
-      }
-      newLeftWidth = Math.min(
-        newLeftWidth,
-        MAX_WIDTH,
-        (splitPaneElem.current?.clientWidth ?? 0) * 0.7,
-      );
-
-      setLeftWidth(newLeftWidth);
+      const next = Math.min(Math.max(value, MIN_WIDTH), MAX_WIDTH, paneWidth * 0.7);
+      setPreferredWidth(next);
+      props.onDividerChange?.(next);
     });
 
     const onMove = useEvent((e: MouseEvent | TouchEvent, clientX: number) => {
@@ -151,9 +150,7 @@ const SplitView = forwardRef(
       if (!splitPane) return;
       const resizeObserver = new ResizeObserver((entries: ResizeObserverEntry[]) => {
         const { target } = entries[0];
-        if ((rightPaneElem.current?.clientWidth ?? 0) === 0) {
-          setNormalizedLeftWidth(target.clientWidth - MARGIN);
-        }
+        setPaneWidth(target.clientWidth);
         updateScrollbar(true);
         if (heightRef.current !== target.clientHeight) {
           heightRef.current = target.clientHeight;
@@ -165,7 +162,7 @@ const SplitView = forwardRef(
       return () => {
         resizeObserver.disconnect();
       };
-    }, [onVerticalViewportResize, setNormalizedLeftWidth, updateScrollbar]);
+    }, [onVerticalViewportResize, updateScrollbar]);
 
     useEffect(() => {
       const scrolled = scrolledElem.current;

@@ -4,7 +4,7 @@ import styles from "./TrackAddButtonSection.module.scss";
 function TrackAddButtonSection({
   openAudioTracksHandler,
 }: {
-  openAudioTracksHandler: () => Promise<void>;
+  openAudioTracksHandler: () => void | Promise<void>;
 }) {
   return (
     <div className={styles.trackAddButtonSection}>

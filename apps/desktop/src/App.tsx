@@ -11,7 +11,8 @@ import BackendAPI, {
 } from "./api";
 import { useHotkeys } from "react-hotkeys-hook";
 import Control from "@thesia/viewer/prototypes/Control/Control";
-import MainViewer from "./prototypes/MainViewer/MainViewer";
+import MainViewer from "@thesia/viewer/prototypes/MainViewer/MainViewer";
+import { desktopBindings } from "./api/viewer-bindings";
 import { isApple } from "./utils/osSpecifics";
 import PlayerControl from "./prototypes/PlayerControl/PlayerControl";
 import { SUPPORTED_TYPES } from "@thesia/viewer/prototypes/constants/tracks";
@@ -200,6 +201,8 @@ function MyApp({ userSettings }: AppProps) {
           />
           <DevicePixelRatioProvider>
             <MainViewer
+              {...desktopBindings}
+              freqScale={specSetting.freqScale}
               trackIds={trackIds}
               erroredTrackIds={erroredTrackIds}
               selectedTrackIds={selectedTrackIds}

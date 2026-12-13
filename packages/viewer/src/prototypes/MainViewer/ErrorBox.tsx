@@ -2,6 +2,7 @@ import styles from "./ErrorBox.module.scss";
 
 type ErrorBoxProps = {
   trackId: number;
+  message?: string;
   width: number;
   handleReload: (id: number) => void | Promise<void>;
   handleIgnore: (id: number) => void | Promise<void>;
@@ -18,7 +19,7 @@ function ErrorBox(props: ErrorBoxProps) {
       onClick={(e) => e.stopPropagation()}
       style={{ width }}
     >
-      <p>The file is corrupted and cannot be opened</p>
+      <p role="alert">{props.message ?? "The file is corrupted and cannot be opened"}</p>
       <div>
         <button type="button" onClick={() => handleReload(trackId)}>
           Reload

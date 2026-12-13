@@ -1,7 +1,0 @@
-@use "../../../../../packages/viewer/src/styles/index.scss";
-@use "../../../../../packages/viewer/src/styles/variables/box-sizes";
-
-.ColorBarCanvas {
-  flex: 0 0 auto;
-  margin-right: box-sizes.$tiny-spacer;
-}

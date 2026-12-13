@@ -8,7 +8,6 @@ import React, {
 } from "react";
 import type { Identifier, XYCoord } from "dnd-core";
 import { DragSourceMonitor, useDrag, useDrop } from "react-dnd";
-import BackendAPI from "../../api";
 import styles from "./TrackInfo.module.scss";
 import { CHANNEL, VERTICAL_AXIS_PADDING } from "@thesia/viewer/prototypes/constants/tracks";
 import DndItemTypes from "../constants/DndItemTypes";
@@ -16,6 +15,8 @@ import TrackSummary from "./TrackSummary";
 
 type TrackInfoProps = {
   id: number;
+  fetchData: (id: number) => Promise<TrackSummaryData>;
+  showTrackContextMenu?: () => void;
   index: number;
   trackIdChArr: IdChArr;
   selectedTrackIds: number[];
@@ -41,6 +42,8 @@ interface DragItem {
 const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
   const {
     id,
+    fetchData,
+    showTrackContextMenu,
     index,
     trackIdChArr: trackIdCh,
     selectedTrackIds,
@@ -81,7 +84,7 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
       trackIdCh.map((idChStr, ch) => {
         return (
           <div key={idChStr} className={styles.ch} style={{ height: imgHeight }}>
-            <span>{CHANNEL[trackIdCh.length][ch] || ""}</span>
+            <span>{CHANNEL[trackIdCh.length]?.[ch] ?? ch + 1}</span>
           </div>
         );
       }),
@@ -91,13 +94,14 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
     () => (
       <TrackSummary
         trackId={id}
+        fetchData={fetchData}
         className={styles.TrackSummary}
         chCount={trackIdCh.length}
         commonNormalize={commonNormalize}
         commonGuardClipping={commonGuardClipping}
       />
     ),
-    [commonGuardClipping, commonNormalize, id, trackIdCh],
+    [commonGuardClipping, commonNormalize, id, trackIdCh, fetchData],
   );
 
   const [{ handlerId }, drop] = useDrop<DragItem, void, { handlerId: Identifier | null }>(
@@ -202,14 +206,16 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
         if (e.button === 2 && !selectedTrackIds.includes(id)) selectTrack(e, id);
       }}
       onMouseUp={(e) => {
-        if (!hasDragged.current) selectTrack(e, id);
+        if (e.button === 0 && !hasDragged.current) selectTrack(e, id);
         hasDragged.current = false;
       }}
       onContextMenu={(e) => {
+        if (!showTrackContextMenu) return;
         e.preventDefault();
-        BackendAPI.showTrackContextMenu();
+        showTrackContextMenu();
       }}
       style={{ opacity: isDragging ? 0 : 1, ...style }}
+      data-track-id={id}
       data-handler-id={handlerId}
     >
       {trackSummaryChild}

@@ -5,25 +5,10 @@ import useEvent from "react-use-event-hook";
 import { debounce } from "throttle-debounce";
 import styles from "./TrackSummary.module.scss";
 import { CHANNEL } from "@thesia/viewer/prototypes/constants/tracks";
-import BackendAPI, { WasmAPI } from "src/api";
-
-const fetchData = async (trackId: number) => {
-  const formatInfo = await BackendAPI.getFormatInfo(trackId);
-  const globalLUFS = WasmAPI.formatNumberLabel(await BackendAPI.getGlobalLUFS(trackId), 2);
-  return {
-    fileName: await BackendAPI.getFileName(trackId),
-    time: new Date((await BackendAPI.getLengthSec(trackId)) * 1000).toISOString().substring(11, 23),
-    formatName: formatInfo.name,
-    bitDepth: formatInfo.bitDepth,
-    bitrate: formatInfo.bitrate,
-    sampleRate: `${formatInfo.sampleRate / 1000} kHz`,
-    globalLUFS: `${globalLUFS} LUFS`,
-    guardClipStats: await BackendAPI.getGuardClipStats(trackId),
-  };
-};
 
 type TrackSummaryProps = {
   trackId: number;
+  fetchData: (id: number) => Promise<TrackSummaryData>;
   chCount: number;
   className: string;
   commonNormalize: NormalizeTarget;
@@ -36,7 +21,7 @@ type TooltipPosition = {
 };
 
 function TrackSummary(props: TrackSummaryProps) {
-  const { trackId, chCount, className, commonNormalize, commonGuardClipping } = props;
+  const { fetchData, trackId, chCount, className, commonNormalize, commonGuardClipping } = props;
   const [tooltipPosition, setTooltipPosition] = useState<TooltipPosition | null>(null);
   const pathNameElem = useRef<HTMLSpanElement>(null);
   const pathElem = useRef<HTMLSpanElement>(null);
@@ -71,7 +56,7 @@ function TrackSummary(props: TrackSummaryProps) {
     return () => {
       ignore = true;
     };
-  }, [trackId, commonNormalize, commonGuardClipping]);
+  }, [fetchData, trackId, commonNormalize, commonGuardClipping]);
 
   const pathPieces = data.fileName.split("/");
   const name = pathPieces.pop();
@@ -101,11 +86,14 @@ function TrackSummary(props: TrackSummaryProps) {
 
   const createGuardClipStatsTooltip = () => {
     const guardClipStatsLines = data.guardClipStats.map(([channel, stat]) =>
-      channel >= 0 ? `${CHANNEL[chCount][channel]}: ${stat}` : stat,
+      channel >= 0 ? `${CHANNEL[chCount]?.[channel] ?? channel + 1}: ${stat}` : stat,
     );
     return (
       <>
-        <span className={styles.showGuardClipStatsIcon} data-tooltip-id="guardclipstat-tooltip">
+        <span
+          className={styles.showGuardClipStatsIcon}
+          data-tooltip-id={`guardclipstat-tooltip-${trackId}`}
+        >
           <svg
             fill="#FFFFFF"
             xmlns="http://www.w3.org/2000/svg"
@@ -117,7 +105,7 @@ function TrackSummary(props: TrackSummaryProps) {
           </svg>
         </span>
         <Tooltip
-          id="guardclipstat-tooltip"
+          id={`guardclipstat-tooltip-${trackId}`}
           className={styles.guardClipStatsTooltip}
           place="bottom"
           positionStrategy="fixed"

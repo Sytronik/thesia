@@ -1,8 +1,8 @@
 import React, { useRef, useEffect } from "react";
 import useEvent from "react-use-event-hook";
-import { WasmAPI } from "src/api";
+import WasmAPI from "../../api/wasm-wrapper";
 import AxisCanvas from "@thesia/viewer/modules/AxisCanvas";
-import ColorBarCanvas from "src/prototypes/MainViewer/ColorBarCanvas";
+import ColorBarCanvas from "./ColorBarCanvas";
 import styles from "./ColorMap.module.scss";
 import {
   COLORBAR_CANVAS_WIDTH,
