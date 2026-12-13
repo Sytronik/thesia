@@ -1,3 +1,6 @@
+import type { GuardClippingMode, NormalizeTarget, UserSettings } from "@thesia/viewer/api/host";
+export type { GuardClippingMode, NormalizeTarget, NormalizeOnType, UserSettings } from "@thesia/viewer/api/host";
+export { NormalizeOnTypeValues } from "@thesia/viewer/api/host";
 import { invoke } from "@tauri-apps/api/core";
 
 import {
@@ -29,31 +32,12 @@ export interface AudioFormatInfo {
   bitrate: string;
 }
 
-export type GuardClippingMode = "Clip" | "ReduceGlobalLevel" | "Limiter";
-
-export const NormalizeOnTypeValues = ["LUFS", "RMSdB", "PeakdB"] as const;
-export type NormalizeOnType = (typeof NormalizeOnTypeValues)[number];
-export type NormalizeTarget =
-  | { type: "Off" }
-  | {
-      type: NormalizeOnType;
-      target: number;
-    };
-
 export interface PlayerState {
   isPlaying: boolean;
   positionSec: number;
   eventTimeMs: number;
   trackId: number | null;
   err: string;
-}
-
-export interface UserSettings {
-  specSetting: SpecSetting;
-  blend: number;
-  dBRange: number;
-  commonGuardClipping: GuardClippingMode;
-  commonNormalize: NormalizeTarget;
 }
 
 export interface UserSettingsOptionals {

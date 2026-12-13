@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import useEvent from "react-use-event-hook";
 import { useDevicePixelRatio } from "use-device-pixel-ratio";
-import type { AnalysisConfig, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
+import type { UserSettings, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
 import WasmAPI from "@thesia/viewer/api/wasm-wrapper";
 import { DevicePixelRatioContext } from "@thesia/viewer/contexts";
 import useAxisMarkers from "@thesia/viewer/hooks/useAxisMarkers";
@@ -18,7 +18,7 @@ import styles from "./MainViewer.module.scss";
 
 type Props = {
   tracks: AudioTrack[];
-  config: AnalysisConfig;
+  userSettings: UserSettings;
   revision: number;
   busy: boolean;
   position: TimelinePosition;
@@ -35,7 +35,7 @@ const noop = () => {};
 
 export default function MainViewer({
   tracks,
-  config,
+  userSettings,
   revision,
   busy,
   position,
@@ -242,10 +242,10 @@ export default function MainViewer({
           startSec={startSec}
           pxPerSec={pxPerSec}
           maxTrackHz={maxTrackHz}
-          freqScale={config.specSetting.freqScale}
+          freqScale={userSettings.specSetting.freqScale}
           hzRange={hzRange}
           ampRange={AMPLITUDE}
-          blend={0.5}
+          blend={userSettings.blend}
           selectedTrackIds={[]}
           isLoading={busy}
           isPlaying={false}

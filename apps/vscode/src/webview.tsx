@@ -66,7 +66,7 @@ const host: ViewerHost<string, void, SpectrogramSettingsPatch> = {
   removeTracks: async (ids) => {
     for (const id of ids) await send({ kind: "remove", id });
   },
-  updateConfig: (config) => send({ kind: "config", ...config }),
+  updateUserSettings: (config) => send({ kind: "config", ...config }),
   getAudioRenderMetadata: (idChannel) =>
     send<AudioRenderMetadata | null>({ kind: "metadata", ...channelIds(idChannel) }),
   getWaveformTile: async (idChannel, level, tileIndex) =>
@@ -289,11 +289,11 @@ export function Webview() {
             <label>
               Frequency scale
               <select
-                value={snapshot.config.specSetting.freqScale}
+                value={snapshot.userSettings.specSetting.freqScale}
                 disabled={snapshot.busy}
                 onChange={(event) =>
                   void host
-                    .updateConfig({
+                    .updateUserSettings({
                       freqScale: event.currentTarget.value === "Linear" ? "Linear" : "Mel",
                     })
                     .catch(report)
@@ -306,12 +306,12 @@ export function Webview() {
             <label>
               Spectrogram range
               <select
-                value={snapshot.config.dBRange}
+                value={snapshot.userSettings.dBRange}
                 disabled={snapshot.busy}
                 onChange={(event) =>
                   void host
-                    .updateConfig({
-                      ...snapshot.config,
+                    .updateUserSettings({
+                      ...snapshot.userSettings,
                       dBRange: Number(event.currentTarget.value),
                     })
                     .catch(report)
@@ -366,7 +366,7 @@ export function Webview() {
         <TileHostContext.Provider value={host}>
           <MainViewer
             tracks={snapshot.tracks}
-            config={snapshot.config}
+            userSettings={snapshot.userSettings}
             revision={snapshot.revision}
             busy={snapshot.busy}
             position={position}

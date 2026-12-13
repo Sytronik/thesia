@@ -5,7 +5,7 @@ import { hostname, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
-import type { AnalysisConfig, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
+import type { UserSettings, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
 import {
   MAX_TILE_REQUESTS,
   UPLOAD_CHUNK_BYTES,
@@ -27,7 +27,7 @@ const napiOperationKinds = {
 function toNapiOperation(operation: NapiOperation) {
   if (operation.kind === "config") {
     return {
-      kind: "setAnalysisConfig" as const,
+      kind: "setUserSettings" as const,
       specSetting: operation.specSetting,
       dBRange: operation.dBRange,
     };
@@ -74,9 +74,12 @@ class ThesiaPanel implements vscode.Disposable {
   #tileCount = 0;
   #tileLatency = 0;
   #firstRendered = false;
-  #config: AnalysisConfig = {
+  #userSettings: UserSettings = {
     specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Mel" },
     dBRange: 100,
+    blend: 0.5,
+    commonNormalize: { type: "Off" },
+    commonGuardClipping: "Clip",
   };
 
   constructor(
@@ -123,7 +126,7 @@ class ThesiaPanel implements vscode.Disposable {
       snapshot: {
         tracks: [...this.#tracks.values()],
         position: this.#position,
-        config: this.#config,
+        userSettings: this.#userSettings,
         revision: this.#revision,
         busy: this.#pendingMutations > 0,
         isRemote: Boolean(vscode.env.remoteName),
@@ -342,14 +345,15 @@ class ThesiaPanel implements vscode.Disposable {
       case "config":
         await this.#enqueue(async () => {
           const config = {
+            ...this.#userSettings,
             specSetting: {
-              ...this.#config.specSetting,
-              freqScale: request.freqScale ?? this.#config.specSetting.freqScale,
+              ...this.#userSettings.specSetting,
+              freqScale: request.freqScale ?? this.#userSettings.specSetting.freqScale,
             },
-            dBRange: request.dBRange ?? this.#config.dBRange,
+            dBRange: request.dBRange ?? this.#userSettings.dBRange,
           };
           await this.#execute({ kind: "config", ...config });
-          this.#config = config;
+          this.#userSettings = config;
           this.#revision += 1;
         });
         return;

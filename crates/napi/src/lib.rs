@@ -24,7 +24,7 @@ enum Operation {
     RemoveTrack {
         id: u32,
     },
-    SetAnalysisConfig {
+    SetUserSettings {
         spec_setting: SpecSetting,
         #[allow(non_snake_case)]
         dB_range: f32,
@@ -132,7 +132,7 @@ impl Task for SessionTask {
                 session.apply_changes();
                 Ok(Either::A(Value::Null))
             }
-            Operation::SetAnalysisConfig {
+            Operation::SetUserSettings {
                 spec_setting,
                 dB_range,
             } => {

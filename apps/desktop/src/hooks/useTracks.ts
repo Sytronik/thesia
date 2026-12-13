@@ -196,7 +196,7 @@ function useTracks(userSettings: UserSettings) {
 
   const setSpecSetting = useEvent(async (v: SpecSetting) => {
     setIsLoading(true);
-    await desktopViewerHost.updateConfig({ specSetting: v });
+    await desktopViewerHost.updateUserSettings({ specSetting: v });
     const specSetting = await BackendAPI.getSpecSetting();
     setCurrentSpecSetting(specSetting);
     await BackendAPI.setUserSettings({ specSetting });
@@ -211,7 +211,7 @@ function useTracks(userSettings: UserSettings) {
 
   const setdBRange = useEvent(async (v: number) => {
     setIsLoading(true);
-    await desktopViewerHost.updateConfig({ dBRange: v });
+    await desktopViewerHost.updateUserSettings({ dBRange: v });
     const dBRange = await BackendAPI.getdBRange();
     setCurrentdBRange(dBRange);
     await BackendAPI.setUserSettings({ dBRange });

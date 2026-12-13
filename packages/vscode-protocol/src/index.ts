@@ -1,4 +1,4 @@
-import type { AnalysisConfig, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
+import type { UserSettings, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
 
 export const UPLOAD_CHUNK_BYTES = 256 * 1024;
 export const MAX_TILE_REQUESTS = 4;
@@ -20,11 +20,11 @@ export type NapiOperation =
   | { kind: "metadata"; id: number; channel: number }
   | { kind: "add"; id: number; path: string }
   | { kind: "remove"; id: number }
-  | ({ kind: "config" } & AnalysisConfig);
+  | ({ kind: "config" } & UserSettings);
 
 export type SpectrogramSettingsPatch = {
-  freqScale?: AnalysisConfig["specSetting"]["freqScale"];
-  dBRange?: AnalysisConfig["dBRange"];
+  freqScale?: UserSettings["specSetting"]["freqScale"];
+  dBRange?: UserSettings["dBRange"];
 };
 
 export type Request =
@@ -46,7 +46,7 @@ export type WebviewMessage = { client: string; requestId: number; request: Reque
 export interface Snapshot {
   tracks: AudioTrack[];
   position: TimelinePosition | undefined;
-  config: AnalysisConfig;
+  userSettings: UserSettings;
   revision: number;
   isRemote: boolean;
   uploadDestination: string;

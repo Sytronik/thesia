@@ -41,7 +41,7 @@ try {
   );
 
   await session.execute({
-    kind: "setAnalysisConfig",
+    kind: "setUserSettings",
     specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Linear" },
     dBRange: 80,
   });

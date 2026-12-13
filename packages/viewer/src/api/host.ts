@@ -53,13 +53,27 @@ export interface AudioTrack {
   sampleRate: number;
 }
 
-export interface AnalysisConfig {
+export type GuardClippingMode = "Clip" | "ReduceGlobalLevel" | "Limiter";
+
+export const NormalizeOnTypeValues = ["LUFS", "RMSdB", "PeakdB"] as const;
+export type NormalizeOnType = (typeof NormalizeOnTypeValues)[number];
+export type NormalizeTarget =
+  | { type: "Off" }
+  | {
+      type: NormalizeOnType;
+      target: number;
+    };
+
+export interface UserSettings {
   specSetting: SpecSetting;
+  blend: number;
   dBRange: number;
+  commonGuardClipping: GuardClippingMode;
+  commonNormalize: NormalizeTarget;
 }
 
-export interface ViewerHost<Source, AddResult = void, Config = AnalysisConfig> extends TileHost {
+export interface ViewerHost<Source, AddResult = void, Config = UserSettings> extends TileHost {
   addTracks(sources: Source[]): Promise<AddResult>;
   removeTracks(ids: number[]): Promise<void>;
-  updateConfig(config: Config): Promise<void>;
+  updateUserSettings(config: Config): Promise<void>;
 }
