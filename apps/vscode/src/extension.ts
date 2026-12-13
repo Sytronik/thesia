@@ -167,6 +167,7 @@ class ThesiaPanel implements vscode.Disposable {
   #revision = 0;
   #position: TimelinePosition | undefined;
   #mutations = Promise.resolve();
+  #audioMutations = this.#mutations;
   #pendingMutations = 0;
   readonly #activeTiles = new Set<Promise<unknown>>();
   #tileBytes = 0;
@@ -232,7 +233,7 @@ class ThesiaPanel implements vscode.Disposable {
     });
   }
 
-  #enqueue<Result>(work: () => Promise<Result>) {
+  #enqueue<Result>(work: () => Promise<Result>, affectsAudio = true) {
     this.#pendingMutations += 1;
     this.#publish();
     const task = this.#mutations
@@ -247,6 +248,8 @@ class ThesiaPanel implements vscode.Disposable {
       () => {},
       () => {},
     );
+    // Spectrogram updates and playback both take a shared read lock on the tracks.
+    if (affectsAudio) this.#audioMutations = this.#mutations;
     return task;
   }
 
@@ -481,7 +484,9 @@ class ThesiaPanel implements vscode.Disposable {
           }
         });
         return;
-      case "config":
+      case "config": {
+        const affectsAudio =
+          request.commonNormalize !== undefined || request.commonGuardClipping !== undefined;
         await this.#enqueue(async () => {
           const config = mergeUserSettings(this.#userSettings, request);
           if (!Number.isFinite(config.blend) || config.blend < 0 || config.blend > 1) {
@@ -494,28 +499,24 @@ class ThesiaPanel implements vscode.Disposable {
           ) {
             throw new Error("The normalization target must be finite and at most 0 dB.");
           }
-          if (
-            request.specSetting ||
-            request.dBRange !== undefined ||
-            request.commonNormalize ||
-            request.commonGuardClipping
-          ) {
+          if (request.specSetting || request.dBRange !== undefined || affectsAudio) {
             await this.#execute({ kind: "config", ...config });
-            if (request.commonNormalize || request.commonGuardClipping) {
+            if (affectsAudio) {
               for (const track of this.#tracks.values()) track.audioRevision++;
             }
             this.#revision += 1;
           }
           this.#userSettings = config;
           await this.settingsStore.update(request);
-        });
+        }, affectsAudio);
         return;
+      }
       case "analysisBounds":
       case "playbackChunk":
       case "limiterGain":
       case "summary":
       case "metadata":
-        await this.#mutations;
+        await (request.kind === "playbackChunk" ? this.#audioMutations : this.#mutations);
         if (this.#closed || !this.panel.visible || this.#client !== client) return null;
         // A read queued before a removal can resume after the track has gone.
         if (
