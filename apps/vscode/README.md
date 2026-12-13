@@ -17,3 +17,18 @@ the pointer. Shift and the wheel scroll the timeline horizontally.
 On Remote SSH, install Thesia in the SSH workspace. Explorer files are read on
 that host. Files dropped from your computer are uploaded to the temporary
 directory shown in the Thesia tab.
+
+The analysis controls adjust waveform and spectrogram blend, dynamic range,
+STFT window and time overlap, frequency scale, loudness normalization, and
+clipping guard. New tabs start with the most recently saved settings for the
+workspace.
+
+Click a track to select it. Shift-click extends the selection, and Ctrl-click
+or Command-click toggles a track. Drag a track name to reorder it or use the
+move buttons for the current selection. Use **Reload**, **Remove selected**,
+and **Track details** for the selected tracks. Opening an already loaded
+workspace file refreshes that track.
+
+Drag or resize the lens on the waveform overview to change the visible time
+range. Use **Axis ranges** to edit amplitude and frequency limits or change
+channel height. Click the time ruler to place the inspection cursor.
