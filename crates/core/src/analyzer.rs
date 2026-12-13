@@ -52,6 +52,15 @@ impl MultiTrackAnalyzer {
     }
 
     pub fn reload_tracks(&mut self, tracklist: &TrackList, reloaded_ids: &[usize]) {
+        let keep_channel = |&(id, channel): &IdCh| {
+            !reloaded_ids.contains(&id)
+                || tracklist
+                    .get(id)
+                    .is_some_and(|track| channel < track.n_ch())
+        };
+        self.specs.retain(|id_channel, _| keep_channel(id_channel));
+        self.spec_imgs
+            .retain(|id_channel, _| keep_channel(id_channel));
         let sr_win_nfft_set = tracklist.construct_sr_win_nfft_set(reloaded_ids, &self.setting);
 
         self.update_specs(

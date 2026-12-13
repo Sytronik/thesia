@@ -267,7 +267,7 @@ impl TrackList {
                 if let Ok(true) = result {
                     track.normalize(self.common_normalize, self.common_guard_clipping);
                 }
-                result.map(|res| (id, track.sec(), res))
+                result.map(|changed| (id, changed))
             })
             .collect();
 
@@ -277,21 +277,14 @@ impl TrackList {
 
         let mut reloaded_ids = Vec::new();
         let mut no_err_ids = Vec::new();
-        for result in reload_results.into_iter() {
-            match result {
-                Ok((id, sec, true)) => {
-                    if sec > self.max_sec {
-                        self.max_sec = sec;
-                        self.id_max_sec = id;
-                    }
-                    reloaded_ids.push(id);
-                    no_err_ids.push(id);
-                }
-                Ok((id, _, false)) => {
-                    no_err_ids.push(id);
-                }
-                Err(_) => {}
+        for (id, changed) in reload_results.into_iter().flatten() {
+            if changed {
+                reloaded_ids.push(id);
             }
+            no_err_ids.push(id);
+        }
+        if !reloaded_ids.is_empty() {
+            self.update_max_sec();
         }
         (reloaded_ids, no_err_ids)
     }
@@ -332,19 +325,23 @@ impl TrackList {
         }
 
         if need_update_max_sec {
-            let (id, max_sec) = indexed_iter_filtered!(self.tracks)
-                .map(|(id, track)| (id, track.sec()))
-                .fold(
-                    (0, 0.),
-                    |(id_max, max), (id, sec)| {
-                        if sec > max { (id, sec) } else { (id_max, max) }
-                    },
-                );
-            self.id_max_sec = id;
-            self.max_sec = max_sec;
+            self.update_max_sec();
         }
         self.update_filenames();
         removed_id_ch_tuples
+    }
+
+    fn update_max_sec(&mut self) {
+        let (id, max_sec) = indexed_iter_filtered!(self.tracks)
+            .map(|(id, track)| (id, track.sec()))
+            .fold(
+                (0, 0.),
+                |(id_max, max), (id, sec)| {
+                    if sec > max { (id, sec) } else { (id_max, max) }
+                },
+            );
+        self.id_max_sec = id;
+        self.max_sec = max_sec;
     }
 
     pub fn set_common_normalize(&mut self, target: NormalizeTarget) {

@@ -71,7 +71,7 @@ impl SpecSetting {
 
     #[inline]
     pub fn calc_hop_length(&self, sr: u32) -> usize {
-        (self.calc_win_length_float(sr) / self.t_overlap as f64).round() as usize
+        ((self.calc_win_length_float(sr) / self.t_overlap as f64).round() as usize).max(1)
     }
 
     #[inline]

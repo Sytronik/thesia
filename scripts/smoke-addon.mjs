@@ -53,11 +53,12 @@ try {
   assert.ok(updated.spectrogramRevision > metadata.spectrogramRevision);
 
   const reloadPath = join(directory, "reload.wav");
-  copyFileSync(source, reloadPath);
+  copyFileSync(resolve("samples/stereo/sample_48k.wav"), reloadPath);
   await session.execute({ kind: "addTrack", id: 2, path: reloadPath });
   copyFileSync(resolve("samples/sample_24k.wav"), reloadPath);
   const reloaded = JSON.parse(await session.execute({ kind: "reloadTrack", id: 2 }));
   assert.equal(reloaded.sampleRate, 24000);
+  assert.equal(reloaded.channels, 1);
   copyFileSync(resolve("samples/invalid_audio.wav"), reloadPath);
   await assert.rejects(session.execute({ kind: "reloadTrack", id: 2 }));
   const retained = JSON.parse(await session.execute({ kind: "getMetadata", id: 2, channel: 0 }));
@@ -84,6 +85,21 @@ try {
   assert.ok(normalized.waveformRevision > beforeNormalization.waveformRevision);
   const limiterGain = JSON.parse(await session.execute({ kind: "getLimiterGain", id: 0 }));
   assert.ok(limiterGain === null || limiterGain.length <= 4096);
+
+  await session.execute({
+    kind: "setUserSettings",
+    specSetting: { winMillisec: 1, tOverlap: 32, fOverlap: 1, freqScale: "Linear" },
+    dBRange: 80,
+  });
+  const shortWindow = JSON.parse(
+    await session.execute({
+      kind: "addTrack",
+      id: 3,
+      path: resolve("samples/1kHz_100samples_sr8kHz.wav"),
+    }),
+  );
+  assert.equal(shortWindow.sampleRate, 8000);
+  assert.ok(JSON.parse(await session.execute({ kind: "getAnalysisBounds" })).max <= 0);
 
   const other = new NapiSession(palette);
   try {
