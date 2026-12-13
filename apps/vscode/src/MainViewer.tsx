@@ -70,8 +70,8 @@ export default function MainViewer({
   const renderRequest = useRef<(() => void) | null>(null);
   const selection = position.selectedTrackIds;
   const order = position.trackOrder;
-  const setSelection = (selectedTrackIds: number[]) =>
-    onPosition({ ...position, selectedTrackIds });
+  const setSelection = (selectedTrackIds: number[], selectionAnchorId: number | undefined) =>
+    onPosition({ ...position, selectedTrackIds, selectionAnchorId });
   const setOrder = (trackOrder: number[]) => onPosition({ ...position, trackOrder });
   const [summary, setSummary] = useState<{ id: number; revision: number; value: TrackSummary }>();
   const [summaryTrack, setSummaryTrack] = useState<number>();
@@ -91,18 +91,21 @@ export default function MainViewer({
     [selection, trackIds],
   );
   const selectedIds = useMemo(() => new Set(selected), [selected]);
+  const savedAnchor = position.selectionAnchorId;
+  const selectionAnchor =
+    savedAnchor !== undefined && selectedIds.has(savedAnchor) ? savedAnchor : selected.at(-1);
   const select = (id: number, extend: boolean, toggle: boolean) => {
-    const anchor = selected.at(-1);
-    if (extend && anchor !== undefined) {
-      const from = orderedIds.indexOf(anchor);
+    if (extend && selectionAnchor !== undefined) {
+      const from = orderedIds.indexOf(selectionAnchor);
       const to = orderedIds.indexOf(id);
-      setSelection(orderedIds.slice(Math.min(from, to), Math.max(from, to) + 1));
+      setSelection(orderedIds.slice(Math.min(from, to), Math.max(from, to) + 1), selectionAnchor);
+    } else if (toggle && selectedIds.has(id)) {
+      const remaining = selected.filter((value) => value !== id);
+      setSelection(remaining, selectionAnchor === id ? remaining.at(-1) : selectionAnchor);
     } else if (toggle) {
-      setSelection(
-        selectedIds.has(id) ? selected.filter((value) => value !== id) : [...selected, id],
-      );
+      setSelection([...selected, id], id);
     } else {
-      setSelection([id]);
+      setSelection([id], id);
     }
   };
   const draggedTrack = useRef<number | null>(null);
@@ -126,7 +129,7 @@ export default function MainViewer({
     }
     setOrder(ids);
   };
-  const selectAll = () => setSelection(orderedIds);
+  const selectAll = () => setSelection(orderedIds, orderedIds.at(-1));
   const fitTimeline = () => onPosition({ ...position, startSec: 0, zoom: 1 });
   const canModifySelected = selected.length > 0 && !busy;
   const runAction = useEvent((action: ViewerAction) => {

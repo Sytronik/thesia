@@ -44,6 +44,7 @@ export interface TimelinePosition {
   zoom: number;
   scrollTop: number;
   selectedTrackIds?: number[];
+  selectionAnchorId?: number;
   trackOrder?: number[];
 }
 
