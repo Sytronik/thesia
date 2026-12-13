@@ -36,6 +36,7 @@ export type Request =
   | { kind: "viewerError"; message: string }
   | { kind: "importUris"; uris: string[] }
   | { kind: "pickFiles" }
+  | { kind: "ignoreReloadError"; id: number }
   | { kind: "uploadStart"; upload: string; name: string; size: number }
   | { kind: "uploadChunk"; upload: string; base64: string }
   | { kind: "uploadFinish" | "uploadCancel"; upload: string }
@@ -49,6 +50,7 @@ export type WebviewMessage = { client: string; requestId: number; request: Reque
 
 export interface Snapshot {
   tracks: AudioTrack[];
+  reloadErrors: Record<number, string>;
   position: TimelinePosition | undefined;
   userSettings: UserSettings;
   revision: number;

@@ -158,7 +158,6 @@ async function uploadFile(file: File, signal: AbortSignal, progress: (bytes: num
 export function Webview() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [hostErrors, setHostErrors] = useState<ImportError[]>([]);
-  const [reloadErrors, setReloadErrors] = useState<Record<number, string>>({});
   const [notice, setNotice] = useState("");
   const dropTargetRef = useRef<DropTarget | null>(null);
   const [uploadProgress, setUploadProgress] = useState<{
@@ -276,26 +275,8 @@ export function Webview() {
     void send({ kind: "firstRender", milliseconds: performance.now() - startedAt }).catch(report);
   }, [report]);
 
-  const dismissReloadError = (id: number) => {
-    setReloadErrors((current) => {
-      if (!(id in current)) return current;
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
-  };
-
   const reloadTracks = (ids: number[]) => {
-    for (const id of ids) {
-      void send({ kind: "reload", id }).then(
-        () => dismissReloadError(id),
-        (error: unknown) =>
-          setReloadErrors((current) => ({
-            ...current,
-            [id]: error instanceof Error ? error.message : String(error),
-          })),
-      );
-    }
+    for (const id of ids) void send({ kind: "reload", id }).catch(report);
   };
 
   function acceptFileDrag(event: DragEvent<HTMLElement>) {
@@ -415,8 +396,7 @@ export function Webview() {
             onOpenFiles={() => void send({ kind: "pickFiles" }).catch(report)}
             onRemove={(ids) => void host.removeTracks(ids).catch(report)}
             onReload={reloadTracks}
-            reloadErrors={reloadErrors}
-            onIgnoreReloadError={dismissReloadError}
+            onIgnoreReloadError={(id) => void send({ kind: "ignoreReloadError", id }).catch(report)}
             getAnalysisBounds={getAnalysisBounds}
             getSummary={getSummary}
             readPlaybackChunk={readPlaybackChunk}

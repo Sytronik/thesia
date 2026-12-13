@@ -28,7 +28,6 @@ type Props = {
   dropTargetRef: RefObject<DropTarget | null>;
   onOpenFiles: () => void;
   onRemove: (ids: number[]) => void;
-  reloadErrors: Record<number, string>;
   onIgnoreReloadError: (id: number) => void;
   onReload: (ids: number[]) => void;
   getAnalysisBounds: () => Promise<{ mindB: number; maxdB: number } | null>;
@@ -44,14 +43,13 @@ const jumpSec = 1;
 const bigJumpSec = 5;
 
 export default function MainViewer({
-  snapshot: { tracks, userSettings, busy, revision },
+  snapshot: { tracks, userSettings, busy, revision, reloadErrors },
   initialPosition,
   onPosition,
   dropTargetRef,
   onOpenFiles,
   onRemove,
   onReload,
-  reloadErrors,
   onIgnoreReloadError,
   getSummary,
   readPlaybackChunk,

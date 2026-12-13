@@ -155,6 +155,7 @@ class ThesiaPanel implements vscode.Disposable {
   readonly #tempTracks = new Map<number, string>();
   readonly #uploads = new Map<string, Upload>();
   readonly #errors: ImportError[] = [];
+  readonly #reloadErrors: Record<number, string> = {};
   readonly #startedAt = performance.now();
   #napi: NapiSession | undefined;
   #resolveReady!: (error: string | null) => void;
@@ -224,6 +225,7 @@ class ThesiaPanel implements vscode.Disposable {
       client: this.#client,
       snapshot: {
         tracks: withDisplayNames([...this.#tracks.values()], this.#tempTracks),
+        reloadErrors: { ...this.#reloadErrors },
         position: this.#position,
         userSettings: this.#userSettings,
         revision: this.#revision,
@@ -309,6 +311,7 @@ class ThesiaPanel implements vscode.Disposable {
       "channels" | "duration" | "sampleRate"
     >;
     this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
+    delete this.#reloadErrors[track.id];
     this.#revision += 1;
   }
 
@@ -463,11 +466,19 @@ class ThesiaPanel implements vscode.Disposable {
       case "uploadCancel":
         await this.#cancelUpload(request.upload);
         return;
+      case "ignoreReloadError":
+        delete this.#reloadErrors[request.id];
+        this.#publish();
+        return;
       case "reload":
         await this.#enqueue(async () => {
           const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
           if (!entry) return;
-          await this.#reload(...entry);
+          try {
+            await this.#reload(...entry);
+          } catch (error) {
+            this.#reloadErrors[request.id] = errorText(error);
+          }
         });
         return;
       case "remove":
@@ -476,6 +487,7 @@ class ThesiaPanel implements vscode.Disposable {
           if (!entry) return;
           await this.#execute(request);
           this.#tracks.delete(entry[0]);
+          delete this.#reloadErrors[request.id];
           this.#revision += 1;
           const directory = this.#tempTracks.get(request.id);
           if (directory) {
