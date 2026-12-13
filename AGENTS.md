@@ -28,6 +28,7 @@
 - Run ESLint (`npm run lint`) and Prettier before opening PRs; use the repository's existing formatting conventions.
 - Prefer the configured `src/*` alias for cross-directory frontend imports, and relative imports for colocated files such as SCSS modules.
 - Rust: workspace uses edition 2024; keep `snake_case` for functions/modules and `CamelCase` for types; format with `cargo fmt`.
+- Always write the decibel unit as `dB` in identifiers, even where `snake_case` applies (e.g., `gain_dB`). If a naming lint flags `dB`, disable that rule inline at the affected declaration.
 - Keep SCSS modules colocated with components using `*.module.scss`.
 - Do not use variables from `color-system.scss` directly in components or mixins. Define purpose-specific semantic color variables in `colors.scss`, then use those variables instead.
 - When adding or renaming `#[tauri::command]` functions, update the matching TypeScript wrappers/types in `src/api/`.
