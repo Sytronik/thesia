@@ -46,6 +46,7 @@ import {
   TIME_CANVAS_HEIGHT,
   AXIS_SPACE,
 } from "@thesia/viewer/prototypes/constants/tracks";
+import { getViewerWheelAction } from "@thesia/viewer/utils/viewerWheel";
 import { isApple } from "../../utils/osSpecifics";
 import TrackInfoDragLayer from "./TrackInfoDragLayer";
 import {
@@ -480,9 +481,9 @@ function MainViewer(props: MainViewerProps) {
     },
   );
 
-  const zoomHeightAtCursor = useEvent((delta: number, cursorClientY: number) => {
+  const zoomHeightAtCursor = useEvent((factor: number, cursorClientY: number) => {
     const baseHeight = pendingHeightRef.current ?? height;
-    const newHeight = calcZoomedHeight(baseHeight, (delta * baseHeight) / 1000);
+    const newHeight = calcZoomedHeight(baseHeight, (factor - 1) * baseHeight);
     const newScrollTop = calcScrollTopAtCursor(baseHeight, newHeight, cursorClientY);
     if (newScrollTop === null) return;
     updateHeightAndScrollTop(baseHeight, newHeight, newScrollTop);
@@ -538,31 +539,8 @@ function MainViewer(props: MainViewerProps) {
   const handleWheel = useEvent((e: WheelEvent) => {
     if (!trackIds.length) return;
 
-    let horizontal: boolean;
-    let delta: number;
-    const isApplePinch = isApple() && e.ctrlKey;
-    const isAppleZoom = isApple() && e.altKey;
-    const isNonAppleZoom = !isApple() && e.ctrlKey;
-    const isZoom = isApplePinch || isAppleZoom || isNonAppleZoom;
-    if (isApplePinch) {
-      horizontal = !e.shiftKey;
-      if (horizontal) delta = -12 * e.deltaY;
-      else delta = -6 * e.deltaY;
-    } else {
-      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) {
-        horizontal = !e.shiftKey;
-        delta = e.deltaX;
-      } else {
-        horizontal = e.shiftKey;
-        delta = e.deltaY;
-      }
-      if (isNonAppleZoom) delta = -delta;
-    }
-
-    if (!isZoom && !horizontal) {
-      // vertical scroll (native)
-      return;
-    }
+    const action = getViewerWheelAction(e, isApple());
+    if (!action) return;
 
     e.preventDefault();
     const anImgBoundngRect = getAudioViewportRect();
@@ -573,10 +551,9 @@ function MainViewer(props: MainViewerProps) {
     )
       return;
 
-    if (isZoom) {
-      if (horizontal) {
-        // horizontal zoom
-        const newPxPerSec = normalizePxPerSec(pxPerSec * (1 + delta / 1000), 0);
+    switch (action.kind) {
+      case "timeZoom": {
+        const newPxPerSec = normalizePxPerSec(pxPerSec * action.factor, 0);
         const cursorX = e.clientX - anImgBoundngRect.left;
         const newStartSec = normalizeStartSec(
           startSec + cursorX / pxPerSec - cursorX / newPxPerSec,
@@ -584,13 +561,14 @@ function MainViewer(props: MainViewerProps) {
           maxTrackSec,
         );
         updateLensParams({ startSec: newStartSec, pxPerSec: newPxPerSec });
-      } else {
-        // vertical zoom
-        zoomHeightAtCursor(delta, e.clientY);
+        break;
       }
-    } else if (horizontal) {
-      // horizontal scroll
-      updateLensParams({ startSec: startSec + (0.5 * delta) / pxPerSec });
+      case "heightZoom":
+        zoomHeightAtCursor(action.factor, e.clientY);
+        break;
+      case "timePan":
+        updateLensParams({ startSec: startSec + action.pixels / pxPerSec });
+        break;
     }
   });
 

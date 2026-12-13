@@ -90,16 +90,27 @@
 }
 
 .canvasArea {
-  min-width: 0;
   position: relative;
+  min-width: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.cursor,
+.overviewOutline {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .cursor {
-  position: absolute;
   inset-block: 0;
   border-left: 1px solid var(--vscode-focusBorder);
-  pointer-events: none;
-  z-index: 1;
+}
+
+.overviewOutline {
+  inset-inline: 0;
+  border: 1px solid var(--vscode-focusBorder);
 }
 
 .colorLegend {

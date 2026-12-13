@@ -22,6 +22,7 @@ import TimeAxis from "@thesia/viewer/prototypes/MainViewer/TimeAxis";
 import {
   AMP_BOUNDARIES,
   AMP_TICK_NUM,
+  BIG_SHIFT_PX,
   CHANNEL,
   COLORBAR_CANVAS_WIDTH,
   DB_BOUNDARIES,
@@ -29,7 +30,11 @@ import {
   DB_MARKER_POS,
   DB_TICK_NUM,
   DEFAULT_AMP_RANGE,
+  MAX_HEIGHT,
+  MAX_PX_PER_SEC,
+  MIN_HEIGHT,
   MIN_HZ_RANGE,
+  SHIFT_PX,
   FREQ_BOUNDARIES,
   FREQ_TICK_NUM,
   TIME_BOUNDARIES,
@@ -38,6 +43,7 @@ import {
   TINY_MARGIN,
   VERTICAL_AXIS_PADDING,
 } from "@thesia/viewer/prototypes/constants/tracks";
+import { getViewerWheelAction } from "@thesia/viewer/utils/viewerWheel";
 import styles from "./MainViewer.module.scss";
 
 const paletteStops = Array.from({ length: 16 }, (_, index) => {
@@ -63,6 +69,8 @@ type Props = {
 };
 
 const HEADER_HEIGHT = TIME_CANVAS_HEIGHT + TINY_MARGIN;
+const DEFAULT_ROW_HEIGHT = 250;
+const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 
 const formatDuration = (duration: number) => {
   const centiseconds = Math.round(duration * 100);
@@ -94,8 +102,15 @@ export default function MainViewer({
   const renderRequest = useRef<(() => void) | null>(null);
   const selection = position.selectedTrackIds;
   const order = position.trackOrder;
-  const setSelection = (selectedTrackIds: number[], selectionAnchorId: number | undefined) =>
+  const selectionEnd = useRef<number | undefined>(undefined);
+  const setSelection = (
+    selectedTrackIds: number[],
+    selectionAnchorId: number | undefined,
+    endId = selectedTrackIds.at(-1),
+  ) => {
+    selectionEnd.current = endId;
     onPosition({ ...position, selectedTrackIds, selectionAnchorId });
+  };
   const setOrder = (trackOrder: number[]) => onPosition({ ...position, trackOrder });
   const [summaries, setSummaries] = useState<{
     revision: number;
@@ -124,7 +139,11 @@ export default function MainViewer({
     if (extend && selectionAnchor !== undefined) {
       const from = orderedIds.indexOf(selectionAnchor);
       const to = orderedIds.indexOf(id);
-      setSelection(orderedIds.slice(Math.min(from, to), Math.max(from, to) + 1), selectionAnchor);
+      setSelection(
+        orderedIds.slice(Math.min(from, to), Math.max(from, to) + 1),
+        selectionAnchor,
+        id,
+      );
     } else if (toggle && selectedIds.has(id)) {
       const remaining = selected.filter((value) => value !== id);
       setSelection(remaining, selectionAnchor === id ? remaining.at(-1) : selectionAnchor);
@@ -216,7 +235,7 @@ export default function MainViewer({
       current = false;
     };
   }, [getAnalysisBounds, revision, busy]);
-  const rowHeight = 120;
+  const rowHeight = Math.max(MIN_HEIGHT, position.rowHeight ?? DEFAULT_ROW_HEIGHT);
   const [ampRange, setAmpRange] = useState<[number, number]>(DEFAULT_AMP_RANGE);
   const [requestedHzRange, setHzRange] = useState<[number, number]>([0, Infinity]);
   const resetAmpRange = () => setAmpRange(DEFAULT_AMP_RANGE);
@@ -263,7 +282,10 @@ export default function MainViewer({
     [overviewTrack],
   );
   const width = bounds.width;
-  const visibleSec = (duration || 1) / position.zoom;
+  const maxZoom = Math.max(1, (MAX_PX_PER_SEC * duration) / width);
+  const minVisibleSec = duration / maxZoom;
+  const timelineZoom = Math.min(maxZoom, position.zoom);
+  const visibleSec = (duration || 1) / timelineZoom;
   const lastStart = Math.max(0, duration - visibleSec);
   const startSec = Math.min(position.startSec, lastStart);
   const pxPerSec = width / visibleSec;
@@ -370,7 +392,7 @@ export default function MainViewer({
     onPosition({ ...position, startSec: Math.max(0, Math.min(lastStart, next)) });
   });
   const zoom = useEvent((factor: number, anchor = 0.5) => {
-    const nextZoom = Math.min(1024, Math.max(1, position.zoom * factor));
+    const nextZoom = Math.min(maxZoom, Math.max(1, timelineZoom * factor));
     const nextVisible = duration / nextZoom;
     const nextStart = startSec + anchor * (visibleSec - nextVisible);
     onPosition({
@@ -379,25 +401,108 @@ export default function MainViewer({
       startSec: Math.max(0, Math.min(duration - nextVisible, nextStart)),
     });
   });
+  const resizeRows = useEvent((factor: number, y: number) => {
+    const viewport = scroll.current;
+    if (!viewport || !rows.length) return;
+    const nextHeight = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.round(rowHeight * factor)));
+    if (nextHeight === rowHeight) return;
+    const offset = y - HEADER_HEIGHT;
+    const rowOffset = Math.max(0, Math.min(rows.length, (viewport.scrollTop + offset) / rowHeight));
+    const maxScroll = Math.max(0, HEADER_HEIGHT + rows.length * nextHeight - viewport.clientHeight);
+    const scrollTop = Math.max(0, Math.min(maxScroll, rowOffset * nextHeight - offset));
+    onPosition({ ...position, rowHeight: nextHeight, scrollTop });
+  });
+  const wheel = useEvent((event: WheelEvent) => {
+    if (event.defaultPrevented || !rows.length) return;
+    const rect = getViewportRect();
+    const action = getViewerWheelAction(event, isMac);
+    if (!action) return;
+    event.preventDefault();
+    if (
+      !rect ||
+      rect.width <= 0 ||
+      event.clientX < rect.left ||
+      event.clientX > rect.left + rect.width
+    )
+      return;
+
+    switch (action.kind) {
+      case "timeZoom":
+        zoom(action.factor, (event.clientX - rect.left) / rect.width);
+        break;
+      case "heightZoom":
+        resizeRows(action.factor, event.clientY - rect.top);
+        break;
+      case "timePan":
+        pan(startSec + action.pixels / pxPerSec);
+        break;
+    }
+  });
   useLayoutEffect(() => {
     const viewport = scroll.current;
     if (!viewport) return;
-    const wheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault();
-        const rect = getViewportRect();
-        const anchor = rect
-          ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width))
-          : 0.5;
-        zoom(Math.exp(-event.deltaY * 0.01), anchor);
-      } else if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
-        event.preventDefault();
-        pan(startSec + (event.deltaX || event.deltaY) / pxPerSec);
-      }
-    };
     viewport.addEventListener("wheel", wheel, { passive: false });
     return () => viewport.removeEventListener("wheel", wheel);
-  }, [getViewportRect, pan, pxPerSec, startSec, zoom]);
+  }, [wheel]);
+
+  const viewerHotkeys = { enabled: rows.length > 0, preventDefault: true };
+  useHotkeys(
+    "right,left,shift+right,shift+left",
+    (event) => {
+      const direction = event.key === "ArrowLeft" ? -1 : 1;
+      pan(startSec + (direction * (event.shiftKey ? BIG_SHIFT_PX : SHIFT_PX)) / pxPerSec);
+    },
+    viewerHotkeys,
+  );
+  useHotkeys(
+    "mod+left,mod+right",
+    (event) => {
+      const anchor =
+        cursorSec !== undefined && cursorSec >= startSec && cursorSec <= startSec + visibleSec
+          ? (cursorSec - startSec) / visibleSec
+          : 0.5;
+      zoom(event.key === "ArrowLeft" ? 0.8 : 1.25, anchor);
+    },
+    viewerHotkeys,
+  );
+  useHotkeys(
+    "mod+up,mod+down",
+    (event) => {
+      const viewport = scroll.current;
+      if (!viewport) return;
+      const index = rows.findIndex(({ trackId }) => trackId === selected.at(-1));
+      const selectedY = HEADER_HEIGHT + (index + 0.5) * rowHeight - viewport.scrollTop;
+      const anchor =
+        index >= 0 && selectedY >= 0 && selectedY <= viewport.clientHeight
+          ? selectedY
+          : viewport.clientHeight / 2;
+      resizeRows(event.key === "ArrowUp" ? 0.8 : 1.25, anchor);
+    },
+    viewerHotkeys,
+  );
+  useHotkeys(
+    "up,down,shift+up,shift+down",
+    (event) => {
+      const direction = event.key === "ArrowUp" ? -1 : 1;
+      const endId = selectionEnd.current;
+      const activeId = endId !== undefined && selectedIds.has(endId) ? endId : selected.at(-1);
+      const index = activeId === undefined ? -1 : orderedIds.indexOf(activeId);
+      const id = orderedIds[Math.max(0, Math.min(orderedIds.length - 1, index + direction))];
+      select(id, event.shiftKey, false);
+      scroll.current
+        ?.querySelector(`[data-track-id="${id}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+    },
+    viewerHotkeys,
+  );
+
+  const placeCursor = (clientX: number) => {
+    const rect = getViewportRect();
+    if (!rect || !duration) return;
+    setCursorSec(Math.max(0, Math.min(duration, startSec + (clientX - rect.left) / pxPerSec)));
+  };
+  const cursorDrag = useRef<number | null>(null);
+  const overviewRow = rows.find((row) => row.trackId === overviewTrack?.id);
 
   return (
     <DevicePixelRatioContext.Provider value={dpr}>
@@ -413,11 +518,11 @@ export default function MainViewer({
             moveLens={(sec, anchor) => pan(sec - visibleSec * anchor)}
             resizeLensLeft={(sec) => {
               const end = startSec + visibleSec;
-              const nextStart = Math.max(0, Math.min(end - duration / 1024, sec));
+              const nextStart = Math.max(0, Math.min(end - minVisibleSec, sec));
               onPosition({ ...position, startSec: nextStart, zoom: duration / (end - nextStart) });
             }}
             resizeLensRight={(sec) => {
-              const end = Math.min(duration, Math.max(startSec + duration / 1024, sec));
+              const end = Math.min(duration, Math.max(startSec + minVisibleSec, sec));
               onPosition({ ...position, zoom: duration / (end - startSec) });
             }}
             resetLens={fitTimeline}
@@ -426,14 +531,14 @@ export default function MainViewer({
         )}
         <div className={styles.controls}>
           <button
-            disabled={!duration || position.zoom <= 1}
+            disabled={!duration || timelineZoom <= 1}
             onClick={() => zoom(0.5)}
             aria-label="Zoom out"
           >
             −
           </button>
           <button
-            disabled={!duration || position.zoom >= 1024}
+            disabled={!duration || timelineZoom >= maxZoom}
             onClick={() => zoom(2)}
             aria-label="Zoom in"
           >
@@ -494,16 +599,7 @@ export default function MainViewer({
               moveLens={(sec, anchor) => pan(sec - anchor * visibleSec)}
               resetTimeAxis={fitTimeline}
               enableInteraction={Boolean(duration)}
-              onClickWithoutMods={(event) => {
-                const rect = getViewportRect();
-                if (rect)
-                  setCursorSec(
-                    Math.max(
-                      0,
-                      Math.min(duration, startSec + (event.clientX - rect.left) / pxPerSec),
-                    ),
-                  );
-              }}
+              onClickWithoutMods={(event) => placeCursor(event.clientX)}
             />
           </div>
           <div
@@ -610,7 +706,42 @@ export default function MainViewer({
                 );
               })}
             </div>
-            <div ref={canvasArea} className={styles.canvasArea}>
+            <div
+              ref={canvasArea}
+              className={styles.canvasArea}
+              role="presentation"
+              onPointerDown={(event) => {
+                if (event.button !== 0 || !event.isPrimary) return;
+                const viewport = getViewportRect();
+                if (!viewport) return;
+                const contentY = event.clientY - viewport.top + getScrollTop() - HEADER_HEIGHT;
+                const row = rows[Math.floor(contentY / rowHeight)];
+                if (!row) return;
+                const cursorX =
+                  cursorSec === undefined ? -Infinity : (cursorSec - startSec) * pxPerSec;
+                if (Math.abs(event.clientX - viewport.left - cursorX) > 4) {
+                  select(row.trackId, event.shiftKey, event.ctrlKey || event.metaKey);
+                }
+                placeCursor(event.clientX);
+                cursorDrag.current = event.pointerId;
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (cursorDrag.current === event.pointerId) placeCursor(event.clientX);
+              }}
+              onLostPointerCapture={() => {
+                cursorDrag.current = null;
+              }}
+            >
+              {overviewRow && (
+                <span
+                  className={styles.overviewOutline}
+                  style={{
+                    top: HEADER_HEIGHT + overviewRow.top,
+                    height: overviewRow.track.channels * rowHeight,
+                  }}
+                />
+              )}
               {cursorSec !== undefined &&
                 cursorSec >= startSec &&
                 cursorSec <= startSec + visibleSec && (
