@@ -2,8 +2,9 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { Application, Container, Graphics } from "pixi.js";
 import useEvent from "react-use-event-hook";
 
-import BackendAPI, { AudioRenderMetadata, type WaveformTile } from "../../api";
-import { DevicePixelRatioContext } from "../../contexts";
+import type { AudioRenderMetadata } from "../../api/host";
+import type { WaveformTile } from "../../api/tiles";
+import { DevicePixelRatioContext, useTileHost } from "../../contexts";
 import { WaveformTileCache } from "@thesia/viewer/lib/audio-render-tiles";
 import {
   destroyPixiChildren,
@@ -150,6 +151,7 @@ function OverviewWaveformViewport({
   className,
 }: Props) {
   const devicePixelRatio = useContext(DevicePixelRatioContext);
+  const tileHost = useTileHost();
   const host = useRef<HTMLDivElement>(null);
   const app = useRef<Application | null>(null);
   const layer = useRef<Container | null>(null);
@@ -286,7 +288,7 @@ function OverviewWaveformViewport({
     pendingMetadataKey.current = metadataKey;
     void Promise.all(
       ids.map(
-        async (idChStr) => [idChStr, await BackendAPI.getAudioRenderMetadata(idChStr)] as const,
+        async (idChStr) => [idChStr, await tileHost.getAudioRenderMetadata(idChStr)] as const,
       ),
     )
       .then((entries) => {
@@ -307,7 +309,7 @@ function OverviewWaveformViewport({
         if (requestRevision === metadataRequestRevision.current) pendingMetadataKey.current = null;
         console.error("Failed to fetch overview waveform metadata", error);
       });
-  }, [idChKey, needRefresh, trackId]);
+  }, [idChKey, needRefresh, trackId, tileHost]);
 
   useEffect(() => {
     if (trackId === null) {
@@ -331,7 +333,7 @@ function OverviewWaveformViewport({
 
     const requestRevision = ++limiterRequestRevision.current;
     pendingLimiterKey.current = limiterKey;
-    void BackendAPI.getLimiterGainSeq(trackId)
+    void (tileHost.getLimiterGainSeq?.(trackId) ?? Promise.resolve(null))
       .then((value) => {
         if (requestRevision !== limiterRequestRevision.current) return;
         limiterGainSeqRef.current = value;
@@ -343,7 +345,7 @@ function OverviewWaveformViewport({
         if (requestRevision === limiterRequestRevision.current) pendingLimiterKey.current = null;
         console.error("Failed to fetch overview limiter gain", error);
       });
-  }, [needRefresh, trackId]);
+  }, [needRefresh, trackId, tileHost]);
 
   const requestWaveformTile = useEvent(
     (idChStr: string, rowMetadata: AudioRenderMetadata, level: number, tileIndex: number) => {
@@ -351,7 +353,8 @@ function OverviewWaveformViewport({
       if (waveformTiles.current.get(key) || pending.current.has(key)) return;
       pending.current.add(key);
       const requestRevision = tileRequestRevision.current;
-      void BackendAPI.getWaveformTile(idChStr, level, tileIndex)
+      void tileHost
+        .getWaveformTile(idChStr, level, tileIndex)
         .then((tile) => {
           if (requestRevision !== tileRequestRevision.current) return;
           if (metadataRef.current.get(idChStr)?.waveformRevision !== tile.revision) return;

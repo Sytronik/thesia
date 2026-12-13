@@ -35,6 +35,7 @@ export interface TileHost {
     tileY: number,
   ): Promise<SpectrogramTile>;
   showAxisContextMenu?(kind: AxisKind, id: number): Promise<void>;
+  getLimiterGainSeq?(id: number): Promise<Float32Array | null>;
   maxConcurrentTiles?: number;
 }
 
@@ -42,6 +43,8 @@ export interface TimelinePosition {
   startSec: number;
   zoom: number;
   scrollTop: number;
+  selectedTrackIds?: number[];
+  trackOrder?: number[];
 }
 
 export interface AudioTrack {
@@ -76,4 +79,12 @@ export interface ViewerHost<Source, AddResult = void, Config = UserSettings> ext
   addTracks(sources: Source[]): Promise<AddResult>;
   removeTracks(ids: number[]): Promise<void>;
   updateUserSettings(config: Config): Promise<void>;
+}
+
+export interface TrackSummary {
+  format: string;
+  bitDepth: string;
+  bitrate: string;
+  loudness: number | null;
+  clipping: [number, string][];
 }

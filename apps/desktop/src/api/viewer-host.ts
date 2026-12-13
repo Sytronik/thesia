@@ -21,5 +21,6 @@ export const desktopViewerHost: ViewerHost<
   getAudioRenderMetadata: backend.getAudioRenderMetadata,
   getWaveformTile: backend.getWaveformTile,
   getSpectrogramTile: backend.getSpectrogramTile,
+  getLimiterGainSeq: backend.getLimiterGainSeq,
   showAxisContextMenu: backend.showAxisContextMenu,
 };

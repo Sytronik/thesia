@@ -24,7 +24,7 @@ import { BLEND_RANGE_COLOR } from "@thesia/viewer/prototypes/constants/colors";
 
 type ControlProps = {
   specSetting: SpecSetting;
-  setSpecSetting: (specSetting: SpecSetting) => Promise<void>;
+  setSpecSetting: (specSetting: Partial<SpecSetting>) => Promise<void>;
   blend: number;
   setBlend: (blend: number) => void;
   dBRange: number;
@@ -86,7 +86,6 @@ function Control(props: ControlProps) {
 
   const onFreqScaleBtnClick = async (e: React.MouseEvent) => {
     await setSpecSetting({
-      ...specSetting,
       freqScale: checkedToFreqScale((e.target as HTMLInputElement).checked),
     });
   };
@@ -99,12 +98,16 @@ function Control(props: ControlProps) {
       return;
     }
     const winMillisec = Number.parseFloat(v);
-    if (winMillisec < 1) {
-      winMillisecElem.current?.setValue(MIN_WIN_MILLISEC.toFixed(1));
-      setSpecSetting({ ...specSetting, winMillisec: MIN_WIN_MILLISEC });
+    if (!Number.isFinite(winMillisec)) {
+      winMillisecElem.current?.setValue(specSetting.winMillisec.toFixed(1));
       return;
     }
-    setSpecSetting({ ...specSetting, winMillisec });
+    if (winMillisec < 1) {
+      winMillisecElem.current?.setValue(MIN_WIN_MILLISEC.toFixed(1));
+      setSpecSetting({ winMillisec: MIN_WIN_MILLISEC });
+      return;
+    }
+    setSpecSetting({ winMillisec });
   });
 
   useEffect(() => {
@@ -113,7 +116,7 @@ function Control(props: ControlProps) {
 
   const onTOverlapChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const tOverlap = Number.parseFloat(e.target.value);
-    if (e.target.value !== "" && tOverlap > 0) setSpecSetting({ ...specSetting, tOverlap });
+    if (e.target.value !== "" && tOverlap > 0) setSpecSetting({ tOverlap });
   };
 
   const setCommonNormalizeType = useEvent(async (type: string) => {

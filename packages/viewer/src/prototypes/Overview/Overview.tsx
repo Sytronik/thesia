@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useMemo, useCallback, useContext } from "react";
 import useEvent from "react-use-event-hook";
 
-import { DevicePixelRatioContext } from "src/contexts";
+import { DevicePixelRatioContext } from "../../contexts";
 import styles from "./Overview.module.scss";
 import { OVERVIEW_LENS_STYLE, OVERVIEW_MAX_CH } from "@thesia/viewer/prototypes/constants/tracks";
 import Draggable, { CursorStateInfo } from "@thesia/viewer/modules/Draggable";

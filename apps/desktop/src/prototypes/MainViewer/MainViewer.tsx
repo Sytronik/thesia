@@ -19,7 +19,7 @@ import AmpAxis from "./AmpAxis";
 import ColorMap from "./ColorMap";
 import ErrorBox from "./ErrorBox";
 import FreqAxis from "./FreqAxis";
-import Overview from "../Overview/Overview";
+import Overview from "@thesia/viewer/prototypes/Overview/Overview";
 import TrackInfo from "./TrackInfo";
 import TimeUnitSection from "./TimeUnitSection";
 import TimeAxis from "@thesia/viewer/prototypes/MainViewer/TimeAxis";

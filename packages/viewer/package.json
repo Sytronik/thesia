@@ -8,6 +8,7 @@
     "./*": "./src/*.ts",
     "./modules/FloatRangeInput": "./src/modules/FloatRangeInput.tsx",
     "./modules/FloatingUserInput": "./src/modules/FloatingUserInput.tsx",
+    "./prototypes/Overview/Overview": "./src/prototypes/Overview/Overview.tsx",
     "./prototypes/Control/Control": "./src/prototypes/Control/Control.tsx",
     "./modules/AudioTrackViewport": "./src/modules/AudioTrackViewport.tsx",
     "./modules/AxisCanvas": "./src/modules/AxisCanvas.tsx",

@@ -186,7 +186,7 @@ function MyApp({ userSettings }: AppProps) {
         <div className="flex-container-row flex-item-auto">
           <Control
             specSetting={specSetting}
-            setSpecSetting={setSpecSetting}
+            setSpecSetting={(patch) => setSpecSetting({ ...specSetting, ...patch })}
             blend={blend}
             setBlend={setBlend}
             dBRange={dBRange}
