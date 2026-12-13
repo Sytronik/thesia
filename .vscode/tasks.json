@@ -3,9 +3,16 @@
   "tasks": [
     {
       "label": "Build Thesia extension",
-      "type": "npm",
-      "script": "dev",
-      "path": ".",
+      "type": "shell",
+      "command": "npm run dev",
+      "osx": {
+        "options": {
+          "shell": {
+            "executable": "/bin/zsh",
+            "args": ["-ilc"]
+          }
+        }
+      },
       "problemMatcher": []
     }
   ]
