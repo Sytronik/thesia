@@ -1,11 +1,9 @@
-type SpecSetting = import("../api").SpecSetting;
-type GuardClippingMode = import("../api").GuardClippingMode;
-type NormalizeTarget = import("../api").NormalizeTarget;
-type Markers = import("../api").Markers;
-type IdChannel = import("../api").IdChannel;
-type IdChArr = import("../api").IdChArr;
+type SpecSetting = import("../api/host").SpecSetting;
+type GuardClippingMode = import("../api/host").GuardClippingMode;
+type NormalizeTarget = import("../api/host").NormalizeTarget;
+type Markers = import("../api/wasm-wrapper").Markers;
+type IdChArr = string[];
 type IdChMap = Map<number, IdChArr>;
-type WavMetadata = import("../api").WavMetadata;
 
 type MouseOrKeyboardEvent = MouseEvent | KeyboardEvent | React.MouseEvent | React.KeyboardEvent;
 

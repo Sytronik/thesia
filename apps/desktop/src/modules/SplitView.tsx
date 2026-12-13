@@ -8,7 +8,7 @@ import React, {
   useMemo,
 } from "react";
 import useEvent from "react-use-event-hook";
-import { useOverlayScrollbar } from "src/hooks/useOverlayScrollbars";
+import { useOverlayScrollbar } from "@thesia/viewer/hooks/useOverlayScrollbars";
 import { AXIS_SPACE } from "@thesia/viewer/prototypes/constants/tracks";
 import styles from "./SplitView.module.scss";
 

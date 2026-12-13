@@ -1,16 +1,19 @@
 import { useState } from "react";
 import useEvent from "react-use-event-hook";
-import { isCommand } from "src/utils/osSpecifics";
+import type { TimelinePosition } from "../api/host";
 
-function useSelectedTracks() {
-  const [selectedTrackIds, setSelectedTrackIds] = useState<number[]>([]);
+function useSelectedTracks(isApple: boolean, initial?: TimelinePosition) {
+  const selection = initial?.selectedTrackIds ?? [];
+  const [selectedTrackIds, setSelectedTrackIds] = useState<number[]>(selection);
   const [selectionIsAdded, setSelectionIsAdded] = useState<boolean>(false);
-  const [pivotId, setPivotId] = useState<number>(0);
+  const [pivotId, setPivotId] = useState<number>(
+    initial?.selectionAnchorId ?? selection.at(-1) ?? 0,
+  );
 
   const selectTrack = useEvent((e: MouseOrKeyboardEvent | null, id: number, trackIds: number[]) => {
     setSelectionIsAdded(false); // by default, consider selection not added
 
-    if (e && isCommand(e)) {
+    if (e && (isApple ? e.metaKey : e.ctrlKey)) {
       const idxInSelectedIds = selectedTrackIds.indexOf(id);
       if (idxInSelectedIds === -1) {
         // add id
@@ -115,6 +118,7 @@ function useSelectedTracks() {
 
   return {
     selectedTrackIds,
+    pivotId,
     selectionIsAdded,
     selectTrack,
     selectAllTracks,

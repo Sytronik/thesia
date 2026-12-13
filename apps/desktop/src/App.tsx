@@ -12,16 +12,17 @@ import BackendAPI, {
 import { useHotkeys } from "react-hotkeys-hook";
 import Control from "@thesia/viewer/prototypes/Control/Control";
 import MainViewer from "./prototypes/MainViewer/MainViewer";
+import { isApple } from "./utils/osSpecifics";
 import PlayerControl from "./prototypes/PlayerControl/PlayerControl";
 import { SUPPORTED_TYPES } from "@thesia/viewer/prototypes/constants/tracks";
 import useTracks from "./hooks/useTracks";
-import useSelectedTracks from "./hooks/useSelectedTracks";
+import useSelectedTracks from "@thesia/viewer/hooks/useSelectedTracks";
 import { DevicePixelRatioProvider } from "./context-providers";
 import usePlayer from "./hooks/usePlayer";
-import "./App.scss";
+import "@thesia/viewer/styles/App.scss";
 import { useGlobalEvents } from "./hooks/useGlobalEvents";
 import { showFileOpenErrorMsg, getOpenFilesDialogHandler } from "./lib/open-files-dialog";
-import { useOverlayScrollbars } from "./hooks/useOverlayScrollbars";
+import { useOverlayScrollbars } from "@thesia/viewer/hooks/useOverlayScrollbars";
 
 type AppProps = { userSettings: UserSettings };
 
@@ -63,7 +64,7 @@ function MyApp({ userSettings }: AppProps) {
     selectAllTracks,
     selectTrackAfterAddTracks,
     selectTrackAfterRemoveTracks,
-  } = useSelectedTracks();
+  } = useSelectedTracks(isApple());
 
   useGlobalEvents();
 
