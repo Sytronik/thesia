@@ -46,8 +46,21 @@ dB scale.
 Click the time ruler or plot to place the inspection cursor. Drag in the plot
 to move it, or edit the time in the top bar. Comma and period step by one
 second, or five seconds with Shift. Enter returns to the beginning. The outline
-marks the track shown in the overview. The extension shares the desktop viewer's
-appearance and analysis tools. Audio playback is available in the desktop app.
+marks the track shown in the overview.
+
+Press **Space** or click **Play** to listen to the outlined track from the
+inspection cursor. Pause and play again to repeat from that cursor. While
+playing, click the ruler or plot, edit the time, or use the same jump keys
+to seek. Select another track by its label or with Up/Down to compare it at
+the current playback time. The timeline follows the playhead until you pan.
+
+The volume control ranges from −36 to 0 dB. Enter a value or drag the slider.
+Double-click or Alt/Option-click the slider to reset it to 0 dB. Playback
+includes normalization and clipping protection. On Remote SSH the extension
+streams the processed audio to your local machine. Hiding the tab stops playback.
+
+The Command Palette also offers **Thesia: Play or Pause**, **Thesia: Go to
+Beginning**, and commands to rewind or fast-forward by one or five seconds.
 
 Use Left/Right to pan and Up/Down to select tracks. Add Shift for larger
 pan steps or to extend track selection. Ctrl/Command with Left/Right adjusts

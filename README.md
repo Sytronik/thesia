@@ -27,7 +27,8 @@ and choose **Open in Thesia**. Rebuild and relaunch after changing the extension
 or addon.
 
 The extension host runs the Rust analysis and stores tracks for the lifetime of
-the Thesia tab. In Remote SSH, Explorer files are read on the SSH host.
+the Thesia tab. Press **Space** to play or pause the selected track. In Remote
+SSH, Explorer files are read on the SSH host and audio plays in the local Webview.
 The local Webview displays the destination before uploading files dropped from
 the OS. Use **Open in Thesia** when VS Code omits Explorer resource URIs from a
 drop. The **Thesia** output channel reports first-render time, tile bytes,
