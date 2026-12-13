@@ -136,14 +136,9 @@ impl Task for SessionTask {
                 spec_setting,
                 dB_range,
             } => {
-                if spec_setting.win_ms <= 0.0
-                    || spec_setting.t_overlap == 0
-                    || spec_setting.f_overlap == 0
-                    || dB_range <= &0.0
-                {
-                    return Err(Error::from_reason("Invalid analysis config params."));
-                }
-                session.set_config(spec_setting, *dB_range);
+                session
+                    .set_config(spec_setting, *dB_range)
+                    .map_err(js_error)?;
                 Ok(Either::A(Value::Null))
             }
             &Operation::GetMetadata { id, channel } => {

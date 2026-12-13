@@ -53,6 +53,16 @@ impl SpecSetting {
         }
     }
 
+    pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.win_ms.is_finite() && self.win_ms > 0.0,
+            "Analysis window length must be finite and positive"
+        );
+        anyhow::ensure!(self.t_overlap > 0, "Time overlap must be positive");
+        anyhow::ensure!(self.f_overlap > 0, "Frequency overlap must be positive");
+        Ok(())
+    }
+
     #[inline]
     pub fn calc_win_length(&self, sr: u32) -> usize {
         self.calc_hop_length(sr) * self.t_overlap as usize

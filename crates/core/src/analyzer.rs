@@ -86,7 +86,12 @@ impl MultiTrackAnalyzer {
         (set, self.max_sr)
     }
 
-    pub fn set_setting(&mut self, tracklist: &TrackList, setting: &SpecSetting) {
+    pub fn set_setting(
+        &mut self,
+        tracklist: &TrackList,
+        setting: &SpecSetting,
+    ) -> anyhow::Result<()> {
+        setting.validate()?;
         let sr_win_nfft_set = tracklist.construct_sr_win_nfft_set(&tracklist.all_ids(), setting);
 
         self.setting.clone_from(setting);
@@ -94,6 +99,7 @@ impl MultiTrackAnalyzer {
             .retain(&sr_win_nfft_set, self.setting.freq_scale);
         self.update_specs(tracklist, tracklist.id_ch_tuples(), &sr_win_nfft_set);
         self.update_spec_imgs(tracklist, true);
+        Ok(())
     }
 
     pub fn update_all_specs_imgs(&mut self, tracklist: &TrackList) {
@@ -102,9 +108,20 @@ impl MultiTrackAnalyzer {
     }
 
     #[allow(non_snake_case)]
-    pub fn set_dB_range(&mut self, tracklist: &TrackList, dB_range: f32) {
+    pub fn validate_dB_range(dB_range: f32) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            dB_range.is_finite() && dB_range > 0.0,
+            "Analysis dB range must be finite and positive"
+        );
+        Ok(())
+    }
+
+    #[allow(non_snake_case)]
+    pub fn set_dB_range(&mut self, tracklist: &TrackList, dB_range: f32) -> anyhow::Result<()> {
+        Self::validate_dB_range(dB_range)?;
         self.dB_range = dB_range;
         self.update_spec_imgs(tracklist, true);
+        Ok(())
     }
 
     pub fn set_colormap_length(&mut self, tracklist: &TrackList, colormap_length: u32) {

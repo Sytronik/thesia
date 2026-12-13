@@ -45,17 +45,19 @@ impl MultiTrackSession {
     }
 
     #[allow(non_snake_case)]
-    pub fn set_config(&self, spec_setting: &SpecSetting, dB_range: f32) {
+    pub fn set_config(&self, spec_setting: &SpecSetting, dB_range: f32) -> anyhow::Result<()> {
+        MultiTrackAnalyzer::validate_dB_range(dB_range)?;
         let tracks = self.tracks.read();
         let mut analyzer = self.analyzer.write();
         if analyzer.setting != *spec_setting {
-            analyzer.set_setting(&tracks, spec_setting);
+            analyzer.set_setting(&tracks, spec_setting)?;
         }
         if analyzer.dB_range != dB_range {
-            analyzer.set_dB_range(&tracks, dB_range);
+            analyzer.set_dB_range(&tracks, dB_range)?;
         }
         self.spec_setting.write().clone_from(spec_setting);
         self.tiles.write().invalidate_spectrogram();
+        Ok(())
     }
 
     pub fn remove_tracks(&self, ids: &[usize]) {
@@ -141,5 +143,34 @@ impl MultiTrackSession {
             .tiles
             .read()
             .spectrogram_tile(spectrogram, level_x, level_y, tile_x, tile_y))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[allow(non_snake_case)]
+    #[test]
+    fn invalid_dB_range_leaves_analysis_config_unchanged() {
+        let session = MultiTrackSession::new();
+        let initial = SpecSetting::new();
+        let initial_dB_range = session.analyzer.read().dB_range;
+        let requested = SpecSetting {
+            win_ms: initial.win_ms + 10.0,
+            ..initial.clone()
+        };
+
+        for dB_range in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            assert!(session.set_config(&requested, dB_range).is_err());
+            assert_eq!(*session.spec_setting.read(), initial);
+            let analyzer = session.analyzer.read();
+            assert_eq!(analyzer.setting, initial);
+            assert_eq!(analyzer.dB_range, initial_dB_range);
+        }
+
+        session.set_config(&requested, 80.0).unwrap();
+        assert_eq!(*session.spec_setting.read(), requested);
+        assert_eq!(session.analyzer.read().dB_range, 80.0);
     }
 }

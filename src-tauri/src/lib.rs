@@ -40,6 +40,14 @@ fn is_dev() -> bool {
 #[tauri::command]
 fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSettings> {
     let user_settings = _get_user_settings(&app)?;
+
+    #[allow(non_snake_case)]
+    let dB_range = user_settings.dB_range.map(|value| value as f32);
+
+    #[allow(non_snake_case)]
+    if let Some(dB_range) = dB_range {
+        MultiTrackAnalyzer::validate_dB_range(dB_range).map_err(tauri::Error::Anyhow)?;
+    }
     let user_settings = {
         let mut tracklist = SESSION.tracks.write();
         let mut analyzer = SESSION.analyzer.write();
@@ -49,12 +57,18 @@ fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSe
         }
         analyzer.set_colormap_length(&tracklist, (colormap_rgba.len() / 4) as u32);
         if let Some(setting) = &user_settings.spec_setting {
-            analyzer.set_setting(&tracklist, setting);
+            analyzer
+                .set_setting(&tracklist, setting)
+                .map_err(tauri::Error::Anyhow)?;
         }
+
         #[allow(non_snake_case)]
-        if let Some(dB_range) = &user_settings.dB_range {
-            analyzer.set_dB_range(&tracklist, *dB_range as f32);
+        if let Some(dB_range) = dB_range {
+            analyzer
+                .set_dB_range(&tracklist, dB_range)
+                .map_err(tauri::Error::Anyhow)?;
         }
+
         if let Some(mode) = &user_settings.common_guard_clipping {
             tracklist.set_common_guard_clipping(*mode);
         }
@@ -228,8 +242,7 @@ fn get_dB_range() -> f64 {
 
 #[tauri::command]
 #[allow(non_snake_case)]
-async fn set_dB_range(dB_range: f64) {
-    assert!(dB_range > 0.);
+async fn set_dB_range(dB_range: f64) -> tauri::Result<()> {
     spawn_write_lock_task(move || {
         let tracklist = SESSION.tracks.read();
         SESSION
@@ -237,8 +250,10 @@ async fn set_dB_range(dB_range: f64) {
             .write()
             .set_dB_range(&tracklist, dB_range as f32)
     })
-    .await;
+    .await
+    .map_err(tauri::Error::Anyhow)?;
     SESSION.tiles.write().invalidate_spectrogram();
+    Ok(())
 }
 
 #[tauri::command]
@@ -247,10 +262,8 @@ fn get_spec_setting() -> SpecSetting {
 }
 
 #[tauri::command]
-async fn set_spec_setting(spec_setting: SpecSetting) {
-    assert!(spec_setting.win_ms > 0.);
-    assert!(spec_setting.t_overlap >= 1);
-    assert!(spec_setting.f_overlap >= 1);
+async fn set_spec_setting(spec_setting: SpecSetting) -> tauri::Result<()> {
+    spec_setting.validate().map_err(tauri::Error::Anyhow)?;
     SESSION.spec_setting.write().clone_from(&spec_setting);
     spawn_write_lock_task(move || {
         let tracklist = SESSION.tracks.read();
@@ -259,8 +272,10 @@ async fn set_spec_setting(spec_setting: SpecSetting) {
             .write()
             .set_setting(&tracklist, &spec_setting)
     })
-    .await;
+    .await
+    .map_err(tauri::Error::Anyhow)?;
     SESSION.tiles.write().invalidate_spectrogram();
+    Ok(())
 }
 
 #[tauri::command]
