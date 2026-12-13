@@ -10,8 +10,14 @@ choose **Open With… → Thesia**. To make Thesia the default for that extensio
 choose **Open With… → Configure default editor for '*.ext'… → Thesia**.
 Thesia supports AAC, FLAC, M4A, MP3, OGA, OGG, Opus, and WAV.
 
-Use **+**, **−**, or **Fit** to change the timeline scale. Drag the time ruler or the overview lens to pan. Ctrl/Command and the mouse wheel zoom around
-the pointer. Shift and the wheel scroll the timeline horizontally.
+Use **Fit** to show the full timeline. Drag the time ruler
+or the overview lens to pan. Vertical scrolling moves through tracks.
+Horizontal scrolling or Shift+wheel pans the timeline.
+
+| Gesture over the plot | macOS | Windows and Linux |
+| --- | --- | --- |
+| Zoom time around the pointer | Pinch or Option+Shift+wheel | Ctrl+Shift+wheel |
+| Adjust channel height around the pointer | Option+wheel or Shift+pinch | Ctrl+wheel |
 
 On Remote SSH, install Thesia in the SSH workspace. Explorer files are read on
 that host. Files dropped from your computer are uploaded to a temporary directory on that host.
@@ -24,9 +30,20 @@ workspace.
 Click a track to select it. Shift-click extends the selection, and Ctrl-click
 or Command-click toggles a track. Drag a track name to reorder it or use the
 move buttons for the current selection. Use **Reload**, **Remove selected**,
-and **Track details** for the selected tracks. Opening an already loaded
-workspace file refreshes that track.
+or the track's remove button to manage tracks. Track labels show duration,
+sample rate, format, loudness, and available clipping information. Files with
+the same name show the parent directories needed to tell them apart. Opening
+an already loaded workspace file refreshes that track.
 
-Drag or resize the lens on the waveform overview to change the visible time
-range. Use **Axis ranges** to edit amplitude and frequency limits or change
-channel height. Click the time ruler to place the inspection cursor.
+Double-click the amplitude axis or the top or bottom of the frequency axis
+to edit its range. Drag the axes to adjust their ranges, or Alt/Option-click
+an axis to reset it. Tab to the axis actions to edit or reset with the keyboard.
+The time ruler shows the current time unit, and the spectrogram has a vertical
+dB scale.
+
+Click the time ruler or plot to place the inspection cursor. Drag in the plot
+to move it. The outline marks the track shown in the overview.
+
+Use Left/Right to pan and Up/Down to select tracks. Add Shift for larger
+pan steps or to extend track selection. Ctrl/Command with Left/Right adjusts
+time zoom, and Ctrl/Command with Up/Down adjusts channel height.
