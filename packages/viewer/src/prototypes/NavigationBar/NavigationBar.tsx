@@ -1,7 +1,13 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useMemo, useRef } from "react";
 import useEvent from "react-use-event-hook";
+import usePlaybackFrame from "../../hooks/usePlaybackFrame";
 import WasmAPI from "../../api/wasm-wrapper";
 import FloatingUserInput from "../../modules/FloatingUserInput";
+import FloatRangeInput from "../../modules/FloatRangeInput";
+import { MIN_VOLUME_dB } from "../constants/tracks";
+import playIcon from "./play.svg";
+import pauseIcon from "./pause.svg";
+import volumeIcon from "./volume.svg";
 import styles from "./NavigationBar.module.scss";
 import rewindBackIcon from "./rewind-back.svg";
 import rewindForwardIcon from "./rewind-forward.svg";
@@ -11,17 +17,19 @@ type NavigationBarProps = {
   player: {
     selectSecRef: React.RefObject<number>;
     setSelectSec: (sec: number) => void;
-    isPlaying?: boolean;
-    positionSecRef?: React.RefObject<number>;
-    seek?: (sec: number) => void;
+    isPlaying: boolean;
+    togglePlay: () => void;
+    positionSecRef: React.RefObject<number>;
+    seek: (sec: number) => void;
     jump: (sec: number) => void;
     rewindToFront: () => void;
   };
   isTrackEmpty: boolean;
   jumpSec: number;
   cursorSec?: number;
-  playButton?: React.ReactNode;
-  children?: React.ReactNode;
+  canPlay?: boolean;
+  initialVolume_dB?: number;
+  onVolumeChange: (volume_dB: number) => void;
 };
 
 export default function NavigationBar({
@@ -29,46 +37,39 @@ export default function NavigationBar({
   isTrackEmpty,
   jumpSec,
   cursorSec,
-  playButton,
-  children,
+  canPlay = !isTrackEmpty,
+  initialVolume_dB = 0,
+  onVolumeChange,
 }: NavigationBarProps) {
-  const prevPosSecRef = useRef<number>(0);
+  const prevPosSecRef = useRef<number>(NaN);
   const posInputElem = useRef<FloatingUserInputElement | null>(null);
 
-  const requestRef = useRef<number>(0);
-  const updatePosLabelRef = useRef<(() => Promise<void>) | null>(null);
-  const updatePosLabel = useEvent(async () => {
-    const positionSec =
-      (player.isPlaying ? player.positionSecRef?.current : player.selectSecRef.current) ?? 0;
+  usePlaybackFrame(player.isPlaying, cursorSec, () => {
+    const positionSec = player.isPlaying
+      ? player.positionSecRef.current
+      : player.selectSecRef.current;
     if (
       posInputElem.current !== null &&
       !posInputElem.current.isEditing() &&
-      Math.abs(prevPosSecRef.current - positionSec) > 1e-4
+      prevPosSecRef.current !== positionSec
     ) {
       const positionLabel = WasmAPI.secondsToLabel(positionSec);
       posInputElem.current.setValue(positionLabel);
       prevPosSecRef.current = positionSec;
     }
-    if (updatePosLabelRef.current)
-      requestRef.current = requestAnimationFrame(updatePosLabelRef.current);
   });
 
-  useEffect(() => {
-    if (cursorSec !== undefined) {
-      void updatePosLabel();
-      return;
-    }
-    updatePosLabelRef.current = updatePosLabel;
-    requestRef.current = requestAnimationFrame(updatePosLabelRef.current);
-    return () => cancelAnimationFrame(requestRef.current);
-  }, [updatePosLabel, cursorSec]);
-
-  const onEndEditing = useEvent(async (v: string | null) => {
-    if (cursorSec !== undefined) posInputElem.current?.setValue(WasmAPI.secondsToLabel(cursorSec));
+  const onEndEditing = useEvent((v: string | null) => {
+    prevPosSecRef.current = NaN;
+    posInputElem.current?.setValue(
+      WasmAPI.secondsToLabel(
+        player.isPlaying ? player.positionSecRef.current : player.selectSecRef.current,
+      ),
+    );
     if (v === null) return;
     const sec = WasmAPI.timeLabelToSeconds(v);
     if (Number.isNaN(sec)) return;
-    if (player.isPlaying) player.seek?.(sec);
+    if (player.isPlaying) player.seek(sec);
     else player.setSelectSec(sec);
   });
 
@@ -82,7 +83,7 @@ export default function NavigationBar({
       <FloatingUserInput
         ref={posInputElem}
         className={styles.positionInput}
-        value={WasmAPI.secondsToLabel(cursorSec ?? player.positionSecRef?.current ?? 0)}
+        value={WasmAPI.secondsToLabel(cursorSec ?? 0)}
         onEndEditing={onEndEditing}
         hidden={false}
         focusOnShow={false}
@@ -99,7 +100,15 @@ export default function NavigationBar({
         >
           <img src={rewindBackIcon} alt="rewind back icon" />
         </button>
-        {playButton}
+        <button
+          type="button"
+          aria-label={player.isPlaying ? "Pause" : "Play"}
+          title={player.isPlaying ? "Pause (Space)" : "Play (Space)"}
+          disabled={!canPlay}
+          onClick={player.togglePlay}
+        >
+          <img src={player.isPlaying ? pauseIcon : playIcon} alt="" />
+        </button>
         <button
           type="button"
           aria-label={`Forward ${jumpSec} s`}
@@ -108,7 +117,19 @@ export default function NavigationBar({
           <img src={rewindForwardIcon} alt="rewind forward icon" />
         </button>
       </div>
-      {children}
+      <img src={volumeIcon} alt="volume icon" className={styles.volumeIcon} />
+      <FloatRangeInput
+        id="volumeRangeInput"
+        className={styles.volumeRangeInput}
+        unit="dB"
+        min={MIN_VOLUME_dB}
+        max={0}
+        step={0.1}
+        precision={1}
+        initialValue={initialVolume_dB}
+        doubleClickValue={0.0}
+        onChangeValue={onVolumeChange}
+      />
     </div>
   );
 }

@@ -34,3 +34,44 @@
     }
   }
 }
+
+.volumeIcon {
+  margin-left: box-sizes.$component-gap;
+  margin-right: box-sizes.$component-gap * 0.5;
+
+  width: 20px;
+  height: 20px;
+}
+
+.volumeRangeInput {
+  input[type="text"] {
+    min-width: 4.1ch;
+    max-width: 4.1ch;
+    margin-right: 0.5ch;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  label {
+    font-size: typography.$body-font-size-small;
+  }
+}
+
+@media (max-width: 490px) {
+  .PlayerControl {
+    flex-wrap: wrap;
+    height: auto;
+    flex-shrink: 0;
+    row-gap: box-sizes.$component-gap;
+    padding-bottom: box-sizes.$component-gap;
+  }
+
+  .playerButton {
+    display: flex;
+    margin: 0;
+  }
+
+  .volumeRangeInput input[type="range"] {
+    width: 15vw;
+  }
+}

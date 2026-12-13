@@ -12,6 +12,8 @@ import { useOverlayScrollbars } from "@thesia/viewer/hooks/useOverlayScrollbars"
 import Viewer, { type ViewerActions } from "@thesia/viewer/prototypes/MainViewer/MainViewer";
 import NavigationBar from "@thesia/viewer/prototypes/NavigationBar/NavigationBar";
 import type { Snapshot, ViewerAction } from "@thesia/vscode-protocol";
+import usePlayer from "./usePlayer";
+import type { ReadPlaybackChunk } from "./playback";
 
 export type DropTarget = {
   dragOver: ViewerActions["dragOver"];
@@ -30,6 +32,8 @@ type Props = {
   onIgnoreReloadError: (id: number) => void;
   onReload: (ids: number[]) => void;
   getAnalysisBounds: () => Promise<{ mindB: number; maxdB: number } | null>;
+  readPlaybackChunk: ReadPlaybackChunk;
+  onPlaybackError: (error: unknown) => void;
   getSummary: (id: number) => Promise<TrackSummary | null>;
   onFirstRender: () => void;
   children: React.ReactNode;
@@ -50,6 +54,8 @@ export default function MainViewer({
   reloadErrors,
   onIgnoreReloadError,
   getSummary,
+  readPlaybackChunk,
+  onPlaybackError,
   getAnalysisBounds,
   onFirstRender,
   children,
@@ -156,9 +162,25 @@ export default function MainViewer({
   useEffect(() => {
     if (!busy && cursorSec > maxTrackSec) setSelectSec(maxTrackSec);
   }, [busy, cursorSec, maxTrackSec, setSelectSec]);
-  const jump = useEvent((seconds: number) => setSelectSec(selectSecRef.current + seconds));
-  const rewindToFront = useEvent(() => setSelectSec(0));
-  const player = { selectSecRef, setSelectSec, jump, rewindToFront };
+  const selectedId = selectedTrackIds.at(-1);
+  const playbackTrack = tracks.find(({ id }) => id === selectedId && !(id in reloadErrors));
+  const player = usePlayer(
+    playbackTrack,
+    selectSecRef,
+    setSelectSec,
+    readPlaybackChunk,
+    onPlaybackError,
+    initialPosition.volume_dB ?? 0,
+    onPosition,
+  );
+  const { togglePlay, jump, rewindToFront } = player;
+  useHotkeys(
+    "space",
+    (event) => {
+      if (!event.repeat) togglePlay();
+    },
+    { preventDefault: true },
+  );
   useHotkeys(
     "comma,period,shift+comma,shift+period",
     (e) => {
@@ -243,6 +265,9 @@ export default function MainViewer({
       <NavigationBar
         player={player}
         jumpSec={jumpSec}
+        canPlay={!!playbackTrack}
+        initialVolume_dB={initialPosition.volume_dB}
+        onVolumeChange={player.setVolume_dB}
         cursorSec={cursorSec}
         isTrackEmpty={!tracks.length}
       />

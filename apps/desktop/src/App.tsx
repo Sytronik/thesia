@@ -1,5 +1,5 @@
 import { MemoryRouter as Router, Routes, Route } from "react-router-dom";
-import { useEffect, useMemo, useRef } from "react";
+import { useContext, useEffect, useMemo, useRef } from "react";
 import useEvent from "react-use-event-hook";
 import { DndProvider } from "react-dnd";
 import { TouchBackend } from "react-dnd-touch-backend";
@@ -14,7 +14,8 @@ import Control from "@thesia/viewer/prototypes/Control/Control";
 import MainViewer from "@thesia/viewer/prototypes/MainViewer/MainViewer";
 import { desktopBindings } from "./api/viewer-bindings";
 import { isApple } from "./utils/osSpecifics";
-import PlayerControl from "./prototypes/PlayerControl/PlayerControl";
+import NavigationBar from "@thesia/viewer/prototypes/NavigationBar/NavigationBar";
+import { BackendConstantsContext } from "./contexts";
 import { SUPPORTED_TYPES } from "@thesia/viewer/prototypes/constants/tracks";
 import useTracks from "./hooks/useTracks";
 import useSelectedTracks from "@thesia/viewer/hooks/useSelectedTracks";
@@ -69,6 +70,7 @@ function MyApp({ userSettings }: AppProps) {
 
   useGlobalEvents();
 
+  const { PLAY_JUMP_SEC } = useContext(BackendConstantsContext);
   const player = usePlayer(
     selectedTrackIds.length > 0 &&
       !erroredTrackIds.includes(selectedTrackIds[selectedTrackIds.length - 1])
@@ -184,7 +186,12 @@ function MyApp({ userSettings }: AppProps) {
   return (
     <div id="App" className="App">
       <DndProvider backend={TouchBackend} options={{ enableMouseEvents: true }}>
-        <PlayerControl player={player} isTrackEmpty={trackIds.length === 0} />
+        <NavigationBar
+          player={player}
+          isTrackEmpty={trackIds.length === 0}
+          jumpSec={PLAY_JUMP_SEC}
+          onVolumeChange={BackendAPI.setVolumedB}
+        />
         <div className="flex-container-row flex-item-auto">
           <Control
             specSetting={specSetting}

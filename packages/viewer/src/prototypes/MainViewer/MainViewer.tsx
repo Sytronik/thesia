@@ -7,6 +7,7 @@ import AudioTrackViewport, {
 } from "@thesia/viewer/modules/AudioTrackViewport";
 import SplitView from "../../modules/SplitView";
 import useAxisMarkers from "@thesia/viewer/hooks/useAxisMarkers";
+import usePlaybackFrame from "../../hooks/usePlaybackFrame";
 import useEvent from "react-use-event-hook";
 import { useHotkeys } from "react-hotkeys-hook";
 import type { FreqScale, TimelinePosition } from "../../api/host";
@@ -545,7 +546,7 @@ function MainViewer(props: MainViewerProps) {
         }
       }
       changeLocatorByMouse(e, player.isPlaying, false, false);
-      if (player.isPlaying === undefined) onSelectLocatorMouseDown();
+      if (!player.isPlaying && props.cursorSec !== undefined) onSelectLocatorMouseDown();
     }
   };
 
@@ -864,9 +865,8 @@ function MainViewer(props: MainViewerProps) {
     [],
   );
 
-  const requestRef = useRef<number>(0);
-  const updateByPlayerStatusRef = useRef<(() => Promise<void>) | null>(null);
-  const updateByPlayerStatus = useEvent(async () => {
+  const cursorSec = props.cursorSec;
+  usePlaybackFrame(!!player.isPlaying, cursorSec, () => {
     const selectSec = player.selectSecRef.current ?? 0;
     if (player.isPlaying) {
       if (
@@ -889,23 +889,7 @@ function MainViewer(props: MainViewerProps) {
       }
     }
     prevSelectSecRef.current = selectSec;
-
-    if (updateByPlayerStatusRef.current)
-      requestRef.current = requestAnimationFrame(updateByPlayerStatusRef.current);
   });
-
-  useEffect(() => {
-    if (player.isPlaying === undefined) return;
-    updateByPlayerStatusRef.current = updateByPlayerStatus;
-    requestRef.current = requestAnimationFrame(updateByPlayerStatusRef.current);
-    return () => cancelAnimationFrame(requestRef.current);
-  }, [updateByPlayerStatus, player.isPlaying]);
-
-  // A non-playing host updates the selection through React, without polling playback.
-  const cursorSec = props.cursorSec;
-  useEffect(() => {
-    if (cursorSec !== undefined && player.isPlaying === undefined) void updateByPlayerStatus();
-  }, [cursorSec, player.isPlaying, updateByPlayerStatus]);
 
   // locator
   const getTimeAxisBoundingLeftWidthTop = useEvent(() => {
@@ -1303,7 +1287,7 @@ function MainViewer(props: MainViewerProps) {
           onVerticalViewportChange={onVerticalViewportChange}
           onVerticalViewportResize={onVerticalViewportResize}
         />
-        {player.isPlaying !== undefined && (
+        {player.isPlaying && (
           <Locator // on time axis
             locatorStyle="playhead"
             getLineTopBottom={getTimeAxisPlayheadTopBottom}

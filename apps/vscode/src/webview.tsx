@@ -63,6 +63,9 @@ function send<T = void>(request: Request): Promise<T> {
   });
 }
 
+const readPlaybackChunk = (id: number, startFrame: number) =>
+  send<ArrayBuffer | null>({ kind: "playbackChunk", id, startFrame });
+
 const channelIds = (idChannel: string) => {
   const [, id, channel] = /^(\d+)_(\d+)$/.exec(idChannel) ?? [];
   return { id: Number(id), channel: Number(channel) };
@@ -416,6 +419,8 @@ export function Webview() {
             onIgnoreReloadError={dismissReloadError}
             getAnalysisBounds={getAnalysisBounds}
             getSummary={getSummary}
+            readPlaybackChunk={readPlaybackChunk}
+            onPlaybackError={report}
             onFirstRender={onFirstRender}
           >
             <Control
