@@ -26,14 +26,18 @@ export type AudioRenderMetadata = {
 
 export interface TileHost {
   getAudioRenderMetadata(idChannel: string): Promise<AudioRenderMetadata | null>;
-  getWaveformTile(idChannel: string, level: number, tileIndex: number): Promise<WaveformTile>;
+  getWaveformTile(
+    idChannel: string,
+    level: number,
+    tileIndex: number,
+  ): Promise<WaveformTile | null>;
   getSpectrogramTile(
     idChannel: string,
     levelX: number,
     levelY: number,
     tileX: number,
     tileY: number,
-  ): Promise<SpectrogramTile>;
+  ): Promise<SpectrogramTile | null>;
   showAxisContextMenu?(kind: AxisKind, id: number): Promise<void>;
   getLimiterGainSeq?(id: number): Promise<Float32Array | null>;
   maxConcurrentTiles?: number;

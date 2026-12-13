@@ -353,6 +353,13 @@ class ThesiaPanel implements vscode.Disposable {
     }
   }
 
+  #hasChannel(id: number, channel = 0) {
+    for (const track of this.#tracks.values()) {
+      if (track.id === id) return channel < track.channels;
+    }
+    return false;
+  }
+
   async #dispatch(request: Request, client: string) {
     switch (request.kind) {
       case "ready":
@@ -505,6 +512,12 @@ class ThesiaPanel implements vscode.Disposable {
       case "metadata":
         await this.#mutations;
         if (this.#closed || !this.panel.visible || this.#client !== client) return null;
+        // A read queued before a removal can resume after the track has gone.
+        if (
+          "id" in request &&
+          !this.#hasChannel(request.id, "channel" in request ? request.channel : 0)
+        )
+          return null;
         return this.#execute(request);
       case "waveform":
       case "spectrogram": {
@@ -514,6 +527,7 @@ class ThesiaPanel implements vscode.Disposable {
         const start = performance.now();
         const work = this.#mutations.then(async () => {
           if (this.#closed || !this.panel.visible || this.#client !== client) return null;
+          if (!this.#hasChannel(request.id, request.channel)) return null;
           const tile = await this.#execute(request);
           if (tile instanceof ArrayBuffer && this.panel.visible && this.#client === client) {
             this.#tileBytes += tile.byteLength;

@@ -351,6 +351,7 @@ function AudioTrackViewport(props: Props) {
         const requestRevision = tileRequestRevision.current;
         const tile = await backend.getWaveformTile(idChStr, level, tileIndex);
         if (
+          !tile ||
           requestRevision !== tileRequestRevision.current ||
           tile.revision !== revision ||
           metadataRef.current.get(idChStr)?.waveformRevision !== revision
@@ -377,6 +378,7 @@ function AudioTrackViewport(props: Props) {
         const requestRevision = tileRequestRevision.current;
         const tile = await backend.getSpectrogramTile(idChStr, levelX, levelY, tileX, tileY);
         if (
+          !tile ||
           requestRevision !== tileRequestRevision.current ||
           tile.revision !== revision ||
           metadataRef.current.get(idChStr)?.spectrogramRevision !== revision ||

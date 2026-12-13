@@ -356,7 +356,7 @@ function OverviewWaveformViewport({
       void tileHost
         .getWaveformTile(idChStr, level, tileIndex)
         .then((tile) => {
-          if (requestRevision !== tileRequestRevision.current) return;
+          if (!tile || requestRevision !== tileRequestRevision.current) return;
           if (metadataRef.current.get(idChStr)?.waveformRevision !== tile.revision) return;
           waveformTiles.current.set(key, tile);
           setSceneRevision((revision) => revision + 1);

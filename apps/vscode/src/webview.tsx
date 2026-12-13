@@ -80,21 +80,26 @@ const host: ViewerHost<string, number[] | undefined, UserSettingsPatch> = {
   updateUserSettings: (config) => send({ kind: "config", ...config }),
   getAudioRenderMetadata: (idChannel) =>
     send<AudioRenderMetadata | null>({ kind: "metadata", ...channelIds(idChannel) }),
-  getWaveformTile: async (idChannel, level, tileIndex) =>
-    decodeWaveformTile(
-      await send<ArrayBuffer>({ kind: "waveform", ...channelIds(idChannel), level, tileIndex }),
-    ),
-  getSpectrogramTile: async (idChannel, levelX, levelY, tileX, tileY) =>
-    decodeSpectrogramTile(
-      await send<ArrayBuffer>({
-        kind: "spectrogram",
-        ...channelIds(idChannel),
-        levelX,
-        levelY,
-        tileX,
-        tileY,
-      }),
-    ),
+  getWaveformTile: async (idChannel, level, tileIndex) => {
+    const tile = await send<ArrayBuffer | null>({
+      kind: "waveform",
+      ...channelIds(idChannel),
+      level,
+      tileIndex,
+    });
+    return tile && decodeWaveformTile(tile);
+  },
+  getSpectrogramTile: async (idChannel, levelX, levelY, tileX, tileY) => {
+    const tile = await send<ArrayBuffer | null>({
+      kind: "spectrogram",
+      ...channelIds(idChannel),
+      levelX,
+      levelY,
+      tileX,
+      tileY,
+    });
+    return tile && decodeSpectrogramTile(tile);
+  },
 };
 
 const codeUriListType = "application/vnd.code.uri-list";
