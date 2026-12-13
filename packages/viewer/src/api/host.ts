@@ -49,6 +49,7 @@ export interface TimelinePosition {
   scrollTop: number;
   rowHeight?: number;
   cursorSec?: number;
+  volume_dB?: number;
   dividerWidth?: number;
   ampRange?: [number, number];
   hzRange?: [number, number | null];
