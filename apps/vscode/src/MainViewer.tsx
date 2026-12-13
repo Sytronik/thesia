@@ -81,6 +81,7 @@ export default function MainViewer({
     return [...order.filter((id) => remaining.delete(id)), ...remaining];
   }, [order, trackIdChMap]);
   const [hidden, setHidden] = useState<number[]>([]);
+  const dragGroup = useRef<number[]>([]);
   const trackIds = useMemo(
     () => orderedIds.filter((id) => !hidden.includes(id)),
     [orderedIds, hidden],
@@ -126,6 +127,9 @@ export default function MainViewer({
     setOrder(reordered);
   });
   const hideTracks = useEvent((dragId: number, ids: number[]) => {
+    // Selection order can differ from the displayed order, including the grabbed row.
+    const selected = new Set([dragId, ...ids]);
+    dragGroup.current = orderedIds.filter((id) => selected.has(id));
     setHidden(ids);
     return orderedIds.filter((id) => !ids.includes(id)).indexOf(dragId);
   });
@@ -135,7 +139,8 @@ export default function MainViewer({
     setOrder([...next, ...hidden]);
   });
   const showHiddenTracks = useEvent((index: number) => {
-    if (hidden.length) insert(hidden, index + 1);
+    if (dragGroup.current.length > 1) insert(dragGroup.current, index);
+    dragGroup.current = [];
     setHidden([]);
   });
   const moveSelection = useEvent((offset: number) => {
