@@ -26,6 +26,36 @@
         "title": "Open in Thesia"
       },
       {
+        "command": "thesia.togglePlay",
+        "title": "Play or Pause",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.rewind",
+        "title": "Rewind 1 Second",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.fastForward",
+        "title": "Fast Forward 1 Second",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.rewindBig",
+        "title": "Rewind 5 Seconds",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.fastForwardBig",
+        "title": "Fast Forward 5 Seconds",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.rewindToFront",
+        "title": "Go to Beginning",
+        "category": "Thesia"
+      },
+      {
         "command": "thesia.selectAll",
         "title": "Select All Tracks",
         "category": "Thesia"
@@ -110,6 +140,11 @@
         }
       ],
       "webview/context": [
+        {
+          "command": "thesia.togglePlay",
+          "when": "webviewId == 'thesia.panel'",
+          "group": "navigation@1"
+        },
         {
           "command": "thesia.selectAll",
           "when": "webviewId == 'thesia.panel'"

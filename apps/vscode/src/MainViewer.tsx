@@ -210,6 +210,24 @@ export default function MainViewer({
       const listener = (event: Event) => {
         const action = (event as CustomEvent<ViewerAction>).detail;
         switch (action) {
+          case "togglePlay":
+            togglePlay();
+            break;
+          case "rewind":
+            jump(-jumpSec);
+            break;
+          case "fastForward":
+            jump(jumpSec);
+            break;
+          case "rewindBig":
+            jump(-bigJumpSec);
+            break;
+          case "fastForwardBig":
+            jump(bigJumpSec);
+            break;
+          case "rewindToFront":
+            rewindToFront();
+            break;
           case "removeSelected":
           case "reloadSelected":
             modifySelection(action);
@@ -239,7 +257,7 @@ export default function MainViewer({
         window.removeEventListener("thesia:action", listener);
       };
     },
-    [dropTargetRef, insert, modifySelection, moveSelection],
+    [dropTargetRef, insert, modifySelection, moveSelection, togglePlay, jump, rewindToFront],
   );
 
   const fetchData = useCallback(

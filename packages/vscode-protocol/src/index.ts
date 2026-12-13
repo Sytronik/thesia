@@ -59,6 +59,12 @@ export interface Snapshot {
 export type ImportError = { source: string; message: string };
 
 export const VIEWER_ACTIONS = [
+  "togglePlay",
+  "rewind",
+  "fastForward",
+  "rewindBig",
+  "fastForwardBig",
+  "rewindToFront",
   "selectAll",
   "removeSelected",
   "reloadSelected",
