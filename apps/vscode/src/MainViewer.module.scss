@@ -105,4 +105,8 @@
 
 .channelAxes {
   display: flex;
+
+  canvas {
+    display: block;
+  }
 }

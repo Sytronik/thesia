@@ -605,7 +605,7 @@ export default function MainViewer({
                 />
               )}
           </div>
-          <div className={styles.trackAxes} style={{ paddingTop: HEADER_HEIGHT }}>
+          <div style={{ paddingTop: HEADER_HEIGHT }}>
             {rows.map(({ idChStr, trackId }) => (
               <div key={idChStr} className={styles.channelAxes}>
                 <AxisCanvas
