@@ -45,8 +45,12 @@ dB scale.
 
 Click the time ruler or plot to place the inspection cursor. Drag in the plot
 to move it, or edit the time in the top bar. Comma and period step by one
-second, or five seconds with Shift. Enter returns to the beginning. The outline
-marks the track shown in the overview.
+second, or five seconds with Shift. The outline marks the track shown in the
+overview.
+
+**Enter** returns to the beginning. When a button has focus, **Enter** activates
+that button and **Space** still controls playback. Both playback shortcuts are
+inactive while you edit a text field.
 
 Press **Space** or click **Play** to listen to the outlined track from the
 inspection cursor. Pause and play again to repeat from that cursor. While

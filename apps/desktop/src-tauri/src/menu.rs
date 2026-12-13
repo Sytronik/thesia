@@ -56,6 +56,8 @@ pub mod ids {
 }
 
 pub mod labels {
+    pub const PLAY: &str = "Play (Space)";
+    pub const PAUSE: &str = "Pause (Space)";
     pub const REMOVE_SELECTED_TRACKS: &str = "Remove Selected Tracks";
     pub const SELECT_ALL_TRACKS: &str = "Select All Tracks";
 }
@@ -261,7 +263,8 @@ fn build_tracks_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>
 }
 
 fn build_play_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
-    let toggle_play = MenuItem::with_id(app, ids::TOGGLE_PLAY, "Play", false, Some("Space"))?;
+    // Let the webview dispatch Space and Enter according to the focused control.
+    let toggle_play = MenuItem::with_id(app, ids::TOGGLE_PLAY, labels::PLAY, false, None::<&str>)?;
     let rewind = MenuItem::with_id(
         app,
         ids::REWIND,
@@ -293,9 +296,9 @@ fn build_play_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> 
     let rewind_to_front = MenuItem::with_id(
         app,
         ids::REWIND_TO_FRONT,
-        "Rewind to the Front",
+        "Rewind to the Front (Enter)",
         false,
-        Some("Enter"), // TODO: check if this is correct
+        None::<&str>,
     )?;
 
     Submenu::with_id_and_items(
@@ -568,17 +571,17 @@ impl<R: Runtime> MenuController<R> {
     fn apply_toggle_state(&self) -> tauri::Result<()> {
         if !self.play_menu_enabled.load(Ordering::SeqCst) {
             self.toggle_play_item.set_enabled(false)?;
-            self.toggle_play_item.set_text("Play")?;
+            self.toggle_play_item.set_text(labels::PLAY)?;
             return Ok(());
         }
 
         if self.toggle_play_enabled.load(Ordering::SeqCst) {
             if self.is_playing.load(Ordering::SeqCst) {
                 self.toggle_play_item.set_enabled(true)?;
-                self.toggle_play_item.set_text("Pause")?;
+                self.toggle_play_item.set_text(labels::PAUSE)?;
             } else {
                 self.toggle_play_item.set_enabled(true)?;
-                self.toggle_play_item.set_text("Play")?;
+                self.toggle_play_item.set_text(labels::PLAY)?;
             }
         } else {
             self.toggle_play_item.set_enabled(false)?;

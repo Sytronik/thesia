@@ -9,6 +9,7 @@ import WasmAPI from "@thesia/viewer/api/wasm-wrapper";
 import { DevicePixelRatioContext } from "@thesia/viewer/contexts";
 import useSelectedTracks from "@thesia/viewer/hooks/useSelectedTracks";
 import { useOverlayScrollbars } from "@thesia/viewer/hooks/useOverlayScrollbars";
+import usePlaybackHotkeys from "@thesia/viewer/hooks/usePlaybackHotkeys";
 import Viewer, { type ViewerActions } from "@thesia/viewer/prototypes/MainViewer/MainViewer";
 import NavigationBar from "@thesia/viewer/prototypes/NavigationBar/NavigationBar";
 import type { ViewerAction } from "@thesia/vscode-protocol";
@@ -180,13 +181,7 @@ export default function MainViewer({
     onPosition,
   );
   const { togglePlay, jump, rewindToFront } = player;
-  useHotkeys(
-    "space",
-    (event) => {
-      if (!event.repeat) togglePlay();
-    },
-    { preventDefault: true },
-  );
+  usePlaybackHotkeys(togglePlay, rewindToFront);
   useHotkeys(
     "comma,period,shift+comma,shift+period",
     (e) => {
@@ -194,10 +189,6 @@ export default function MainViewer({
     },
     { preventDefault: true },
   );
-  useHotkeys("enter", rewindToFront, {
-    enabled: (event) => !(event.target instanceof HTMLButtonElement),
-    preventDefault: true,
-  });
 
   const modifySelection = useEvent((action: "removeSelected" | "reloadSelected") => {
     if (busy || !selectedTrackIds.length) return;

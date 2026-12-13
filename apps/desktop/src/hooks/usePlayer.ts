@@ -1,6 +1,7 @@
 import { RefObject, useContext, useEffect, useRef, useState } from "react";
 import useEvent from "react-use-event-hook";
 import { useHotkeys } from "react-hotkeys-hook";
+import usePlaybackHotkeys from "@thesia/viewer/hooks/usePlaybackHotkeys";
 import BackendAPI from "../api";
 import {
   listenJumpPlayer,
@@ -48,7 +49,8 @@ function usePlayer(selectedTrackId: number, maxTrackSec: number) {
       positionSec += elapsedSec;
     }
     positionSecRef.current = Math.min(Math.max(positionSec, 0), maxTrackSec);
-    if (updatePositionRef.current) requestRef.current = requestAnimationFrame(updatePositionRef.current);
+    if (updatePositionRef.current)
+      requestRef.current = requestAnimationFrame(updatePositionRef.current);
   });
 
   useEffect(() => {
@@ -131,7 +133,6 @@ function usePlayer(selectedTrackId: number, maxTrackSec: number) {
   }, [selectedTrackId, setPlayingTrack, setSelectSec]);
 
   // Player Hotkeys
-  useHotkeys("space", togglePlay, { preventDefault: true }, [togglePlay]);
   useEffect(() => {
     const promiseUnlisten = listenTogglePlay(togglePlay);
     return () => {
@@ -182,7 +183,7 @@ function usePlayer(selectedTrackId: number, maxTrackSec: number) {
     if (isPlaying) await seek(0);
     else setSelectSec(0);
   });
-  useHotkeys("enter", rewindToFront, { preventDefault: true }, [rewindToFront]);
+  usePlaybackHotkeys(togglePlay, rewindToFront);
   useEffect(() => {
     const promiseUnlisten = listenRewindToFront(rewindToFront);
     return () => {
