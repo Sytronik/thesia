@@ -16,16 +16,21 @@ import { DevicePixelRatioContext } from "@thesia/viewer/contexts";
 import useAxisMarkers from "@thesia/viewer/hooks/useAxisMarkers";
 import AxisCanvas from "@thesia/viewer/modules/AxisCanvas";
 import AudioTrackViewport from "@thesia/viewer/modules/AudioTrackViewport";
+import AmpAxis from "@thesia/viewer/prototypes/MainViewer/AmpAxis";
+import FreqAxis from "@thesia/viewer/prototypes/MainViewer/FreqAxis";
 import TimeAxis from "@thesia/viewer/prototypes/MainViewer/TimeAxis";
 import {
   AMP_BOUNDARIES,
-  AMP_CANVAS_WIDTH,
-  AMP_MARKER_POS,
   AMP_TICK_NUM,
   CHANNEL,
+  COLORBAR_CANVAS_WIDTH,
+  DB_BOUNDARIES,
+  DB_CANVAS_WIDTH,
+  DB_MARKER_POS,
+  DB_TICK_NUM,
+  DEFAULT_AMP_RANGE,
+  MIN_HZ_RANGE,
   FREQ_BOUNDARIES,
-  FREQ_CANVAS_WIDTH,
-  FREQ_MARKER_POS,
   FREQ_TICK_NUM,
   TIME_BOUNDARIES,
   TIME_CANVAS_HEIGHT,
@@ -39,7 +44,7 @@ const paletteStops = Array.from({ length: 16 }, (_, index) => {
   const offset = Math.round((index * (COLORMAP_RGBA8.length / 4 - 1)) / 15) * 4;
   return `rgb(${COLORMAP_RGBA8[offset]}, ${COLORMAP_RGBA8[offset + 1]}, ${COLORMAP_RGBA8[offset + 2]})`;
 });
-const paletteGradient = `linear-gradient(to right, ${paletteStops.join(", ")})`;
+const paletteGradient = `linear-gradient(to top, ${paletteStops.join(", ")})`;
 
 type Props = {
   tracks: AudioTrack[];
@@ -84,6 +89,8 @@ export default function MainViewer({
   const dpr = useDevicePixelRatio({ round: false });
   const scroll = useRef<HTMLDivElement>(null);
   const canvasArea = useRef<HTMLDivElement>(null);
+  const legend = useRef<HTMLDivElement>(null);
+  const [legendHeight, setLegendHeight] = useState(0);
   const renderRequest = useRef<(() => void) | null>(null);
   const selection = position.selectedTrackIds;
   const order = position.trackOrder;
@@ -200,6 +207,7 @@ export default function MainViewer({
     max: number | null;
   } | null>(null);
   useEffect(() => {
+    if (busy) return;
     let current = true;
     void getAnalysisBounds().then((value) => {
       if (current) setAnalysisBounds(value);
@@ -208,18 +216,20 @@ export default function MainViewer({
       current = false;
     };
   }, [getAnalysisBounds, revision, busy]);
-  const [rowHeight, setRowHeight] = useState(120);
-  const [amplitude, setAmplitude] = useState(1);
-  const [minHz, setMinHz] = useState(0);
-  const [upperHz, setUpperHz] = useState<number>();
+  const rowHeight = 120;
+  const [ampRange, setAmpRange] = useState<[number, number]>(DEFAULT_AMP_RANGE);
+  const [requestedHzRange, setHzRange] = useState<[number, number]>([0, Infinity]);
+  const resetAmpRange = () => setAmpRange(DEFAULT_AMP_RANGE);
+  const resetHzRange = () => setHzRange([0, Infinity]);
   const [cursorSec, setCursorSec] = useState<number>();
-  const ampRange = useMemo<[number, number]>(() => [-amplitude, amplitude], [amplitude]);
   const [bounds, setBounds] = useState({ width: 1, revision: 0 });
   const duration = Math.max(0, ...tracks.map((track) => track.duration));
   const maxTrackHz = Math.max(1, ...tracks.map((track) => track.sampleRate / 2));
-  const maxHz = Math.min(upperHz ?? maxTrackHz, maxTrackHz);
-  const lowerHz = Math.min(minHz, Math.max(0, maxHz - 1));
-  const hzRange = useMemo<[number, number]>(() => [lowerHz, maxHz], [lowerHz, maxHz]);
+  const minSpanHz = Math.min(MIN_HZ_RANGE, maxTrackHz);
+  const maxHz = Math.max(minSpanHz, Math.min(requestedHzRange[1], maxTrackHz));
+  const lowerHz = Math.min(requestedHzRange[0], maxHz - minSpanHz);
+  const upperHz = requestedHzRange[1] === Infinity ? Infinity : maxHz;
+  const hzRange = useMemo<[number, number]>(() => [lowerHz, upperHz], [lowerHz, upperHz]);
   const rows = useMemo(
     () =>
       orderedTracks
@@ -261,7 +271,7 @@ export default function MainViewer({
     scaleTable: TIME_TICK_SIZE,
     boundaries: TIME_BOUNDARIES,
     getMarkers: WasmAPI.calcTimeAxisMarkers,
-    canvasLength: width,
+    canvasLength: tracks.length ? width : 0,
     scaleDeterminant: pxPerSec,
     drawOptions: { startSec, endSec: startSec + visibleSec, maxSec: duration || 1 },
   });
@@ -288,6 +298,40 @@ export default function MainViewer({
     canvasLength: imageHeight,
     scaleDeterminant: Math.max(imageHeight, FREQ_BOUNDARIES.at(-1) ?? 0),
     drawOptions: freqDrawOptions,
+  });
+
+  const showColorScale = Boolean(tracks.length && userSettings.blend > 0 && analysisBounds);
+  useLayoutEffect(() => {
+    const element = legend.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setLegendHeight(Math.max(0, Math.floor(entry.contentRect.height))),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [showColorScale]);
+  const legendBarHeight = Math.max(0, legendHeight - 2 * VERTICAL_AXIS_PADDING);
+  const mindB = analysisBounds?.min ?? -Infinity;
+  const maxdB = analysisBounds?.max ?? -Infinity;
+  const dBDrawOptions = useMemo(() => ({ mindB, maxdB }), [mindB, maxdB]);
+  const dBMarkers = useAxisMarkers({
+    scaleTable: DB_TICK_NUM,
+    boundaries: DB_BOUNDARIES,
+    getMarkers: WasmAPI.calcDbAxisMarkers,
+    canvasLength: showColorScale ? legendBarHeight : 0,
+    scaleDeterminant: Math.max(legendBarHeight, DB_BOUNDARIES.at(-1) ?? 0),
+    drawOptions: dBDrawOptions,
+  });
+  const formatdBTooltip = useEvent((axisPosition: number, axisLength: number) => {
+    if (!Number.isFinite(mindB) || !Number.isFinite(maxdB)) return "−∞ dB";
+    const label = WasmAPI.formatLinearAxisTooltip(
+      (offset) => maxdB - (offset / axisLength) * (maxdB - mindB),
+      axisPosition,
+      axisLength,
+      dBMarkers[0],
+      6,
+    );
+    return `${label} dB`;
   });
 
   const getViewportRect = useEvent(() => {
@@ -319,7 +363,8 @@ export default function MainViewer({
     if (viewport && rows.length > 0 && viewport.scrollTop !== position.scrollTop) {
       viewport.scrollTop = position.scrollTop;
     }
-  }, [rows.length, bounds.revision, position.scrollTop]);
+    renderRequest.current?.();
+  }, [rows.length, rowHeight, bounds.revision, position.scrollTop]);
 
   const pan = useEvent((next: number) => {
     onPosition({ ...position, startSec: Math.max(0, Math.min(lastStart, next)) });
@@ -437,238 +482,200 @@ export default function MainViewer({
               </button>
             </div>
           ))}
-        {tracks.length > 0 && userSettings.blend > 0 && analysisBounds && (
-          <div className={styles.colorScale}>
-            <span>{analysisBounds.min?.toFixed(0) ?? "−∞"} dB</span>
-            <span style={{ background: paletteGradient }} />
-            <span>{analysisBounds.max?.toFixed(0) ?? "−∞"} dB</span>
+        <div className={styles.viewerBody}>
+          <div className={styles.axis}>
+            <span className={styles.timeUnit}>{tracks.length > 0 && markers[0].at(-1)?.[1]}</span>
+            <TimeAxis
+              width={width}
+              markersAndLength={markers}
+              shiftWhenResize={false}
+              startSec={startSec}
+              pxPerSec={pxPerSec}
+              moveLens={(sec, anchor) => pan(sec - anchor * visibleSec)}
+              resetTimeAxis={fitTimeline}
+              enableInteraction={Boolean(duration)}
+              onClickWithoutMods={(event) => {
+                const rect = getViewportRect();
+                if (rect)
+                  setCursorSec(
+                    Math.max(
+                      0,
+                      Math.min(duration, startSec + (event.clientX - rect.left) / pxPerSec),
+                    ),
+                  );
+              }}
+            />
           </div>
-        )}
-        <details className={styles.ranges}>
-          <summary>Axis ranges</summary>
-          <label>
-            Amplitude ±{" "}
-            <input
-              type="number"
-              step="0.1"
-              min="0.01"
-              value={amplitude}
-              onChange={(event) => {
-                const value = event.currentTarget.valueAsNumber;
-                if (value >= 0.01) setAmplitude(value);
-              }}
-            />
-          </label>
-          <label>
-            Lower frequency (Hz){" "}
-            <input
-              type="number"
-              min={0}
-              max={maxHz - 1}
-              value={lowerHz}
-              onChange={(event) => {
-                const value = event.currentTarget.valueAsNumber;
-                if (value >= 0 && value < maxHz) setMinHz(value);
-              }}
-            />
-          </label>
-          <label>
-            Upper frequency (Hz){" "}
-            <input
-              type="number"
-              min={lowerHz + 1}
-              max={maxTrackHz}
-              value={maxHz}
-              onChange={(event) => {
-                const value = event.currentTarget.valueAsNumber;
-                if (value > lowerHz && value <= maxTrackHz) setUpperHz(value);
-              }}
-            />
-          </label>
-          <label>
-            Channel height{" "}
-            <input
-              type="range"
-              min={80}
-              max={400}
-              value={rowHeight}
-              onChange={(event) => setRowHeight(event.currentTarget.valueAsNumber)}
-            />
-          </label>
-          <button
-            onClick={() => {
-              setAmplitude(1);
-              setMinHz(0);
-              setUpperHz(undefined);
-              setRowHeight(120);
+          <div
+            className={styles.scroll}
+            ref={scroll}
+            onScroll={(event) => {
+              const scrollTop = event.currentTarget.scrollTop;
+              if (scrollTop !== position.scrollTop) onPosition({ ...position, scrollTop });
+              renderRequest.current?.();
             }}
           >
-            Reset ranges
-          </button>
-        </details>
-        <div className={styles.axis}>
-          <TimeAxis
-            width={width}
-            markersAndLength={markers}
-            shiftWhenResize={false}
-            startSec={startSec}
-            pxPerSec={pxPerSec}
-            moveLens={(sec, anchor) => pan(sec - anchor * visibleSec)}
-            resetTimeAxis={fitTimeline}
-            enableInteraction={Boolean(duration)}
-            onClickWithoutMods={(event) => {
-              const rect = getViewportRect();
-              if (rect)
-                setCursorSec(
-                  Math.max(
-                    0,
-                    Math.min(duration, startSec + (event.clientX - rect.left) / pxPerSec),
-                  ),
+            <div style={{ paddingTop: HEADER_HEIGHT }}>
+              {orderedTracks.map((track) => {
+                const displayName = track.displayName ?? track.name;
+                const summary =
+                  summaries?.revision === revision ? summaries.values.get(track.id) : undefined;
+                const clipping = summary?.clipping.map(([channel, value]) =>
+                  channel < 0 ? value : `Channel ${channel + 1} · ${value}`,
                 );
-            }}
-          />
-        </div>
-        <div
-          className={styles.scroll}
-          ref={scroll}
-          onScroll={(event) => {
-            const scrollTop = event.currentTarget.scrollTop;
-            if (scrollTop !== position.scrollTop) onPosition({ ...position, scrollTop });
-            renderRequest.current?.();
-          }}
-        >
-          <div className={styles.labels} style={{ paddingTop: HEADER_HEIGHT }}>
-            {orderedTracks.map((track) => {
-              const displayName = track.displayName ?? track.name;
-              const summary =
-                summaries?.revision === revision ? summaries.values.get(track.id) : undefined;
-              const clipping = summary?.clipping.map(([channel, value]) =>
-                channel < 0 ? value : `Channel ${channel + 1} · ${value}`,
-              );
-              return (
-                <div
-                  key={track.id}
-                  className={styles.track}
-                  style={{ height: rowHeight * track.channels }}
-                  title={track.source}
-                  data-track-id={track.id}
-                  role="presentation"
-                  onDragOver={(event) => {
-                    if (draggedTrack.current !== null) event.preventDefault();
-                  }}
-                  onDrop={(event) => {
-                    if (draggedTrack.current === null) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    moveTrack(track.id);
-                    draggedTrack.current = null;
-                  }}
-                >
-                  <div className={styles.trackInfo}>
-                    <div className={styles.name}>
-                      <button
-                        className={styles.trackName}
-                        type="button"
-                        aria-pressed={selectedIds.has(track.id)}
-                        draggable
-                        onDragStart={(event) => {
-                          draggedTrack.current = track.id;
-                          event.dataTransfer.setData(
-                            "application/x-thesia-track",
-                            String(track.id),
-                          );
-                        }}
-                        onDragEnd={() => {
-                          draggedTrack.current = null;
-                        }}
-                        onClick={(event) =>
-                          select(track.id, event.shiftKey, event.ctrlKey || event.metaKey)
-                        }
-                      >
-                        {displayName}
-                      </button>
-                      <button
-                        onClick={() => onRemove([track.id])}
-                        aria-label={`Remove ${displayName}`}
-                      >
-                        ×
-                      </button>
-                    </div>
-                    <small>
-                      {formatDuration(track.duration)} ·{" "}
-                      {(track.sampleRate / 1000).toLocaleString(undefined, {
-                        maximumFractionDigits: 3,
-                      })}{" "}
-                      kHz
-                    </small>
-                    {summary && (
-                      <>
-                        <small>
-                          {[summary.format, summary.bitDepth, summary.bitrate]
-                            .filter(Boolean)
-                            .join(" · ")}
+                return (
+                  <div
+                    key={track.id}
+                    className={styles.track}
+                    style={{ height: rowHeight * track.channels }}
+                    title={track.source}
+                    data-track-id={track.id}
+                    role="presentation"
+                    onDragOver={(event) => {
+                      if (draggedTrack.current !== null) event.preventDefault();
+                    }}
+                    onDrop={(event) => {
+                      if (draggedTrack.current === null) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      moveTrack(track.id);
+                      draggedTrack.current = null;
+                    }}
+                  >
+                    <div className={styles.trackInfo}>
+                      <div className={styles.name}>
+                        <button
+                          className={styles.trackName}
+                          type="button"
+                          aria-pressed={selectedIds.has(track.id)}
+                          draggable
+                          onDragStart={(event) => {
+                            draggedTrack.current = track.id;
+                            event.dataTransfer.setData(
+                              "application/x-thesia-track",
+                              String(track.id),
+                            );
+                          }}
+                          onDragEnd={() => {
+                            draggedTrack.current = null;
+                          }}
+                          onClick={(event) =>
+                            select(track.id, event.shiftKey, event.ctrlKey || event.metaKey)
+                          }
+                        >
+                          {displayName}
+                        </button>
+                        <button
+                          onClick={() => onRemove([track.id])}
+                          aria-label={`Remove ${displayName}`}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <small>
+                        {formatDuration(track.duration)} ·{" "}
+                        {(track.sampleRate / 1000).toLocaleString(undefined, {
+                          maximumFractionDigits: 3,
+                        })}{" "}
+                        kHz
+                      </small>
+                      {summary && (
+                        <>
+                          <small>
+                            {[summary.format, summary.bitDepth, summary.bitrate]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </small>
+                          <small>{summary.loudness?.toFixed(2) ?? "−∞"} LUFS</small>
+                        </>
+                      )}
+                      {!!clipping?.length && (
+                        <small className={styles.clipping} title={clipping.join("\n")}>
+                          {clipping.join(" · ")}
                         </small>
-                        <small>{summary.loudness?.toFixed(2) ?? "−∞"} LUFS</small>
-                      </>
-                    )}
-                    {!!clipping?.length && (
-                      <small className={styles.clipping} title={clipping.join("\n")}>
-                        {clipping.join(" · ")}
-                      </small>
-                    )}
+                      )}
+                    </div>
+                    <div className={styles.channels}>
+                      {Array.from({ length: track.channels }, (_, channel) => (
+                        <small
+                          key={channel}
+                          style={{ height: rowHeight }}
+                          aria-label={`Channel ${channel + 1}`}
+                        >
+                          {CHANNEL[track.channels]?.[channel] ?? channel + 1}
+                        </small>
+                      ))}
+                    </div>
                   </div>
-                  <div className={styles.channels}>
-                    {Array.from({ length: track.channels }, (_, channel) => (
-                      <small
-                        key={channel}
-                        style={{ height: rowHeight }}
-                        aria-label={`Channel ${channel + 1}`}
-                      >
-                        {CHANNEL[track.channels]?.[channel] ?? channel + 1}
-                      </small>
-                    ))}
-                  </div>
+                );
+              })}
+            </div>
+            <div ref={canvasArea} className={styles.canvasArea}>
+              {cursorSec !== undefined &&
+                cursorSec >= startSec &&
+                cursorSec <= startSec + visibleSec && (
+                  <span
+                    className={styles.cursor}
+                    style={{ left: (cursorSec - startSec) * pxPerSec }}
+                  />
+                )}
+            </div>
+            <div style={{ paddingTop: HEADER_HEIGHT }}>
+              {rows.map(({ idChStr, trackId }) => (
+                <div key={idChStr} className={styles.channelAxes}>
+                  <AmpAxis
+                    id={trackId}
+                    height={rowHeight}
+                    markersAndLength={ampMarkers}
+                    ampRange={ampRange}
+                    setAmpRange={setAmpRange}
+                    resetAmpRange={resetAmpRange}
+                    enableInteraction={userSettings.blend < 1}
+                    keyboardActions
+                  />
+                  <FreqAxis
+                    id={trackId}
+                    height={rowHeight}
+                    markersAndLength={freqMarkers}
+                    maxTrackHz={maxTrackHz}
+                    freqScale={freqScale}
+                    hzRange={hzRange}
+                    setHzRange={setHzRange}
+                    resetHzRange={resetHzRange}
+                    enableInteraction={userSettings.blend > 0}
+                    keyboardActions
+                  />
                 </div>
-              );
-            })}
+              ))}
+            </div>
           </div>
-          <div ref={canvasArea} className={styles.canvasArea}>
-            {cursorSec !== undefined &&
-              cursorSec >= startSec &&
-              cursorSec <= startSec + visibleSec && (
+          {showColorScale && (
+            <aside className={styles.colorLegend} aria-label="Spectrogram color scale">
+              <span>dB</span>
+              <div className={styles.colorScale} ref={legend}>
                 <span
-                  className={styles.cursor}
-                  style={{ left: (cursorSec - startSec) * pxPerSec }}
-                />
-              )}
-          </div>
-          <div style={{ paddingTop: HEADER_HEIGHT }}>
-            {rows.map(({ idChStr, trackId }) => (
-              <div key={idChStr} className={styles.channelAxes}>
-                <AxisCanvas
-                  id={trackId}
-                  width={AMP_CANVAS_WIDTH}
-                  height={rowHeight}
-                  axisPadding={VERTICAL_AXIS_PADDING}
-                  markerPos={AMP_MARKER_POS}
-                  markersAndLength={ampMarkers}
-                  direction="V"
-                  className="ampAxis"
+                  className={styles.colorBar}
+                  style={{
+                    background: paletteGradient,
+                    width: COLORBAR_CANVAS_WIDTH,
+                    height: legendBarHeight,
+                  }}
                 />
                 <AxisCanvas
-                  id={trackId}
-                  width={FREQ_CANVAS_WIDTH}
-                  height={rowHeight}
+                  id={0}
+                  width={DB_CANVAS_WIDTH}
+                  height={legendHeight}
                   axisPadding={VERTICAL_AXIS_PADDING}
-                  markerPos={FREQ_MARKER_POS}
-                  markersAndLength={freqMarkers}
+                  markerPos={DB_MARKER_POS}
+                  markersAndLength={dBMarkers}
                   direction="V"
-                  className="freqAxis"
+                  className="dBAxis"
                   endInclusive
+                  formatTooltip={formatdBTooltip}
                 />
               </div>
-            ))}
-          </div>
+            </aside>
+          )}
         </div>
         <AudioTrackViewport
           rows={rows}
