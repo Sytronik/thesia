@@ -22,6 +22,7 @@ import {
   AMP_CANVAS_WIDTH,
   AMP_MARKER_POS,
   AMP_TICK_NUM,
+  CHANNEL,
   FREQ_BOUNDARIES,
   FREQ_CANVAS_WIDTH,
   FREQ_MARKER_POS,
@@ -58,6 +59,13 @@ type Props = {
 
 const HEADER_HEIGHT = TIME_CANVAS_HEIGHT + TINY_MARGIN;
 
+const formatDuration = (duration: number) => {
+  const centiseconds = Math.round(duration * 100);
+  const minutes = Math.floor(centiseconds / 6000);
+  const seconds = ((centiseconds % 6000) / 100).toFixed(2);
+  return `${minutes}:${seconds.padStart(5, "0")}`;
+};
+
 export default function MainViewer({
   tracks,
   userSettings,
@@ -82,8 +90,10 @@ export default function MainViewer({
   const setSelection = (selectedTrackIds: number[], selectionAnchorId: number | undefined) =>
     onPosition({ ...position, selectedTrackIds, selectionAnchorId });
   const setOrder = (trackOrder: number[]) => onPosition({ ...position, trackOrder });
-  const [summary, setSummary] = useState<{ id: number; revision: number; value: TrackSummary }>();
-  const [summaryTrack, setSummaryTrack] = useState<number>();
+  const [summaries, setSummaries] = useState<{
+    revision: number;
+    values: ReadonlyMap<number, TrackSummary>;
+  }>();
   const orderedTracks = useMemo(() => {
     const byId = new Map(tracks.map((track) => [track.id, track]));
     const ordered = (order ?? []).flatMap((id) => {
@@ -167,6 +177,24 @@ export default function MainViewer({
     window.addEventListener("thesia:action", listener);
     return () => window.removeEventListener("thesia:action", listener);
   }, [runAction]);
+  const summaryIds = tracks.map(({ id }) => id).join(",");
+  useEffect(() => {
+    if (busy || !summaryIds) return;
+    let current = true;
+    const ids = summaryIds.split(",").map(Number);
+    void Promise.all(ids.map(async (id) => [id, await getSummary(id)] as const)).then((entries) => {
+      if (!current) return;
+      const values = new Map<number, TrackSummary>();
+      for (const [id, summary] of entries) {
+        if (summary) values.set(id, summary);
+      }
+      setSummaries({ revision, values });
+    });
+    return () => {
+      current = false;
+    };
+  }, [busy, getSummary, revision, summaryIds]);
+
   const [analysisBounds, setAnalysisBounds] = useState<{
     min: number | null;
     max: number | null;
@@ -392,19 +420,6 @@ export default function MainViewer({
           >
             ↓
           </button>
-          <button
-            disabled={!canModifySelected}
-            onClick={() => {
-              const id = selected.at(-1);
-              if (id === undefined) return;
-              setSummaryTrack(id);
-              void getSummary(id).then((value) => {
-                if (value) setSummary({ id, revision, value });
-              });
-            }}
-          >
-            Track details
-          </button>
         </div>
         {tracks
           .filter((track) => reloadErrors[track.id])
@@ -422,24 +437,6 @@ export default function MainViewer({
               </button>
             </div>
           ))}
-        {summary && summary.id === summaryTrack && summary.revision === revision && (
-          <div className={styles.details}>
-            <strong>{tracks.find((track) => track.id === summary.id)?.name}</strong>
-            <span>
-              {summary.value.format} · {summary.value.bitDepth} · {summary.value.bitrate}
-            </span>
-            <span>
-              {summary.value.loudness === null ? "−∞" : summary.value.loudness.toFixed(2)} LUFS
-            </span>
-            {summary.value.clipping.map(([channel, value]) => (
-              <span key={channel}>
-                {channel >= 0 ? `Channel ${channel + 1} · ` : ""}
-                {value}
-              </span>
-            ))}
-            <button onClick={() => setSummaryTrack(undefined)}>Close</button>
-          </div>
-        )}
         {tracks.length > 0 && userSettings.blend > 0 && analysisBounds && (
           <div className={styles.colorScale}>
             <span>{analysisBounds.min?.toFixed(0) ?? "−∞"} dB</span>
@@ -541,59 +538,99 @@ export default function MainViewer({
           }}
         >
           <div className={styles.labels} style={{ paddingTop: HEADER_HEIGHT }}>
-            {rows.map(({ idChStr, track, channel }) => (
-              <div
-                key={idChStr}
-                className={styles.track}
-                style={{ height: rowHeight }}
-                title={track.source}
-                data-track-id={track.id}
-                role="presentation"
-                onDragOver={(event) => {
-                  if (draggedTrack.current !== null) event.preventDefault();
-                }}
-                onDrop={(event) => {
-                  if (draggedTrack.current === null) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  moveTrack(track.id);
-                  draggedTrack.current = null;
-                }}
-              >
-                <div className={styles.name}>
-                  <button
-                    type="button"
-                    aria-pressed={selectedIds.has(track.id)}
-                    draggable
-                    onDragStart={(event) => {
-                      draggedTrack.current = track.id;
-                      event.dataTransfer.setData("application/x-thesia-track", String(track.id));
-                    }}
-                    onDragEnd={() => {
-                      draggedTrack.current = null;
-                    }}
-                    onClick={(event) =>
-                      select(track.id, event.shiftKey, event.ctrlKey || event.metaKey)
-                    }
-                  >
-                    {track.name}
-                  </button>
-                  {channel === 0 && (
-                    <button
-                      onClick={() => onRemove([track.id])}
-                      aria-label={`Remove ${track.name}`}
-                    >
-                      ×
-                    </button>
-                  )}
+            {orderedTracks.map((track) => {
+              const displayName = track.displayName ?? track.name;
+              const summary =
+                summaries?.revision === revision ? summaries.values.get(track.id) : undefined;
+              const clipping = summary?.clipping.map(([channel, value]) =>
+                channel < 0 ? value : `Channel ${channel + 1} · ${value}`,
+              );
+              return (
+                <div
+                  key={track.id}
+                  className={styles.track}
+                  style={{ height: rowHeight * track.channels }}
+                  title={track.source}
+                  data-track-id={track.id}
+                  role="presentation"
+                  onDragOver={(event) => {
+                    if (draggedTrack.current !== null) event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    if (draggedTrack.current === null) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    moveTrack(track.id);
+                    draggedTrack.current = null;
+                  }}
+                >
+                  <div className={styles.trackInfo}>
+                    <div className={styles.name}>
+                      <button
+                        className={styles.trackName}
+                        type="button"
+                        aria-pressed={selectedIds.has(track.id)}
+                        draggable
+                        onDragStart={(event) => {
+                          draggedTrack.current = track.id;
+                          event.dataTransfer.setData(
+                            "application/x-thesia-track",
+                            String(track.id),
+                          );
+                        }}
+                        onDragEnd={() => {
+                          draggedTrack.current = null;
+                        }}
+                        onClick={(event) =>
+                          select(track.id, event.shiftKey, event.ctrlKey || event.metaKey)
+                        }
+                      >
+                        {displayName}
+                      </button>
+                      <button
+                        onClick={() => onRemove([track.id])}
+                        aria-label={`Remove ${displayName}`}
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <small>
+                      {formatDuration(track.duration)} ·{" "}
+                      {(track.sampleRate / 1000).toLocaleString(undefined, {
+                        maximumFractionDigits: 3,
+                      })}{" "}
+                      kHz
+                    </small>
+                    {summary && (
+                      <>
+                        <small>
+                          {[summary.format, summary.bitDepth, summary.bitrate]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </small>
+                        <small>{summary.loudness?.toFixed(2) ?? "−∞"} LUFS</small>
+                      </>
+                    )}
+                    {!!clipping?.length && (
+                      <small className={styles.clipping} title={clipping.join("\n")}>
+                        {clipping.join(" · ")}
+                      </small>
+                    )}
+                  </div>
+                  <div className={styles.channels}>
+                    {Array.from({ length: track.channels }, (_, channel) => (
+                      <small
+                        key={channel}
+                        style={{ height: rowHeight }}
+                        aria-label={`Channel ${channel + 1}`}
+                      >
+                        {CHANNEL[track.channels]?.[channel] ?? channel + 1}
+                      </small>
+                    ))}
+                  </div>
                 </div>
-                <small className={styles.source}>{track.source}</small>
-                <small>
-                  {track.channels > 1 ? `Channel ${channel + 1} · ` : ""}
-                  {(track.sampleRate / 1000).toFixed(1)} kHz
-                </small>
-              </div>
-            ))}
+              );
+            })}
           </div>
           <div ref={canvasArea} className={styles.canvasArea}>
             {cursorSec !== undefined &&

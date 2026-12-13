@@ -228,6 +228,14 @@ export function Webview() {
       ),
     [report],
   );
+  const getSummary = useCallback(
+    (id: number) =>
+      send<TrackSummary | null>({ kind: "summary", id }).catch((error: unknown) => {
+        report(error);
+        return null;
+      }),
+    [report],
+  );
   const onFirstRender = useCallback(() => {
     void send({ kind: "firstRender", milliseconds: performance.now() - startedAt }).catch(report);
   }, [report]);
@@ -407,12 +415,7 @@ export function Webview() {
               reloadErrors={reloadErrors}
               onIgnoreReloadError={dismissReloadError}
               getAnalysisBounds={getAnalysisBounds}
-              getSummary={(id) =>
-                send<TrackSummary | null>({ kind: "summary", id }).catch((error: unknown) => {
-                  report(error);
-                  return null;
-                })
-              }
+              getSummary={getSummary}
               onFirstRender={onFirstRender}
             />
           </TileHostContext.Provider>

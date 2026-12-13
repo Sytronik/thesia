@@ -52,6 +52,7 @@ export interface AudioTrack {
   id: number;
   name: string;
   source: string;
+  displayName?: string;
   channels: number;
   duration: number;
   sampleRate: number;
