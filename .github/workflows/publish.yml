@@ -1,77 +1,79 @@
-# TODO: Windows, Linux support
-name: publish
+name: Prepare release
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - release
+    branches: [release]
+
+permissions:
+  contents: read
 
 jobs:
-  publish-tauri:
+  checks:
+    name: Shared checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: npm run check
+
+  desktop:
+    needs: checks
+    name: Desktop (${{ matrix.platform }} ${{ matrix.args }})
     permissions:
       contents: write
+    outputs:
+      release-id: ${{ steps.bundle.outputs.releaseId }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: "macos-latest" # for Arm based macs (M1 and above).
+          - platform: macos-latest
             args: "--target aarch64-apple-darwin"
-          - platform: "macos-latest" # for Intel based macs.
+          - platform: macos-latest
             args: "--target x86_64-apple-darwin"
-          - platform: "ubuntu-22.04"
-            args: ""
-          - platform: "ubuntu-22.04-arm" # Only available in public repos.
-            args: ""
-          - platform: "windows-latest"
-            args: ""
-
+          - platform: ubuntu-22.04
+          - platform: ubuntu-22.04-arm
+          - platform: windows-latest
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: install dependencies (ubuntu only)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libopenblas-dev
-
-      - name: setup node
-        uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
         with:
-          node-version: 24
-          cache: npm
-
-      - name: install Rust stable
-        uses: dtolnay/rust-toolchain@stable # Set this to dtolnay/rust-toolchain@nightly
-        with:
-          # Those targets are only used on macos runners so it's in an `if` to slightly speed up windows and linux builds.
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: ". -> target"
-
-      - name: install frontend dependencies
-        run: npm ci
-
-      - name: Install OpenBLAS (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          git clone https://github.com/microsoft/vcpkg .vcpkg
-          .\.vcpkg\bootstrap-vcpkg.bat
-          .\.vcpkg\vcpkg integrate install
-          .\.vcpkg\vcpkg install openblas:x64-windows-static openblas:x64-windows-static-md
-
+          desktop: "true"
+          targets: ${{ runner.os == 'macOS' && 'wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-unknown-unknown' }}
       - uses: tauri-apps/tauri-action@v0
+        id: bundle
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: apps/desktop
-          tagName: v__VERSION__ # the action automatically replaces \_\_VERSION\_\_ with the app version.
+          tagName: v__VERSION__
           releaseName: "thesia v__VERSION__"
-          releaseBody: "See the assets to download this version and install."
+          releaseBody: "Download a desktop installer or the Linux x64 VS Code extension below."
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+
+  vscode:
+    needs: checks
+    uses: ./.github/workflows/vscode.yml
+
+  attach-vsix:
+    name: Attach verified VSIX to the draft
+    needs: [desktop, vscode]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: thesia-linux-x64-vsix
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.desktop.outputs.release-id }}
+        run: |
+          tag=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq 'select(.draft) | .tag_name')
+          test -n "$tag"
+          gh release upload "$tag" thesia-linux-x64.vsix --clobber

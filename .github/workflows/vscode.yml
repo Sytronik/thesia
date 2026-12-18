@@ -1,26 +1,16 @@
-name: VS Code extension
+name: Package VS Code extension
 
-on: [push, pull_request]
+on: workflow_call
 
 jobs:
   linux-x64-vsix:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
         with:
-          node-version: 24
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: ". -> target/vscode-linux-x64"
-      - run: npm ci
+          target-dir: target/vscode-linux-x64
       - run: npm run package:vscode
-      - run: npm exec tsc
-      - run: npm run lint
       - name: Check the packaged addon without Rust or system OpenBLAS
         run: |
           unzip -q dist/thesia-linux-x64.vsix -d dist/vsix
@@ -32,8 +22,10 @@ jobs:
           if readelf -d dist/vsix/extension/dist/thesia.node | grep -i 'NEEDED.*openblas'; then
             exit 1
           fi
-          docker run --rm -v "$PWD:/workspace:ro" -w /workspace node:24-bookworm-slim             node scripts/smoke-addon.mjs dist/vsix/extension/dist/thesia.node
+          docker run --rm -v "$PWD:/workspace:ro" -w /workspace node:24-bookworm-slim \
+            node scripts/smoke-addon.mjs dist/vsix/extension/dist/thesia.node
       - uses: actions/upload-artifact@v4
         with:
           name: thesia-linux-x64-vsix
           path: dist/thesia-linux-x64.vsix
+          if-no-files-found: error

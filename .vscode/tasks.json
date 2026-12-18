@@ -1,18 +1,26 @@
 {
   "version": "2.0.0",
+  "osx": {
+    "options": {
+      "shell": {
+        "executable": "/bin/zsh",
+        "args": ["-ilc"]
+      }
+    }
+  },
   "tasks": [
     {
-      "label": "Build Thesia extension",
+      "label": "Build Thesia Desktop",
       "type": "shell",
-      "command": "npm run dev",
-      "osx": {
-        "options": {
-          "shell": {
-            "executable": "/bin/zsh",
-            "args": ["-ilc"]
-          }
-        }
-      },
+      "command": "npm run build:desktop",
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Build Thesia VS Code Extension",
+      "type": "shell",
+      "command": "npm run dev:vscode",
+      "group": "build",
       "problemMatcher": []
     }
   ]

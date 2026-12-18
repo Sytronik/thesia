@@ -2,11 +2,20 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Thesia Extension",
+      "name": "Thesia Desktop",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run dev:desktop",
+      "osx": {
+        "command": "/bin/zsh -ilc 'npm run dev:desktop'"
+      }
+    },
+    {
+      "name": "Thesia VS Code Extension",
       "type": "extensionHost",
       "request": "launch",
       "args": ["--extensionDevelopmentPath=${workspaceFolder}/apps/vscode"],
-      "preLaunchTask": "Build Thesia extension"
+      "preLaunchTask": "Build Thesia VS Code Extension"
     }
   ]
 }

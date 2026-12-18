@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.sytronik.thesia",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm --prefix ../.. run build:wasm && npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm --prefix ../.. run build:wasm && npm --prefix ../.. run build",
+    "beforeBuildCommand": "npm --prefix ../.. run build:wasm && npm run build",
     "frontendDist": "../dist"
   },
   "app": {
