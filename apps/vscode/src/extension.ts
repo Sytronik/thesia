@@ -132,7 +132,7 @@ function mergeUserSettings(current: UserSettings, patch: UserSettingsPatch): Use
   };
 }
 
-function workspaceUserSettings(store: vscode.Memento) {
+function globalUserSettings(store: vscode.Memento) {
   const read = () => store.get<UserSettings>(settingsKey);
   let pending = Promise.resolve();
 
@@ -150,6 +150,13 @@ function workspaceUserSettings(store: vscode.Memento) {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+interface WorkspaceSession {
+  uris: string[];
+  position?: TimelinePosition;
+}
+
+const sessionKey = "thesia.session";
+
 class ThesiaPanel implements vscode.Disposable {
   readonly #tracks = new Map<string, AudioTrack>();
   readonly #tempTracks = new Map<number, string>();
@@ -166,6 +173,7 @@ class ThesiaPanel implements vscode.Disposable {
   #closed = false;
   #nextId = 0;
   #revision = 0;
+  #opening = true;
   #position: TimelinePosition | undefined;
   #mutations = Promise.resolve();
   #audioMutations = this.#mutations;
@@ -181,7 +189,9 @@ class ThesiaPanel implements vscode.Disposable {
     readonly panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
     readonly output: vscode.OutputChannel,
-    readonly settingsStore: ReturnType<typeof workspaceUserSettings>,
+    readonly settingsStore: ReturnType<typeof globalUserSettings>,
+    readonly workspace: vscode.Memento,
+    readonly key = sessionKey,
   ) {
     const webview = panel.webview;
     const root = vscode.Uri.joinPath(extensionUri, "dist", "webview");
@@ -220,7 +230,44 @@ class ThesiaPanel implements vscode.Disposable {
     }
   }
 
+  async open(inputs: vscode.Uri[]) {
+    const saved = this.workspace.get<WorkspaceSession>(this.key);
+    this.#position = saved?.position;
+    const uris = new Set(saved?.uris);
+    for (const uri of inputs) uris.add(uri.toString());
+    try {
+      await this.append([...uris]);
+    } finally {
+      this.#opening = false;
+      this.#publish();
+    }
+  }
+
+  async #saveSession() {
+    if (this.#closed) return;
+    const files = new Map<number, string>();
+    for (const [uri, track] of this.#tracks) {
+      if (!this.#tempTracks.has(track.id)) files.set(track.id, uri);
+    }
+    // Track IDs are local to the N-API session. Persist display order as URIs.
+    const uris: string[] = [];
+    for (const id of this.#position?.trackOrder ?? []) {
+      const uri = files.get(id);
+      if (uri && files.delete(id)) uris.push(uri);
+    }
+    uris.push(...files.values());
+    const position = this.#position && { ...this.#position };
+    if (position) {
+      delete position.trackOrder;
+      delete position.selectedTrackIds;
+      delete position.selectionAnchorId;
+    }
+    await this.workspace.update(this.key, uris.length ? { uris, position } : undefined);
+  }
+
   #publish() {
+    // Apply the initial zoom only once the full timeline duration is known.
+    if (this.#opening) return;
     this.#post({
       client: this.#client,
       snapshot: {
@@ -278,6 +325,7 @@ class ThesiaPanel implements vscode.Disposable {
           this.#report({ source, message: errorText(error) });
         }
       }
+      if (addedIds.length) await this.#saveSession();
       return addedIds;
     });
   }
@@ -373,7 +421,7 @@ class ThesiaPanel implements vscode.Disposable {
         return;
       case "position":
         this.#position = request.position;
-        return;
+        return this.#saveSession();
       case "viewerError":
         this.#resolveReady(request.message);
         return;
@@ -493,6 +541,8 @@ class ThesiaPanel implements vscode.Disposable {
           if (directory) {
             await rm(directory, { recursive: true, force: true });
             this.#tempTracks.delete(request.id);
+          } else {
+            await this.#saveSession();
           }
         });
         return;
@@ -622,15 +672,31 @@ class ThesiaPanel implements vscode.Disposable {
   }
 }
 
-export function activate(context: vscode.ExtensionContext) {
+export async function activate(context: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel("Thesia");
   let thesiaPanel: ThesiaPanel | undefined;
   const panels = new Set<ThesiaPanel>();
-  const settingsStore = workspaceUserSettings(context.workspaceState);
+  const { globalState, workspaceState } = context;
+  const legacy = workspaceState.get<UserSettings>(settingsKey);
+  if (legacy) {
+    if (!globalState.get(settingsKey)) await globalState.update(settingsKey, legacy);
+    await workspaceState.update(settingsKey, undefined);
+  }
+  const settingsStore = globalUserSettings(globalState);
   function registerPanel(editor: ThesiaPanel) {
     panels.add(editor);
     editor.panel.onDidDispose(() => panels.delete(editor));
     return editor;
+  }
+  function openPanel(panel: vscode.WebviewPanel, uris: vscode.Uri[]) {
+    const editor = registerPanel(
+      new ThesiaPanel(panel, context.extensionUri, output, settingsStore, workspaceState),
+    );
+    thesiaPanel = editor;
+    panel.onDidDispose(() => {
+      if (thesiaPanel === editor) thesiaPanel = undefined;
+    });
+    return editor.open(uris);
   }
   context.subscriptions.push(
     output,
@@ -640,16 +706,33 @@ export function activate(context: vscode.ExtensionContext) {
         active?.runAction(action);
       }),
     ),
+    vscode.window.registerWebviewPanelSerializer("thesia.panel", {
+      async deserializeWebviewPanel(panel) {
+        if (thesiaPanel) {
+          panel.dispose();
+          return;
+        }
+        // Finish wiring up the panel before waiting for the webview's ready message.
+        void openPanel(panel, []).catch((error) => output.appendLine(errorText(error)));
+      },
+    }),
     vscode.window.registerCustomEditorProvider("thesia.panel", {
       openCustomDocument(uri) {
         return { uri, dispose() {} };
       },
       resolveCustomEditor(document, panel) {
         const editor = registerPanel(
-          new ThesiaPanel(panel, context.extensionUri, output, settingsStore),
+          new ThesiaPanel(
+            panel,
+            context.extensionUri,
+            output,
+            settingsStore,
+            workspaceState,
+            `${sessionKey}:${document.uri}`,
+          ),
         );
         // The webview must be shown before it can initialize the napi session.
-        void editor.append([document.uri]).catch((error) => output.appendLine(errorText(error)));
+        void editor.open([document.uri]).catch((error) => output.appendLine(errorText(error)));
       },
     } satisfies vscode.CustomReadonlyEditorProvider),
     vscode.commands.registerCommand(
@@ -659,23 +742,19 @@ export function activate(context: vscode.ExtensionContext) {
           ? selection
           : uri
             ? [uri]
-            : await vscode.window.showOpenDialog({ canSelectMany: true });
-        if (!uris?.length) return;
+            : !thesiaPanel && workspaceState.get<WorkspaceSession>(sessionKey)?.uris.length
+              ? []
+              : await vscode.window.showOpenDialog({ canSelectMany: true });
+        if (!uris) return;
         if (!thesiaPanel) {
           const panel = vscode.window.createWebviewPanel(
             "thesia.panel",
             "Thesia",
             vscode.ViewColumn.Active,
           );
-          thesiaPanel = registerPanel(
-            new ThesiaPanel(panel, context.extensionUri, output, settingsStore),
-          );
-          panel.onDidDispose(() => {
-            thesiaPanel = undefined;
-          });
-        } else {
-          thesiaPanel.panel.reveal();
+          return openPanel(panel, uris);
         }
+        thesiaPanel.panel.reveal();
         await thesiaPanel.append(uris);
       },
     ),

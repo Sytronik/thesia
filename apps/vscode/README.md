@@ -25,8 +25,13 @@ that host. Files dropped from your computer are uploaded to a temporary director
 
 The analysis controls adjust waveform and spectrogram blend, dynamic range,
 STFT window and time overlap, frequency scale, loudness normalization, and
-clipping guard. New tabs start with the most recently saved settings for the
-workspace.
+clipping guard. New tabs use the latest analysis settings across workspaces.
+
+VS Code restores open Thesia tabs when it restores the workspace.
+Running **Open in Thesia** again also restores the track list,
+display order, timeline position and zoom. Files selected in Explorer are
+added to that list. Individual audio editors remember separate sessions.
+Temporary uploads cannot be restored after the tab closes.
 
 Click a track to select it. Shift-click extends the selection, and Ctrl-click
 or Command-click toggles a track. Drag a track label to reorder the selection.

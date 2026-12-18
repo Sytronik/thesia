@@ -19,6 +19,9 @@
   "categories": [
     "Visualization"
   ],
+  "activationEvents": [
+    "onWebviewPanel:thesia.panel"
+  ],
   "contributes": {
     "commands": [
       {

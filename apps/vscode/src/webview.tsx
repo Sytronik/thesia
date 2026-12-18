@@ -187,7 +187,8 @@ export function Webview() {
       if ("snapshot" in message) {
         if (!restored.current) {
           restored.current = true;
-          const savedPosition = vscode.getState() ?? message.snapshot.position;
+          // A restored tab may still hold track IDs from the previous native session.
+          const savedPosition = message.snapshot.position ?? vscode.getState();
           if (savedPosition) {
             setInitialPosition(savedPosition);
             vscode.setState(savedPosition);
