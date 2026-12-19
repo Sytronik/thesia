@@ -266,9 +266,14 @@ mod tests {
     fn limiter_works() {
         let path = "../../samples/sample_48k.wav";
         let (mut wavs, format_info) = open_audio_file(path).unwrap();
+        let frames = wavs.ncols();
+        assert_eq!(wavs.nrows(), 1);
+        assert_eq!(format_info.sr, 48_000);
         let mut limiter = PerfectLimiter::new(format_info.sr, 1., 5., 15., 40.);
         wavs *= 8.;
         let gain_seq = limiter.process_inplace(&mut wavs);
+        assert_eq!(gain_seq.len(), frames);
+        assert!(gain_seq.iter().any(|&gain| gain < 1.));
         assert!(
             gain_seq.iter().all(|x| (0.0..=1.0).contains(x)),
             "cnt of gain>1: {}, cnt of gain<0: {}",
@@ -282,11 +287,24 @@ mod tests {
             bits_per_sample: 32,
             sample_format: hound::SampleFormat::Float,
         };
-        let mut writer =
-            hound::WavWriter::create("../../samples/sample_48k_plus18dB_limit.wav", spec).unwrap();
-        for sample in wavs.into_iter() {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let mut writer = hound::WavWriter::new(&mut bytes, spec).unwrap();
+        for &sample in &wavs {
             writer.write_sample(sample).unwrap();
         }
         writer.finalize().unwrap();
+
+        bytes.set_position(0);
+        let mut reader = hound::WavReader::new(bytes).unwrap();
+        assert_eq!(reader.spec(), spec);
+        assert_eq!(reader.duration() as usize, frames);
+        let mut peak = 0.0_f32;
+        for (actual, &expected) in reader.samples::<f32>().zip(&wavs) {
+            let actual = actual.unwrap();
+            assert_eq!(actual, expected);
+            assert!(actual.abs() <= 1.);
+            peak = peak.max(actual.abs());
+        }
+        assert!(peak > 0.9);
     }
 }
