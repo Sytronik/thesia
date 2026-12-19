@@ -71,6 +71,32 @@ CI checks both apps on macOS, Windows and Linux. It uploads desktop installers
 and a Linux x64 VSIX, which it tests in a container without system OpenBLAS.
 The release workflow attaches both to a GitHub release draft.
 
+### UI tests on Linux x64
+
+The UI tests launch the built desktop app and install the packaged VSIX in a
+fresh VS Code profile. Follow the [window test workflow](.github/workflows/windows-ui.yml)
+for Node.js 24, Rust stable, the `wasm32-unknown-unknown` target, WebKitWebDriver,
+`tauri-driver` and `dbus-run-session`. Each suite uses a separate D-Bus session
+so opening test files leaves existing app windows alone.
+
+After `npm ci`, install the test dependencies and build both targets separately
+from the repository root.
+
+```sh
+npm ci --prefix tests/ui
+npm run build:desktop
+npm run package:vscode
+```
+
+Start Xvfb, a window manager and a PulseAudio null sink as shown in the workflow.
+In that display session, run `npm run test:ui:desktop` or `npm run test:ui:vscode`
+to test one app. Run `npm run test:ui:baseline` to test both apps three times
+in succession. If a suite fails, investigate the screenshots and logs in
+`dist/ui/` and restart the sequence.
+
+Use the [regression checklist](docs/behavior-baseline.md) for manual checks,
+including OS file associations, Remote SSH uploads and audible playback.
+
 ## Repository layout
 
 - `apps/desktop` contains the Tauri app and desktop UI.

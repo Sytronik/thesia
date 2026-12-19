@@ -1,0 +1,128 @@
+const { copyFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { By, until } = require("selenium-webdriver");
+const {
+  VSBrowser,
+  ActivityBar,
+  WebView,
+  Workbench,
+  BottomBarPanel,
+  InputBox,
+  EditorView,
+} = require("vscode-extension-tester");
+const {
+  mono48,
+  stereo48,
+  mono24,
+  checkWindow,
+  waitForTracks,
+  exercise,
+  save,
+  checkSettings,
+  removeSelection,
+} = require("./viewer.cjs");
+
+describe("Installed Linux VSIX", function () {
+  this.timeout(240000);
+  it("renders Explorer imports, recovers from reload and restores the workspace", async function () {
+    await checkWindow(VSBrowser.instance.driver, async (driver) => {
+      await VSBrowser.instance.setSize(1440, 960);
+      const workbench = new Workbench();
+      const enter = async () => new WebView().switchToFrame(30000);
+      const leave = async () => driver.switchTo().defaultContent();
+      const fileMenu = async (...names) => {
+        await leave();
+        const explorer = await new ActivityBar().getViewControl("Explorer");
+        const section = await (
+          await explorer.openView()
+        )
+          .getContent()
+          .getSection(async (s) => (await s.getTitle()).toLowerCase() === "audio");
+        await section.expand();
+        const item =
+          names.length === 1
+            ? await section.findItem(names[0], 1)
+            : (await section.openItem(names[0]))[0];
+        if (!item) throw Error("Missing Explorer entry " + names.join("/"));
+        return item.openContextMenu();
+      };
+      const open = async (...names) => {
+        const menu = await fileMenu(...names);
+        await menu.select("Open in Thesia");
+        await enter();
+      };
+      await open("mono.wav");
+      await waitForTracks(driver, [mono48]);
+      await open("stereo.wav");
+      await waitForTracks(driver, [mono48, stereo48]);
+      await leave();
+      await workbench.executeCommand("Thesia: Fit Timeline");
+      await enter();
+      await exercise(driver, async (width, height) => {
+        // Electron's native resize command switches out of the Webview.
+        await VSBrowser.instance.setSize(width, height);
+        await enter();
+      });
+      await leave();
+      const panel = new BottomBarPanel();
+      const output = await panel.openOutputView();
+      await output.selectChannel("Thesia");
+      const metrics = await driver.wait(
+        async () => {
+          const log = await output.getText();
+          return log.includes("First tile rendered") && log;
+        },
+        15000,
+        "Expected extension host rendering metrics",
+      );
+      writeFileSync(join(process.env.THESIA_ARTIFACTS, "thesia.log"), metrics);
+      await panel.closePanel();
+      await open("invalid.wav");
+      await driver.wait(
+        until.elementLocated(By.xpath("//details//p[contains(.,'invalid.wav')]")),
+        30000,
+      );
+      await waitForTracks(driver, [stereo48, mono48]);
+      const mono = join(process.env.THESIA_AUDIO, "mono.wav");
+      copyFileSync(join(process.env.THESIA_AUDIO, "invalid.wav"), mono);
+      await driver.findElement(By.css("[data-track-id='0']")).click();
+      await leave();
+      await workbench.executeCommand("Thesia: Reload Selected Tracks");
+      await enter();
+      const alert = await driver.wait(until.elementLocated(By.css("[role=alert]")), 30000);
+      copyFileSync("samples/sample_48k.wav", mono);
+      await driver.findElement(By.xpath("//button[.='Reload']")).click();
+      await driver.wait(until.stalenessOf(alert), 30000);
+      await open("mono.wav");
+      await open("other", "mono.wav");
+      await waitForTracks(driver, [stereo48, mono48, mono24]);
+      await driver.wait(
+        until.elementLocated(By.xpath("//div[@data-track-id]//span[.='other']")),
+        15000,
+      );
+      await save(driver, "duplicates");
+      await leave();
+      await new EditorView().closeEditor("Thesia");
+      await workbench.executeCommand("Open in Thesia");
+      await enter();
+      await waitForTracks(driver, [stereo48, mono48, mono24]);
+      await checkSettings(driver);
+      const menu = await fileMenu("stereo.wav");
+      const items = await menu.getItems();
+      const labels = await Promise.all(items.map((item) => item.getLabel()));
+      const openWith = labels.find((label) => label.startsWith("Open With"));
+      if (!openWith) throw Error("Missing Explorer Open With action");
+      await menu.select(openWith);
+      await (await InputBox.create()).selectQuickPick("Thesia");
+      await enter();
+      await waitForTracks(driver, [stereo48]);
+      await save(driver, "independent-editor");
+      await leave();
+      await new EditorView().openEditor("Thesia");
+      await enter();
+      await waitForTracks(driver, [stereo48, mono48, mono24]);
+      await removeSelection(driver);
+      await save(driver, "complete");
+    });
+  });
+});

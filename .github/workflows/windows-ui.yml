@@ -1,0 +1,48 @@
+name: Real application windows
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+      GDK_BACKEND: x11
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          desktop: "true"
+      - name: Install window test dependencies
+        run: |
+          sudo apt-get install -y webkit2gtk-driver xvfb xauth openbox pulseaudio libasound2-plugins mesa-utils dbus-x11
+          cargo install tauri-driver --locked
+          npm ci --prefix tests/ui
+      - run: npm run build:desktop
+      - run: npm run package:vscode
+      - name: Run three consecutive window pairs
+        run: |
+          mkdir -p dist/ui
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=thesia
+          pactl set-default-sink thesia
+          export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+          export ALSA_CONFIG_PATH="$RUNNER_TEMP/alsa.conf"
+          printf '%s\n' '</usr/share/alsa/alsa.conf>' 'pcm.!default { type pulse }' > "$ALSA_CONFIG_PATH"
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1100x24 +extension GLX" bash -ec '
+            openbox >dist/ui/openbox.log 2>&1 &
+            glxinfo -B
+            npm run test:ui:baseline
+          ' 2>&1 | tee dist/ui/windows.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-window-results
+          path: dist/ui/
+          if-no-files-found: warn

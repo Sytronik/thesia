@@ -23,7 +23,10 @@
     "typecheck": "tsc",
     "check": "npm run build:wasm && npm run lint && npm run typecheck",
     "test:desktop": "cargo test --locked -p thesia -p thesia-core",
-    "test:vscode": "node scripts/smoke-addon.mjs && node scripts/smoke-restore.mjs"
+    "test:vscode": "node scripts/smoke-addon.mjs && node scripts/smoke-restore.mjs",
+    "test:ui:desktop": "node tests/ui/run.cjs desktop",
+    "test:ui:vscode": "node tests/ui/run.cjs vscode",
+    "test:ui:baseline": "node tests/ui/run.cjs baseline"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
