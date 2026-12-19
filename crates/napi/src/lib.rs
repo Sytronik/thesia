@@ -8,7 +8,7 @@ use napi::bindgen_prelude::{AsyncTask, Buffer, Either, Env, Error, Result, Task}
 use napi_derive::napi;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use thesia_core::{GuardClippingMode, MultiTrackSession, NormalizeTarget, SpecSetting};
+use thesia_core::{GuardClippingMode, MultiTrackSession, NormalizeTarget, SpecSetting, TrackList};
 
 #[derive(Deserialize)]
 #[serde(
@@ -116,6 +116,15 @@ fn js_error(error: impl std::fmt::Display) -> Error {
     Error::from_reason(error.to_string())
 }
 
+fn track_response(tracks: &TrackList, id: usize) -> Value {
+    let track = &tracks[id];
+    json!({
+        "channels": track.n_ch(),
+        "duration": track.sec(),
+        "sampleRate": track.sr(),
+    })
+}
+
 impl Task for SessionTask {
     type Output = Either<Value, Vec<u8>>;
     type JsValue = Either<String, Buffer>;
@@ -136,12 +145,7 @@ impl Task for SessionTask {
                 }
                 session.apply_changes();
                 let tracks = session.tracks.read();
-                let track = &tracks[id];
-                Ok(Either::A(json!({
-                    "channels": track.n_ch(),
-                    "duration": track.sec(),
-                    "sampleRate": track.sr(),
-                })))
+                Ok(Either::A(track_response(&tracks, id)))
             }
             Operation::RemoveTrack { id } => {
                 session.remove_tracks(&[*id as usize]);
@@ -166,12 +170,7 @@ impl Task for SessionTask {
                 }
                 session.apply_changes();
                 let tracks = session.tracks.read();
-                let track = &tracks[id];
-                Ok(Either::A(json!({
-                    "channels": track.n_ch(),
-                    "duration": track.sec(),
-                    "sampleRate": track.sr(),
-                })))
+                Ok(Either::A(track_response(&tracks, id)))
             }
             Operation::SetUserSettings {
                 spec_setting,

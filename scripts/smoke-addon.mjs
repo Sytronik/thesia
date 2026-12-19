@@ -12,6 +12,8 @@ const session = new NapiSession(palette);
 const directory = mkdtempSync(join(tmpdir(), "thesia-addon-smoke-"));
 try {
   const result = JSON.parse(await session.execute({ kind: "addTrack", id: 0, path: source }));
+  assert.deepEqual(Object.keys(result).sort(), ["channels", "duration", "sampleRate"]);
+  assert.equal(result.channels, 1);
   assert.equal(result.sampleRate, 48000);
   assert.ok(result.duration > 0);
   await assert.rejects(
@@ -54,15 +56,23 @@ try {
 
   const reloadPath = join(directory, "reload.wav");
   copyFileSync(resolve("samples/stereo/sample_48k.wav"), reloadPath);
-  await session.execute({ kind: "addTrack", id: 2, path: reloadPath });
+  const added = JSON.parse(await session.execute({ kind: "addTrack", id: 2, path: reloadPath }));
+  assert.equal(added.channels, 2);
+  assert.deepEqual(JSON.parse(await session.execute({ kind: "reloadTrack", id: 2 })), added);
   copyFileSync(resolve("samples/sample_24k.wav"), reloadPath);
   const reloaded = JSON.parse(await session.execute({ kind: "reloadTrack", id: 2 }));
+  assert.deepEqual(Object.keys(reloaded).sort(), Object.keys(result).sort());
+  assert.ok(reloaded.duration > 0);
   assert.equal(reloaded.sampleRate, 24000);
   assert.equal(reloaded.channels, 1);
   copyFileSync(resolve("samples/invalid_audio.wav"), reloadPath);
-  await assert.rejects(session.execute({ kind: "reloadTrack", id: 2 }));
+  await assert.rejects(session.execute({ kind: "reloadTrack", id: 2 }), /Could not reload audio/);
+  await assert.rejects(session.execute({ kind: "reloadTrack", id: 99 }), /Track does not exist/);
   const retained = JSON.parse(await session.execute({ kind: "getMetadata", id: 2, channel: 0 }));
   assert.equal(retained.sampleRate, 24000);
+  assert.equal(retained.trackSec, reloaded.duration);
+  copyFileSync(resolve("samples/stereo/sample_48k.wav"), reloadPath);
+  assert.deepEqual(JSON.parse(await session.execute({ kind: "reloadTrack", id: 2 })), added);
 
   const beforeNormalization = JSON.parse(
     await session.execute({
