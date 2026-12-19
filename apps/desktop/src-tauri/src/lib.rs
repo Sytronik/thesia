@@ -1,18 +1,16 @@
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use serde_json::json;
-use tauri::{AppHandle, Emitter, Manager, WindowEvent, ipc::Response};
-#[cfg(target_os = "macos")]
-use tauri_plugin_deep_link::DeepLinkExt;
-use tauri_plugin_store::StoreExt;
+use tauri::{AppHandle, Manager, WindowEvent, ipc::Response};
 
 mod context_menu;
+mod file_associations;
 mod interface;
 mod menu;
 mod os;
 mod player;
+mod settings;
 
 use interface::*;
 use player::PlayerCommand;
@@ -30,8 +28,6 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 static SESSION: LazyLock<MultiTrackSession> = LazyLock::new(MultiTrackSession::new);
 
-const OPEN_FILES_DIALOG_PATH_KEY: &str = "openFilesDialogPath";
-
 #[tauri::command]
 fn is_dev() -> bool {
     tauri::is_dev()
@@ -39,7 +35,7 @@ fn is_dev() -> bool {
 
 #[tauri::command]
 fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSettings> {
-    let user_settings = _get_user_settings(&app)?;
+    let user_settings = settings::read(&app)?;
 
     #[allow(non_snake_case)]
     let dB_range = user_settings.dB_range.map(|value| value as f32);
@@ -94,7 +90,7 @@ fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSe
         .clone_from(&user_settings.spec_setting);
 
     let settings_json = json!(user_settings);
-    _set_user_settings(&app, settings_json, false)?;
+    settings::write(&app, settings_json, false)?;
 
     player::spawn_task(app);
     Ok(ConstsAndUserSettings {
@@ -103,84 +99,19 @@ fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSe
     })
 }
 
-fn _get_user_settings(app: &AppHandle) -> tauri::Result<UserSettingsOptionals> {
-    let store = app.store("settings.json").unwrap();
-    let user_settings_entries = store.entries();
-    let default_json = json!(UserSettingsOptionals::default());
-    let keys = default_json
-        .as_object()
-        .unwrap()
-        .keys()
-        .collect::<HashSet<_>>();
-    let user_settings = user_settings_entries
-        .into_iter()
-        .filter_map(|(key, value)| {
-            if keys.contains(&key) {
-                Some((key, value))
-            } else {
-                log::warn!("Store has unexpected key: {}", key);
-                None
-            }
-        })
-        .collect::<HashMap<_, _>>();
-    let user_settings: UserSettingsOptionals = serde_json::from_value(json!(user_settings))?;
-
-    Ok(user_settings)
-}
-
-fn _set_user_settings(
-    app: &AppHandle,
-    settings: serde_json::Value,
-    validate_keys: bool,
-) -> tauri::Result<()> {
-    let store = app.store("settings.json").unwrap();
-    for (key, value) in settings.as_object().unwrap() {
-        if value.is_null() {
-            continue;
-        }
-        if validate_keys && !store.has(key) {
-            return Err(tauri::Error::Anyhow(anyhow::anyhow!(
-                "Key {} not found in store",
-                key
-            )));
-        }
-        store.set(key, value.clone());
-    }
-    Ok(())
-}
-
 #[tauri::command]
 async fn set_user_settings(app: AppHandle, settings: serde_json::Value) -> tauri::Result<()> {
-    _set_user_settings(&app, settings, true)
+    settings::write(&app, settings, true)
 }
 
 #[tauri::command]
 async fn get_open_files_dialog_path(app: AppHandle) -> String {
-    if tauri::is_dev() {
-        return _get_project_root()
-            .join("samples")
-            .to_string_lossy()
-            .into_owned();
-    }
-    let store = app.store("paths.json").unwrap();
-    if !store.has(OPEN_FILES_DIALOG_PATH_KEY) {
-        let path = std::env::home_dir().unwrap_or_default();
-        store.set(
-            OPEN_FILES_DIALOG_PATH_KEY,
-            path.to_string_lossy().into_owned(),
-        );
-    }
-    let path = store.get(OPEN_FILES_DIALOG_PATH_KEY).unwrap();
-    path.to_string()
+    settings::dialog_path(&app)
 }
 
 #[tauri::command]
 async fn set_open_files_dialog_path(app: AppHandle, path: String) {
-    if tauri::is_dev() {
-        return;
-    }
-    let store = app.store("paths.json").unwrap();
-    store.set(OPEN_FILES_DIALOG_PATH_KEY, path);
+    settings::set_dialog_path(&app, path);
 }
 
 #[tauri::command]
@@ -517,78 +448,12 @@ async fn _refresh_track_player() {
     player::send(PlayerCommand::SetTrack((None, None))).await;
 }
 
-fn _get_project_root() -> PathBuf {
+fn project_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
-}
-
-#[cfg(any(windows, target_os = "linux"))]
-fn _prarse_args(args: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-
-    // NOTICE: `args` may include URL protocol (`your-app-protocol://`)
-    // or arguments (`--`) if your app supports them.
-    // files may also be passed as `file://path/to/file`
-    for maybe_file in args.into_iter().skip(1) {
-        // skip flags like -f or --flag
-        if maybe_file.starts_with('-') {
-            continue;
-        }
-
-        files.push(PathBuf::from(maybe_file))
-    }
-    files
-}
-
-fn _handle_file_associations(app: &AppHandle, files: Vec<PathBuf>, by_event: bool) {
-    if files.is_empty() {
-        return;
-    }
-    // -- Scope handling start --
-
-    // You can remove this block if you only want to know about the paths, but not actually "use" them in the frontend.
-
-    // This requires the `fs` tauri plugin and is required to make the plugin's frontend work:
-    // use tauri_plugin_fs::FsExt;
-    // let fs_scope = app.fs_scope();
-
-    // This is for the `asset:` protocol to work:
-    let asset_protocol_scope = app.asset_protocol_scope();
-
-    for file in &files {
-        // This requires the `fs` plugin:
-        // let _ = fs_scope.allow_file(file);
-
-        // This is for the `asset:` protocol:
-        let _ = asset_protocol_scope.allow_file(file);
-    }
-
-    // -- Scope handling end --
-
-    let window = app.get_webview_window("main").unwrap();
-    if by_event {
-        let _ = window.emit("open-files", files.as_slice());
-    } else {
-        let files = files
-            .iter()
-            .map(|f| {
-                let file = f.to_string_lossy().replace('\\', "\\\\"); // escape backslash
-                format!("\"{file}\"",) // wrap in quotes for JS array
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-
-        let _ = window.eval(format!("window.openedFiles=[{files}]"));
-    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut _dev_default_open_path: Option<PathBuf> = None;
-
-    #[cfg(debug_assertions)]
-    {
-        _dev_default_open_path = Some(_get_project_root().join("samples/stereo/sample_48k.wav"));
-    }
     rayon::ThreadPoolBuilder::new()
         .num_threads(num_cpus::get_physical())
         .build_global()
@@ -602,11 +467,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let window = app.get_webview_window("main").expect("no main window");
             #[cfg(any(windows, target_os = "linux"))]
-            {
-                // Open files when the app is already running
-                let files = _prarse_args(_args);
-                _handle_file_associations(app.app_handle(), files, true);
-            }
+            file_associations::open_args(app.app_handle(), _args);
             let _ = window.set_focus();
         }));
     }
@@ -641,68 +502,8 @@ pub fn run() {
             let handle = app.handle().clone();
             menu::init(&handle)?;
 
-            // just put the store in the app's resource table
-            app.store("settings.json")?;
-            app.store("paths.json")?;
-
-            log::info!(
-                "settings store path: {}",
-                tauri_plugin_store::resolve_store_path(&handle, "settings.json")
-                    .unwrap()
-                    .display()
-            );
-
-            #[cfg(any(windows, target_os = "linux"))]
-            {
-                // Open files when the app is started
-                #[allow(unused_mut)]
-                let mut files = _prarse_args(std::env::args());
-                #[cfg(debug_assertions)]
-                {
-                    if let Some(default_open_path) = _dev_default_open_path
-                        && files.is_empty()
-                    {
-                        files.push(default_open_path);
-                    }
-                }
-                _handle_file_associations(&handle, files, false);
-            }
-
-            #[cfg(target_os = "macos")]
-            {
-                // on macOS, file associations are handled by the deep link plugin
-                // open files when the app is started
-                let start_urls = app.deep_link().get_current()?;
-                #[allow(unused_mut)]
-                let mut files = start_urls.map_or_else(Vec::new, |urls| {
-                    // app was likely started by a deep link
-                    urls.into_iter()
-                        .filter_map(|url| url.to_file_path().ok())
-                        .collect::<Vec<_>>()
-                });
-
-                #[cfg(debug_assertions)]
-                {
-                    if let Some(default_open_path) = _dev_default_open_path
-                        && files.is_empty()
-                    {
-                        files.push(default_open_path);
-                    }
-                }
-                _handle_file_associations(&handle, files, false);
-
-                let handle = app.handle().clone();
-                app.deep_link().on_open_url(move |event| {
-                    // open files when the app is already running
-                    let files = event
-                        .urls()
-                        .into_iter()
-                        .filter_map(|url| url.to_file_path().ok())
-                        .collect::<Vec<_>>();
-
-                    _handle_file_associations(&handle, files, true);
-                });
-            }
+            settings::setup(&handle)?;
+            file_associations::setup(&handle)?;
 
             if let Some(window) = handle.get_webview_window("main") {
                 let _ = window.restore_state(StateFlags::all());
