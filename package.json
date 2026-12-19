@@ -24,6 +24,7 @@
     "check": "npm run build:wasm && npm run lint && npm run typecheck",
     "test:desktop": "cargo test --locked -p thesia -p thesia-core",
     "test:vscode": "node scripts/smoke-addon.mjs && node scripts/smoke-restore.mjs",
+    "test:unit": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:ui:desktop": "node tests/ui/run.cjs desktop",
     "test:ui:vscode": "node tests/ui/run.cjs vscode",
     "test:ui:baseline": "node tests/ui/run.cjs baseline"

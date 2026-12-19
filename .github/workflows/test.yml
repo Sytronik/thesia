@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: npm run check
+      - run: npm run test:unit
       - run: cargo clippy --locked -p thesia-common -p thesia-core -p thesia-wasm-module
       - run: cargo test --locked -p thesia-common -p thesia-core -p thesia-wasm-module
 

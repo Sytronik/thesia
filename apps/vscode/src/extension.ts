@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { basename, dirname, extname, join, parse, sep } from "node:path";
+import { basename, extname, join } from "node:path";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
 import type { UserSettings, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
@@ -15,56 +15,22 @@ import {
   type ImportError,
   type NapiOperation,
   type Request,
-  type UserSettingsPatch,
   type WebviewMessage,
 } from "@thesia/vscode-protocol";
-
-function withDisplayNames(tracks: AudioTrack[], uploads: ReadonlyMap<number, string>) {
-  const groups = new Map<string, AudioTrack[]>();
-  for (const track of tracks) {
-    const group = groups.get(track.name);
-    if (group) group.push(track);
-    else groups.set(track.name, [track]);
-  }
-
-  const labels = new Map<number, string>();
-  for (const [name, group] of groups) {
-    if (group.length < 2) continue;
-
-    const directories = new Map(
-      group
-        .filter(({ id }) => !uploads.has(id))
-        .map(({ id, source }) => {
-          const directory = dirname(source);
-          const root = parse(directory).root;
-          const parts = directory.slice(root.length).split(sep).filter(Boolean);
-          return [id, { directory, parts }] as const;
-        }),
-    );
-    let uploadIndex = 0;
-    for (const { id } of group) {
-      const path = directories.get(id);
-      if (!path) {
-        labels.set(id, `${name} (${++uploadIndex})`);
-        continue;
-      }
-
-      let displayName = join(path.directory, name);
-      for (let depth = 1; depth <= path.parts.length; depth++) {
-        const suffix = path.parts.slice(-depth).join(sep);
-        const matches = [...directories.values()].filter(
-          ({ parts }) => parts.slice(-depth).join(sep) === suffix,
-        );
-        if (matches.length === 1) {
-          displayName = join(suffix, name);
-          break;
-        }
-      }
-      labels.set(id, displayName);
-    }
-  }
-  return tracks.map((track) => ({ ...track, displayName: labels.get(track.id) }));
-}
+import { withDisplayNames } from "./displayNames";
+import {
+  defaultUserSettings,
+  globalUserSettings,
+  mergeUserSettings,
+  migrateUserSettings,
+  validateUserSettings,
+} from "./userSettings";
+import {
+  restoreUris,
+  serializeSession,
+  sessionKey,
+  type WorkspaceSession,
+} from "./workspaceSession";
 
 const napiOperationKinds = {
   add: "addTrack",
@@ -112,50 +78,7 @@ type Upload = {
   file: FileHandle;
 };
 
-const settingsKey = "thesia.userSettings";
-
-const defaultUserSettings: UserSettings = {
-  specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Mel" },
-  dBRange: 100,
-  blend: 0.5,
-  commonNormalize: { type: "Off" },
-  commonGuardClipping: "ReduceGlobalLevel",
-};
-
-function mergeUserSettings(current: UserSettings, patch: UserSettingsPatch): UserSettings {
-  return {
-    specSetting: { ...current.specSetting, ...patch.specSetting },
-    dBRange: patch.dBRange ?? current.dBRange,
-    blend: patch.blend ?? current.blend,
-    commonNormalize: patch.commonNormalize ?? current.commonNormalize,
-    commonGuardClipping: patch.commonGuardClipping ?? current.commonGuardClipping,
-  };
-}
-
-function globalUserSettings(store: vscode.Memento) {
-  const read = () => store.get<UserSettings>(settingsKey);
-  let pending = Promise.resolve();
-
-  return {
-    read,
-    update(patch: UserSettingsPatch) {
-      const write = pending.then(() =>
-        store.update(settingsKey, mergeUserSettings(read() ?? defaultUserSettings, patch)),
-      );
-      pending = write.catch(() => {});
-      return write;
-    },
-  };
-}
-
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-interface WorkspaceSession {
-  uris: string[];
-  position?: TimelinePosition;
-}
-
-const sessionKey = "thesia.session";
 
 class ThesiaPanel implements vscode.Disposable {
   readonly #tracks = new Map<string, AudioTrack>();
@@ -233,11 +156,12 @@ class ThesiaPanel implements vscode.Disposable {
   async open(inputs: vscode.Uri[]) {
     const saved = this.workspace.get<WorkspaceSession>(this.key);
     this.#position = saved?.position;
-    const restoring = new Set(saved?.uris);
-    const uris = new Set(restoring);
-    for (const uri of inputs) uris.add(uri.toString());
+    const uris = restoreUris(
+      saved,
+      inputs.map((uri) => uri.toString()),
+    );
     try {
-      await this.append([...uris], restoring);
+      await this.append(uris, new Set(saved?.uris));
     } finally {
       this.#opening = false;
       this.#publish();
@@ -246,24 +170,10 @@ class ThesiaPanel implements vscode.Disposable {
 
   async #saveSession() {
     if (this.#closed) return;
-    const files = new Map<number, string>();
-    for (const [uri, track] of this.#tracks) {
-      if (!this.#tempTracks.has(track.id)) files.set(track.id, uri);
-    }
-    // Track IDs are local to the N-API session. Persist display order as URIs.
-    const uris: string[] = [];
-    for (const id of this.#position?.trackOrder ?? []) {
-      const uri = files.get(id);
-      if (uri && files.delete(id)) uris.push(uri);
-    }
-    uris.push(...files.values());
-    const position = this.#position && { ...this.#position };
-    if (position) {
-      delete position.trackOrder;
-      delete position.selectedTrackIds;
-      delete position.selectionAnchorId;
-    }
-    await this.workspace.update(this.key, uris.length ? { uris, position } : undefined);
+    await this.workspace.update(
+      this.key,
+      serializeSession(this.#tracks, this.#tempTracks, this.#position),
+    );
   }
 
   #publish() {
@@ -581,16 +491,7 @@ class ThesiaPanel implements vscode.Disposable {
           request.commonNormalize !== undefined || request.commonGuardClipping !== undefined;
         await this.#enqueue(async () => {
           const config = mergeUserSettings(this.#userSettings, request);
-          if (!Number.isFinite(config.blend) || config.blend < 0 || config.blend > 1) {
-            throw new Error("Blend must be between 0 and 1.");
-          }
-          const normalization = config.commonNormalize;
-          if (
-            normalization.type !== "Off" &&
-            (!Number.isFinite(normalization.target) || normalization.target > 0)
-          ) {
-            throw new Error("The normalization target must be finite and at most 0 dB.");
-          }
+          validateUserSettings(config);
           if (request.specSetting || request.dBRange !== undefined || affectsAudio) {
             await this.#execute({ kind: "config", ...config });
             if (affectsAudio) {
@@ -707,11 +608,7 @@ export async function activate(context: vscode.ExtensionContext) {
   let thesiaPanel: ThesiaPanel | undefined;
   const panels = new Set<ThesiaPanel>();
   const { globalState, workspaceState } = context;
-  const legacy = workspaceState.get<UserSettings>(settingsKey);
-  if (legacy) {
-    if (!globalState.get(settingsKey)) await globalState.update(settingsKey, legacy);
-    await workspaceState.update(settingsKey, undefined);
-  }
+  await migrateUserSettings(globalState, workspaceState);
   const settingsStore = globalUserSettings(globalState);
   function registerPanel(editor: ThesiaPanel) {
     panels.add(editor);
