@@ -104,7 +104,7 @@ and a `disable_` command. Keep `show_play_menu`, `show_pause_menu`,
 independent panels. Commands named `thesia.<action>` forward the protocol's
 `VIEWER_ACTIONS` to the active panel. Each `ready` selects the client and
 replays accumulated errors (last 100). Only the first initializes the addon.
-Allow `viewerError` from old clients for logging. Suppress stale replies and
+Allow `viewerError` from old clients to resolve pending initialization. Suppress stale replies and
 defer snapshots until opening completes. Publish busy changes on enqueue and
 settlement, including failures. Showing a hidden panel republishes state.
 

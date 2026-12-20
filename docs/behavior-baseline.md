@@ -30,10 +30,10 @@ pixels, tile timing and memory at identical checkpoints.
 
 | Check | Expected observation | Where to verify |
 | --- | --- | --- |
-| Batch import | Look up paths in input order. Pass repeated new paths through. Report unsupported and invalid groups before reloading existing IDs, then refresh once. Empty drops return immediately. | Node desktop characterization and manual dialog check |
-| Order and settings | A move uses the destination index after removal. Hidden IDs return immediately after the dragged label in supplied order. Analysis writes persist backend readback before clearing loading. Blend skips analysis. | Node desktop characterization, extension host tests and real windows |
-| Rendering | At a row midpoint a drop goes after that label. A file indicator shifts later rows by 10 CSS pixels. Stale tiles never replace current data. | Viewer characterization and both real windows |
-| Processed audio | Compare channel mapping, clipping, signed and unsigned silence, end signal and frame cursor. Check the actual device separately. | Desktop stream tests, addon smoke test and manual listening |
+| Batch import | Look up paths in input order. Pass repeated new paths through. Report unsupported and invalid groups before reloading existing IDs, then refresh once. Empty drops return immediately. | [Desktop tests](../tests/desktop.test.mjs) and manual dialog check |
+| Order and settings | A move uses the destination index after removal. Hidden IDs return immediately after the dragged label in supplied order. Analysis writes persist backend readback before clearing loading. Blend skips analysis. | Desktop tests, [panel tests](../tests/panel.test.mjs) and real windows |
+| Rendering | At a row midpoint a drop goes after that label. A file indicator shifts later rows by 10 CSS pixels. Stale tiles never replace current data. | [Viewport tests](../tests/viewport.test.mjs) cover wheel and tile bounds. Verify row placement and stale frames in both real windows. |
+| Processed audio | Compare channel mapping, clipping, signed and unsigned silence, end signal and frame cursor. Check the actual device separately. | [Stream tests](../apps/desktop/src-tauri/src/player/stream.rs), addon smoke test and manual listening |
 | Persistence and failures | Restore permanent URIs and position. Check failed reload recovery, JSON and binary results, settings migration and failed writes. | `tests/extension-host.test.mjs`, `scripts/smoke-addon.mjs` and restart checks |
 
 Follow [the Linux x64 workflow](../.github/workflows/windows-ui.yml) on the
