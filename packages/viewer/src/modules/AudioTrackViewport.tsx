@@ -1,7 +1,8 @@
+import { WaveformTransitions } from "./waveformTransitions";
 import { createRowLayer, drawSpectrogram, dimSpectrogram } from "./spectrogramScene";
 import { acceptTile, TileQueue, hasMissingSpectrogram } from "./tileRequests";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Application, Container, Graphics, Rectangle, Sprite, type Texture } from "pixi.js";
+import { Application, Container, Graphics, Rectangle, type Texture } from "pixi.js";
 import useEvent from "react-use-event-hook";
 
 import type { AudioRenderMetadata, FreqScale } from "../api/host";
@@ -32,12 +33,6 @@ const HEADER_HEIGHT = TIME_CANVAS_HEIGHT + TINY_MARGIN;
 const METADATA_RETRY_LIMIT = 20;
 const METADATA_RETRY_DELAY_MS = 100;
 const LOADING_INDICATOR_DELAY_MS = 500;
-const WAVEFORM_LEVEL_CROSSFADE_MS = 200;
-const equalPowerFade = (value: number) => ({
-  previous: Math.cos((value * Math.PI) / 2),
-  current: Math.sin((value * Math.PI) / 2),
-});
-
 export type AudioTrackViewportRow = {
   idChStr: string;
   trackId: number;
@@ -77,14 +72,6 @@ type Props = {
 };
 
 type TooltipInfo = { left: number; top: number; lines: string[] };
-type WaveformLevelState = { level: number; previousLevel: number | null; startedAt: number };
-type WaveformFadeSprites = {
-  previous?: Sprite;
-  current?: Sprite;
-  baseAlpha: number;
-  startedAt: number;
-};
-
 function AudioTrackViewport(props: Props) {
   const {
     rows,
@@ -117,8 +104,7 @@ function AudioTrackViewport(props: Props) {
   const playheadLayer = useRef<Graphics | null>(null);
   const textureCache = useRef(new GpuTextureCache(GPU_TEXTURE_BUDGET_BYTES));
   const waveformTiles = useRef(new WaveformTileCache(WAVEFORM_TILE_BUDGET_BYTES));
-  const waveformLevels = useRef(new Map<string, WaveformLevelState>());
-  const waveformFadeSprites = useRef(new Map<string, WaveformFadeSprites>());
+  const transitions = useRef(new WaveformTransitions());
   const waveformCompositeTextures = useRef(new Set<Texture>());
   const prevBounds = useRef<{ width: number; height: number } | null>(null);
   const metadataRef = useRef(new Map<string, AudioRenderMetadata>());
@@ -263,8 +249,7 @@ function AudioTrackViewport(props: Props) {
         });
         textureCache.current.clear();
         waveformTiles.current.clear();
-        waveformLevels.current.clear();
-        waveformFadeSprites.current.clear();
+        transitions.current.reset();
         queuedTiles.current.clear();
         metadataRef.current = next;
         setMetadata(next);
@@ -360,25 +345,6 @@ function AudioTrackViewport(props: Props) {
     },
   );
 
-  const getWaveformLevelState = useEvent(
-    (idChStr: string, rowMetadata: AudioRenderMetadata): WaveformLevelState => {
-      const level = waveformLevel(rowMetadata.sampleRate, pxPerSec, devicePixelRatio);
-      const previous = waveformLevels.current.get(idChStr);
-      if (!previous) {
-        const next = { level, previousLevel: null, startedAt: 0 };
-        waveformLevels.current.set(idChStr, next);
-        return next;
-      }
-      if (previous.level === level) {
-        return previous;
-      }
-
-      const next = { level, previousLevel: previous.level, startedAt: 0 };
-      waveformLevels.current.set(idChStr, next);
-      return next;
-    },
-  );
-
   const getVisibleRowsKey = useEvent(() => {
     const rect = getViewportRect();
     if (!rect) return "";
@@ -444,7 +410,7 @@ function AudioTrackViewport(props: Props) {
     if (!pixi || !layer || !rect) return;
     destroyWaveformCompositeTextures();
     destroyPixiChildren(layer);
-    waveformFadeSprites.current.clear();
+    transitions.current.clearSprites();
     textureCache.current.destroyRetired();
     const scrollTop = getScrollTop();
     layer.y = HEADER_HEIGHT - scrollTop;
@@ -551,49 +517,15 @@ function AudioTrackViewport(props: Props) {
         return texture;
       };
 
-      let levelState = getWaveformLevelState(row.idChStr, rowMetadata);
-      const currentTexture = renderWaveformTexture(levelState.level, true);
-      if (currentTexture && levelState.previousLevel !== null && levelState.startedAt <= 0) {
-        levelState = { ...levelState, startedAt: performance.now() };
-        waveformLevels.current.set(row.idChStr, levelState);
-      }
-      const fadeElapsed = performance.now() - levelState.startedAt;
-      const fadeProgress =
-        levelState.previousLevel === null || levelState.startedAt <= 0
-          ? levelState.previousLevel === null
-            ? 1
-            : 0
-          : Math.min(fadeElapsed / WAVEFORM_LEVEL_CROSSFADE_MS, 1);
-      const fadeAlpha = equalPowerFade(fadeProgress);
-      const previousTexture =
-        levelState.previousLevel !== null && fadeProgress < 1
-          ? renderWaveformTexture(levelState.previousLevel, false)
-          : null;
-      if (!currentTexture && !previousTexture) return;
-
-      const fadeSprites: WaveformFadeSprites = {
-        baseAlpha: wavAlpha,
-        startedAt: levelState.startedAt,
-      };
-      if (previousTexture) {
-        const previousSprite = new Sprite(previousTexture);
-        previousSprite.y = rowY;
-        previousSprite.alpha = wavAlpha * fadeAlpha.previous;
-        rowContainer.addChild(previousSprite);
-        fadeSprites.previous = previousSprite;
-      }
-      if (currentTexture) {
-        const currentSprite = new Sprite(currentTexture);
-        currentSprite.y = rowY;
-        currentSprite.alpha = previousTexture ? wavAlpha * fadeAlpha.current : wavAlpha;
-        rowContainer.addChild(currentSprite);
-        fadeSprites.current = currentSprite;
-      }
-      if (previousTexture && currentTexture && fadeProgress < 1) {
-        waveformFadeSprites.current.set(row.idChStr, fadeSprites);
-      } else if (currentTexture && levelState.previousLevel !== null) {
-        waveformLevels.current.set(row.idChStr, { ...levelState, previousLevel: null });
-      }
+      const level = waveformLevel(rowMetadata.sampleRate, pxPerSec, devicePixelRatio);
+      transitions.current.draw(
+        row.idChStr,
+        level,
+        rowContainer,
+        rowY,
+        wavAlpha,
+        renderWaveformTexture,
+      );
     });
     visibleRowsKey.current = getVisibleRowsKey();
   });
@@ -611,22 +543,7 @@ function AudioTrackViewport(props: Props) {
       const nextVisibleRowsKey = getVisibleRowsKey();
       if (nextVisibleRowsKey !== visibleRowsKey.current) redrawRows();
       drawLoadingIndicators(timestamp);
-      waveformFadeSprites.current.forEach((fade, idChStr) => {
-        const progress = Math.min(
-          Math.max((timestamp - fade.startedAt) / WAVEFORM_LEVEL_CROSSFADE_MS, 0),
-          1,
-        );
-        const alpha = equalPowerFade(progress);
-        if (fade.previous) fade.previous.alpha = fade.baseAlpha * alpha.previous;
-        if (fade.current) fade.current.alpha = fade.baseAlpha * alpha.current;
-        if (progress < 1) {
-          hasWaveformFade = true;
-        } else {
-          waveformFadeSprites.current.delete(idChStr);
-          const state = waveformLevels.current.get(idChStr);
-          if (state) waveformLevels.current.set(idChStr, { ...state, previousLevel: null });
-        }
-      });
+      hasWaveformFade = transitions.current.advance(timestamp);
       playhead.clear();
       const sec = current.isPlaying ? current.getPlayheadSec() : null;
       const selectedTrackId = current.selectedTrackIds[current.selectedTrackIds.length - 1];
