@@ -1,3 +1,4 @@
+import { timelineGeometry } from "./timelineGeometry";
 import React, { useRef, useCallback, useEffect, useMemo, useState, useLayoutEffect } from "react";
 import { throttle } from "throttle-debounce";
 import useRefs from "@thesia/viewer/hooks/useRefs";
@@ -36,8 +37,6 @@ import {
   MIN_HEIGHT,
   MAX_HEIGHT,
   VERTICAL_AXIS_PADDING,
-  MAX_PX_PER_SEC,
-  FIT_TOLERANCE_SEC,
   DEFAULT_AMP_RANGE,
   BIG_SHIFT_PX,
   SHIFT_PX,
@@ -192,7 +191,8 @@ function MainViewer(props: MainViewerProps) {
   });
 
   const [width, setWidth] = useState(0);
-  const endSec = startSec + width / Math.max(pxPerSec, 1e-8);
+  const timeline = timelineGeometry(width, maxTrackSec, startSec, pxPerSec);
+  const { endSec } = timeline;
 
   const [height, setHeight] = useState(initialPosition?.rowHeight ?? 250);
   const pendingScrollTopRef = useRef<number | null>(null);
@@ -404,60 +404,20 @@ function MainViewer(props: MainViewerProps) {
 
   useEffect(() => () => throttledSetSelectSec.cancel(), [throttledSetSelectSec]);
 
-  const normalizeStartSec = useEvent((_startSec, _pxPerSec, maxEndSec) =>
-    Math.min(Math.max(_startSec, 0), Math.max(maxEndSec - width / Math.max(_pxPerSec, 1e-8), 0)),
+  const normalizeStartSec = useEvent(timeline.normalizeStartSec);
+  const normalizePxPerSec = useEvent(timeline.normalizePxPerSec);
+  const updateLensParams = useEvent((params: OptionalLensParams, turnOffFollowCursor = true) => {
+    if (player.isPlaying && turnOffFollowCursor) needFollowCursor.current = false;
+    const next = timeline.update(params);
+    setStartSec(next.startSec);
+    setPxPerSec(next.pxPerSec);
+    setCanvasIsFit(next.isFit);
+  });
+  const moveLens = useEvent((sec: number, anchorRatio: number) =>
+    updateLensParams(timeline.move(sec, anchorRatio)),
   );
-
-  const normalizePxPerSec = useEvent((_pxPerSec, _startSec) => {
-    if (maxTrackSec - _startSec < 1e-6) {
-      return Math.min(_pxPerSec, MAX_PX_PER_SEC, 1e-8);
-    }
-    return Math.min(
-      Math.max(_pxPerSec, width / (maxTrackSec - _startSec), 1e-8),
-      Math.max(MAX_PX_PER_SEC, width / (maxTrackSec - _startSec)),
-    );
-  });
-
-  const updateLensParams = useEvent(
-    (params: OptionalLensParams, turnOffFollowCursor: boolean = true) => {
-      if (player.isPlaying && turnOffFollowCursor) {
-        needFollowCursor.current = false;
-      }
-      let newStartSec = params.startSec ?? startSec;
-      let newPxPerSec = params.pxPerSec ?? pxPerSec;
-
-      if (newStartSec !== startSec)
-        newStartSec = normalizeStartSec(newStartSec, newPxPerSec, maxTrackSec);
-      if (newPxPerSec !== pxPerSec) newPxPerSec = normalizePxPerSec(newPxPerSec, newStartSec);
-
-      setStartSec(newStartSec);
-      setPxPerSec(newPxPerSec);
-      setCanvasIsFit(
-        newStartSec <= FIT_TOLERANCE_SEC &&
-          width >= (maxTrackSec - FIT_TOLERANCE_SEC) * newPxPerSec,
-      );
-    },
-  );
-
-  const moveLens = useEvent((sec: number, anchorRatio: number) => {
-    const lensDurationSec = width / pxPerSec;
-    updateLensParams({ startSec: sec - lensDurationSec * anchorRatio });
-  });
-
-  const resizeLensLeft = useEvent((sec: number) => {
-    const newStartSec = normalizeStartSec(sec, MAX_PX_PER_SEC, endSec);
-    const newPxPerSec = normalizePxPerSec(
-      width / Math.max(endSec - newStartSec, 1e-8),
-      newStartSec,
-    );
-
-    updateLensParams({ startSec: newStartSec, pxPerSec: newPxPerSec });
-  });
-
-  const resizeLensRight = useEvent((sec: number) => {
-    const newPxPerSec = normalizePxPerSec(width / Math.max(sec - startSec, 0), startSec);
-    updateLensParams({ pxPerSec: newPxPerSec });
-  });
+  const resizeLensLeft = useEvent((sec: number) => updateLensParams(timeline.resizeLeft(sec)));
+  const resizeLensRight = useEvent((sec: number) => updateLensParams(timeline.resizeRight(sec)));
 
   const calcZoomedHeight = useEvent((baseHeight: number, delta: number) => {
     return Math.round(Math.min(Math.max(baseHeight + delta, MIN_HEIGHT), MAX_HEIGHT));
@@ -599,14 +559,7 @@ function MainViewer(props: MainViewerProps) {
 
     switch (action.kind) {
       case "timeZoom": {
-        const newPxPerSec = normalizePxPerSec(pxPerSec * action.factor, 0);
-        const cursorX = e.clientX - anImgBoundngRect.left;
-        const newStartSec = normalizeStartSec(
-          startSec + cursorX / pxPerSec - cursorX / newPxPerSec,
-          newPxPerSec,
-          maxTrackSec,
-        );
-        updateLensParams({ startSec: newStartSec, pxPerSec: newPxPerSec });
+        updateLensParams(timeline.zoomAt(action.factor, e.clientX - anImgBoundngRect.left));
         break;
       }
       case "heightZoom":
@@ -1001,15 +954,10 @@ function MainViewer(props: MainViewerProps) {
 
   // set LensParams when track list, width, or canvasIsFit change
   const setLensParamsForFitCanvas = useEvent((newWidth: number, _CanvasIsFit: boolean) => {
-    const newStartSec =
-      prevTrackCountRef.current === 0 || _CanvasIsFit
-        ? 0
-        : normalizeStartSec(startSec, pxPerSec, maxTrackSec);
-    const newPxPerSec =
-      prevTrackCountRef.current === 0 || _CanvasIsFit
-        ? newWidth / Math.max(maxTrackSec, 1e-8)
-        : normalizePxPerSec(pxPerSec, newStartSec);
-    updateLensParams({ startSec: newStartSec, pxPerSec: newPxPerSec }, false);
+    updateLensParams(
+      timeline.fit(newWidth, prevTrackCountRef.current === 0 || _CanvasIsFit),
+      false,
+    );
   });
 
   // Offline rows can scroll before a retry provides a duration for the timeline.
