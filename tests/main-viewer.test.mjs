@@ -168,3 +168,36 @@ test("midpoints, drop gaps and cancellation keep mixed channel rows in order", a
   render().actions.drop(["sample.wav"], 135);
   assert.deepEqual(drops, [[["sample.wav"], 1]]);
 });
+
+test("vertical zoom anchors gaps, pending heights and points below the final row", async () => {
+  const { buildRows, scrollAtCursor, scrollAtCenter, TRACK_HEADER_HEIGHT } = await loadModule(
+    "packages/viewer/src/prototypes/MainViewer/rowGeometry.ts",
+    {
+      "@thesia/viewer/prototypes/constants/tracks": await loadModule(
+        "packages/viewer/src/prototypes/constants/tracks.ts",
+        {},
+      ),
+    },
+  );
+  const rows = buildRows(
+    [1, -1, 2],
+    new Map([
+      [1, ["1_0"]],
+      [2, ["2_0", "2_1"]],
+    ]),
+    250,
+    2,
+  );
+  assert.deepEqual(
+    rows.map((row) => row.hidden),
+    [false, true, true],
+  );
+  const at = (y, base = 250) =>
+    scrollAtCursor(rows, 250, base, base + 50, y + TRACK_HEADER_HEIGHT, 0);
+  assert.equal(at(255), 50);
+  assert.equal(at(385), 75);
+  assert.equal(at(770), 150);
+  assert.equal(at(460, 300), 75);
+  assert.equal(scrollAtCenter(rows, 250, 250, 300, 770, 0), 75);
+  assert.equal(scrollAtCenter([], 250, 250, 300, 770, 0), null);
+});

@@ -1,10 +1,18 @@
+import {
+  buildRows,
+  displayRows,
+  isAudioRow,
+  scrollAtCursor,
+  scrollAtCenter,
+  FILE_DROP_INDICATOR_HEIGHT,
+  TRACK_HEADER_HEIGHT,
+} from "./rowGeometry";
 import { timelineGeometry } from "./timelineGeometry";
 import React, { useRef, useCallback, useEffect, useMemo, useState, useLayoutEffect } from "react";
 import { throttle } from "throttle-debounce";
 import useRefs from "@thesia/viewer/hooks/useRefs";
 import AudioTrackViewport, {
   AudioTrackViewportRect,
-  AudioTrackViewportRow,
 } from "@thesia/viewer/modules/AudioTrackViewport";
 import SplitView from "../../modules/SplitView";
 import useAxisMarkers from "@thesia/viewer/hooks/useAxisMarkers";
@@ -115,16 +123,7 @@ type MainViewerProps = ViewerBindings & {
   finishRefreshTracks?: () => void;
 };
 
-const FILE_DROP_INDICATOR_HEIGHT = 10;
-const TRACK_HEADER_HEIGHT = TIME_CANVAS_HEIGHT + TINY_MARGIN;
 const OVERVIEW_TRACK_BORDER_WIDTH = 2;
-
-type LayoutRow = Omit<AudioTrackViewportRow, "idChStr"> & { idChStr: string | null };
-
-// A saved file with no audio still occupies one row for its error and retry actions.
-function displayRows(channels: IdChArr | undefined) {
-  return channels?.length === 0 ? [null] : channels;
-}
 
 function MainViewer(props: MainViewerProps) {
   const {
@@ -258,30 +257,11 @@ function MainViewer(props: MainViewerProps) {
   });
 
   const getIdChArr = useEvent(() => Array.from(trackIdChMap.values()).flat());
-  const layoutRows = useMemo(() => {
-    let top = 0;
-    const rows: LayoutRow[] = [];
-    trackIdsWithFileDropIndicator.forEach((trackId) => {
-      if (trackId === -1) {
-        top += FILE_DROP_INDICATOR_HEIGHT;
-        return;
-      }
-      displayRows(trackIdChMap.get(trackId))?.forEach((idChStr) => {
-        rows.push({
-          idChStr,
-          trackId,
-          top,
-          hidden: trackId === draggingTrackId,
-        });
-        top += height;
-      });
-    });
-    return rows;
-  }, [draggingTrackId, height, trackIdChMap, trackIdsWithFileDropIndicator]);
-  const audioViewportRows = useMemo(
-    () => layoutRows.filter((row): row is AudioTrackViewportRow => row.idChStr !== null),
-    [layoutRows],
+  const layoutRows = useMemo(
+    () => buildRows(trackIdsWithFileDropIndicator, trackIdChMap, height, draggingTrackId),
+    [draggingTrackId, height, trackIdChMap, trackIdsWithFileDropIndicator],
   );
+  const audioViewportRows = useMemo(() => layoutRows.filter(isAudioRow), [layoutRows]);
   const overviewTrackOutline = useMemo(() => {
     if (overviewTrackId === null) return null;
     const rows = audioViewportRows.filter(({ trackId }) => trackId === overviewTrackId);
@@ -441,55 +421,19 @@ function MainViewer(props: MainViewerProps) {
     if (logicalScrollTopRef.current !== null) return logicalScrollTopRef.current;
     return splitViewElem.current?.scrollTop() ?? 0;
   });
-  const getRowTopAtHeight = useEvent((row: LayoutRow, rowIndex: number, rowHeight: number) => {
-    return row.top + rowIndex * (rowHeight - height);
-  });
-
-  const calcScrollTopAtCursor = useEvent(
-    (baseHeight: number, newHeight: number, cursorClientY: number) => {
-      const splitView = splitViewElem.current;
-      const splitViewRect = splitView?.getBoundingClientRect();
-      if (!splitView || !splitViewRect || layoutRows.length === 0) return null;
-
-      const cursorY = cursorClientY - splitViewRect.y;
-      const scrollTopForZoom = getPendingNativeScrollTop();
-      const contentY = scrollTopForZoom + cursorY - TRACK_HEADER_HEIGHT;
-      const lastRowIndex = layoutRows.length - 1;
-      let newContentY = 0;
-      let foundAnchor = false;
-
-      for (let rowIndex = 0; rowIndex < layoutRows.length; rowIndex += 1) {
-        const row = layoutRows[rowIndex];
-        const rowTop = getRowTopAtHeight(row, rowIndex, baseHeight);
-        const newRowTop = getRowTopAtHeight(row, rowIndex, newHeight);
-        if (contentY < rowTop) {
-          newContentY = newRowTop + (contentY - rowTop);
-          foundAnchor = true;
-          break;
-        }
-        if (contentY <= rowTop + baseHeight) {
-          const offsetRatio = (contentY - rowTop) / Math.max(baseHeight, 1e-8);
-          newContentY = newRowTop + offsetRatio * newHeight;
-          foundAnchor = true;
-          break;
-        }
-      }
-
-      if (!foundAnchor) {
-        const row = layoutRows[lastRowIndex];
-        const rowBottom = getRowTopAtHeight(row, lastRowIndex, baseHeight) + baseHeight;
-        const newRowTop = getRowTopAtHeight(row, lastRowIndex, newHeight);
-        newContentY = newRowTop + newHeight + (contentY - rowBottom);
-      }
-
-      return TRACK_HEADER_HEIGHT + newContentY - cursorY;
-    },
-  );
-
   const zoomHeightAtCursor = useEvent((factor: number, cursorClientY: number) => {
     const baseHeight = pendingHeightRef.current ?? height;
     const newHeight = calcZoomedHeight(baseHeight, (factor - 1) * baseHeight);
-    const newScrollTop = calcScrollTopAtCursor(baseHeight, newHeight, cursorClientY);
+    const rect = splitViewElem.current?.getBoundingClientRect();
+    if (!rect || !layoutRows.length) return;
+    const newScrollTop = scrollAtCursor(
+      layoutRows,
+      height,
+      baseHeight,
+      newHeight,
+      cursorClientY - rect.y,
+      getPendingNativeScrollTop(),
+    );
     if (newScrollTop === null) return;
     updateHeightAndScrollTop(baseHeight, newHeight, newScrollTop);
   });
@@ -675,26 +619,6 @@ function MainViewer(props: MainViewerProps) {
     [pxPerSec, startSec, trackIds, updateLensParams],
   );
 
-  const calcScrollTopBySelectedTracks = useEvent((baseHeight: number, newHeight: number) => {
-    if (splitViewElem.current === null) return null;
-    const splitViewHeight =
-      (splitViewElem.current.getBoundingClientRect()?.height ?? 0) - TRACK_HEADER_HEIGHT;
-    const contentMiddle = getPendingNativeScrollTop() + splitViewHeight / 2;
-    const rowIndex = layoutRows.findIndex(
-      (row, index) => contentMiddle < getRowTopAtHeight(row, index, baseHeight) + baseHeight,
-    );
-    const safeRowIndex =
-      rowIndex === -1 ? Math.max(layoutRows.length - 1, 0) : Math.max(rowIndex, 0);
-    const row = layoutRows[safeRowIndex];
-    if (!row) return null;
-
-    const rowTop = getRowTopAtHeight(row, safeRowIndex, baseHeight);
-    const offsetInRow = contentMiddle - rowTop;
-    const newOffsetInRow = (offsetInRow / Math.max(baseHeight, 1e-8)) * newHeight;
-
-    const newContentMiddle = getRowTopAtHeight(row, safeRowIndex, newHeight) + newOffsetInRow;
-    return newContentMiddle - splitViewHeight / 2;
-  });
   const zoomHeightAndScrollToSelectedTrack = (isZoomOut: boolean) => {
     if (trackIds.length === 0) return;
 
@@ -702,7 +626,17 @@ function MainViewer(props: MainViewerProps) {
     let delta = 2 ** (Math.floor(Math.log2(baseHeight)) - 1.2);
     if (isZoomOut) delta = -delta;
     const newHeight = calcZoomedHeight(baseHeight, delta);
-    const newScrollTop = calcScrollTopBySelectedTracks(baseHeight, newHeight);
+    if (splitViewElem.current === null) return;
+    const splitViewHeight =
+      (splitViewElem.current.getBoundingClientRect()?.height ?? 0) - TRACK_HEADER_HEIGHT;
+    const newScrollTop = scrollAtCenter(
+      layoutRows,
+      height,
+      baseHeight,
+      newHeight,
+      splitViewHeight,
+      getPendingNativeScrollTop(),
+    );
     if (newScrollTop === null) return;
     updateHeightAndScrollTop(baseHeight, newHeight, newScrollTop);
   };
