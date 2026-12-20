@@ -1,3 +1,4 @@
+import { usePlaybackFollow } from "./usePlaybackFollow";
 import { useViewerAxes } from "./useViewerAxes";
 import { useTrackDrag } from "./useTrackDrag";
 import { useVerticalScroll, useScrollCorrection } from "./useVerticalScroll";
@@ -18,7 +19,6 @@ import AudioTrackViewport, {
   AudioTrackViewportRect,
 } from "@thesia/viewer/modules/AudioTrackViewport";
 import SplitView from "../../modules/SplitView";
-import usePlaybackFrame from "../../hooks/usePlaybackFrame";
 import useEvent from "react-use-event-hook";
 import { useHotkeys } from "react-hotkeys-hook";
 import type { FreqScale, TimelinePosition } from "../../api/host";
@@ -158,7 +158,6 @@ function MainViewer(props: MainViewerProps) {
 
   const [startSec, setStartSec] = useState<number>(0);
   const [pxPerSec, setPxPerSec] = useState<number>(100);
-  const prevSelectSecRef = useRef(initialPosition?.cursorSec ?? 0);
   const [canvasIsFit, setCanvasIsFit] = useState<boolean>(true);
   const [requestedHzRange, setHzRange] = useState<[number, number]>([
     initialPosition?.hzRange?.[0] ?? 0,
@@ -623,30 +622,14 @@ function MainViewer(props: MainViewerProps) {
   useScrollCorrection(height, scroll);
 
   const cursorSec = props.cursorSec;
-  usePlaybackFrame(!!player.isPlaying, cursorSec, () => {
-    const selectSec = player.selectSecRef.current ?? 0;
-    if (player.isPlaying) {
-      if (
-        needFollowCursor.current &&
-        player.positionSecRef?.current != null &&
-        (endSec < player.positionSecRef?.current || startSec > player.positionSecRef?.current)
-      ) {
-        updateLensParams({ startSec: player.positionSecRef?.current }, false);
-      }
-    } else {
-      needFollowCursor.current = true;
-      const diff = selectSec - prevSelectSecRef.current;
-      if (Math.abs(diff) > 1e-6 && (endSec < selectSec || startSec > selectSec)) {
-        let newStartSec = startSec + diff;
-        const newEndSec = endSec + diff;
-
-        if (newEndSec < selectSec || newStartSec > selectSec)
-          newStartSec = selectSec - width / pxPerSec / 2;
-        updateLensParams({ startSec: newStartSec }, false);
-      }
-    }
-    prevSelectSecRef.current = selectSec;
-  });
+  usePlaybackFollow(
+    player,
+    cursorSec,
+    needFollowCursor,
+    initialPosition?.cursorSec,
+    { startSec, endSec, width, pxPerSec },
+    updateLensParams,
+  );
 
   // locator
   const getTimeAxisBoundingLeftWidthTop = useEvent(() => {
