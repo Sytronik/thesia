@@ -1,8 +1,9 @@
-import * as vscode from "vscode";
-import { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
-import { readFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { basename, extname, join } from "node:path";
+import * as vscode from "vscode";
+import { rm } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { UploadManager } from "./uploads";
+import { basename } from "node:path";
 import { execute, openSession, type TrackResponse } from "./addon";
 import { performance } from "node:perf_hooks";
 import type { AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
@@ -10,7 +11,6 @@ import {
   MAX_TILE_REQUESTS,
   VIEWER_ACTIONS,
   type ViewerAction,
-  UPLOAD_CHUNK_BYTES,
   type HostMessage,
   type ImportError,
   type NapiOperation,
@@ -32,21 +32,12 @@ import {
   type WorkspaceSession,
 } from "./workspaceSession";
 
-type Upload = {
-  directory: string;
-  path: string;
-  name: string;
-  size: number;
-  received: number;
-  file: FileHandle;
-};
-
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 class ThesiaPanel implements vscode.Disposable {
   readonly #tracks = new Map<string, AudioTrack>();
   readonly #tempTracks = new Map<number, string>();
-  readonly #uploads = new Map<string, Upload>();
+  readonly #uploads = new UploadManager();
   readonly #errors: ImportError[] = [];
   readonly #reloadErrors: Record<number, string> = {};
   readonly #startedAt = performance.now();
@@ -87,7 +78,7 @@ class ThesiaPanel implements vscode.Disposable {
     });
     panel.onDidChangeViewState(() => {
       if (!panel.visible) {
-        void this.#cancelUploads().catch((error) => output.appendLine(errorText(error)));
+        void this.#uploads.cancelAll().catch((error) => output.appendLine(errorText(error)));
       } else {
         this.#publish();
       }
@@ -332,84 +323,27 @@ class ThesiaPanel implements vscode.Disposable {
           choice === "Upload" && !this.#closed && this.panel.visible && this.#client === client
         );
       }
-      case "uploadStart": {
-        if (
-          this.#uploads.has(request.upload) ||
-          !Number.isSafeInteger(request.size) ||
-          request.size <= 0
-        ) {
-          throw new Error("Invalid audio upload.");
-        }
-        const directory = await mkdtemp(join(tmpdir(), "thesia-"));
-        const path = join(directory, `audio${extname(basename(request.name))}`);
-        try {
-          const file = await open(path, "wx", 0o600);
-          if (this.#closed || !this.panel.visible || this.#client !== client) {
-            await file.close();
-            throw new Error("The upload was cancelled.");
-          }
-          this.#uploads.set(request.upload, {
-            directory,
-            path,
-            name: request.name,
-            file,
-            size: request.size,
-            received: 0,
-          });
-        } catch (error) {
-          await rm(directory, { recursive: true, force: true });
-          throw error;
-        }
-        return;
-      }
-      case "uploadChunk": {
-        const upload = this.#uploads.get(request.upload);
-        if (!upload) throw new Error("Upload cancelled.");
-        try {
-          if (request.base64.length > Math.ceil(UPLOAD_CHUNK_BYTES / 3) * 4)
-            throw new Error("Upload chunk is too large.");
-          const chunk = Buffer.from(request.base64, "base64");
-          if (chunk.length > UPLOAD_CHUNK_BYTES || upload.received + chunk.length > upload.size) {
-            throw new Error("Invalid upload size.");
-          }
-          let offset = 0;
-          while (offset < chunk.length) {
-            const { bytesWritten } = await upload.file.write(chunk, offset, chunk.length - offset);
-            if (!bytesWritten) throw new Error("The upload could not be written.");
-            offset += bytesWritten;
-          }
-          upload.received += chunk.length;
-        } catch (error) {
-          await this.#cancelUpload(request.upload);
-          throw error;
-        }
-        return;
-      }
-      case "uploadFinish": {
-        const upload = this.#uploads.get(request.upload);
-        if (!upload) throw new Error("Upload cancelled.");
-        this.#uploads.delete(request.upload);
-        let imported = false;
-        try {
-          await upload.file.close();
-          if (upload.received !== upload.size) throw new Error("Upload is incomplete.");
-          return await this.#enqueue(async () => {
-            const id = await this.#add(
+      case "uploadStart":
+        return this.#uploads.start(
+          request,
+          () => !this.#closed && this.panel.visible && this.#client === client,
+        );
+      case "uploadChunk":
+        return this.#uploads.chunk(request);
+      case "uploadFinish":
+        return this.#uploads.finish(request.upload, (upload) =>
+          this.#enqueue(() =>
+            this.#add(
               `upload:${request.upload}`,
               upload.path,
               upload.name,
               `Uploaded from this computer · ${upload.name}`,
               upload.directory,
-            );
-            imported = id !== undefined;
-            return id;
-          });
-        } finally {
-          if (!imported) await rm(upload.directory, { recursive: true, force: true });
-        }
-      }
+            ),
+          ),
+        );
       case "uploadCancel":
-        await this.#cancelUpload(request.upload);
+        await this.#uploads.cancel(request.upload);
         return;
       case "ignoreReloadError":
         if (!this.#hasChannel(request.id)) return;
@@ -513,21 +447,6 @@ class ThesiaPanel implements vscode.Disposable {
     }
   }
 
-  async #cancelUpload(key: string) {
-    const upload = this.#uploads.get(key);
-    if (!upload) return;
-    this.#uploads.delete(key);
-    try {
-      await upload.file.close();
-    } finally {
-      await rm(upload.directory, { recursive: true, force: true });
-    }
-  }
-
-  async #cancelUploads() {
-    await Promise.all([...this.#uploads.keys()].map((key) => this.#cancelUpload(key)));
-  }
-
   #logMetrics() {
     const rssMiB = process.memoryUsage().rss / 1024 ** 2;
     this.output.appendLine(
@@ -543,7 +462,7 @@ class ThesiaPanel implements vscode.Disposable {
     this.#napi?.close();
     this.#napi = undefined;
     void Promise.all([
-      this.#cancelUploads(),
+      this.#uploads.cancelAll(),
       this.#mutations.then(() =>
         Promise.all(
           [...this.#tempTracks.values()].map((directory) =>
