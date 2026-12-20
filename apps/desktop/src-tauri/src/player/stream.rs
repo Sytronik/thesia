@@ -674,6 +674,77 @@ mod tests {
     }
 
     #[test]
+    fn output_formats_preserve_clipping_and_trailing_silence() {
+        fn render<T: Sample>(convert: fn(f32) -> T) -> [T; 4] {
+            let shared = SharedPlayback::default();
+            let mut track = playback(vec![-1.5, 0.0, 0.5], 1);
+            track.is_playing = true;
+            *shared.data.lock() = track;
+            let mut data = [convert(0.25); 4];
+            fill_output(
+                &mut data,
+                1,
+                48_000,
+                &shared,
+                &mut RenderState::default(),
+                convert,
+            );
+            assert!(shared.take_track_end());
+            assert!(!shared.take_track_end());
+            data
+        }
+
+        assert_eq!(render(std::convert::identity), [-1., 0., 0.5, 0.]);
+        assert_eq!(render(i16::from_sample), [i16::MIN, 0, 16384, 0]);
+        assert_eq!(render(u16::from_sample), [0, 32768, 49152, 32768]);
+        assert_eq!(
+            render(cpal::I24::from_sample).map(|x| x.inner()),
+            [-8388608, 0, 4194304, 0]
+        );
+        assert_eq!(
+            render(cpal::U24::from_sample).map(|x| x.inner()),
+            [0, 8388608, 12582912, 8388608]
+        );
+    }
+
+    #[test]
+    fn resampling_advances_in_source_frames_and_discards_buffered_audio_on_seek() {
+        let shared = SharedPlayback::default();
+        let mut track = playback(vec![0.5; 8192], 1);
+        track.samples[4096..].fill(-0.5);
+        track.is_playing = true;
+        *shared.data.lock() = track;
+        let mut state = RenderState::default();
+        let mut data = [0.; 256];
+        fill_output(
+            &mut data,
+            1,
+            24_000,
+            &shared,
+            &mut state,
+            std::convert::identity,
+        );
+        assert!(data[255] > 0.4);
+        {
+            let mut track = shared.data.lock();
+            assert_eq!(track.position_frame, 512.);
+            track.position_frame = 4096.;
+            track.cursor_version += 1;
+        }
+        fill_output(
+            &mut data,
+            1,
+            24_000,
+            &shared,
+            &mut state,
+            std::convert::identity,
+        );
+        assert!(data[255] < -0.4);
+        assert_eq!(shared.data.lock().position_frame, 4608.);
+        assert!(!shared.take_track_end());
+    }
+
+    #[test]
     fn source_sample_for_output_maps_channel_layouts() {
         let mono = playback(vec![0.25], 1);
         assert_eq!(source_sample_for_output(&mono, 0, 0, 2), 0.25);
