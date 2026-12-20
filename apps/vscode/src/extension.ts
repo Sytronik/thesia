@@ -269,6 +269,87 @@ class ThesiaPanel implements vscode.Disposable {
     return false;
   }
 
+  async #reloadTrack(request: Extract<Request, { kind: "reload" }>) {
+    await this.#scheduler.enqueue(async () => {
+      const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
+      if (!entry) return;
+      try {
+        await this.#reload(...entry);
+      } catch (error) {
+        this.#reloadErrors[request.id] = errorText(error);
+      }
+    });
+  }
+
+  async #removeTrack(request: Extract<Request, { kind: "remove" }>) {
+    await this.#scheduler.enqueue(async () => {
+      const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
+      if (!entry) return;
+      if (entry[1].channels) await this.#execute(request);
+      this.#tracks.delete(entry[0]);
+      delete this.#reloadErrors[request.id];
+      this.#revision += 1;
+      const directory = this.#tempTracks.get(request.id);
+      if (directory) {
+        await rm(directory, { recursive: true, force: true });
+        this.#tempTracks.delete(request.id);
+      } else {
+        await this.#saveSession();
+      }
+    });
+  }
+
+  async #configure(request: Extract<Request, { kind: "config" }>) {
+    const affectsAudio =
+      request.commonNormalize !== undefined || request.commonGuardClipping !== undefined;
+    await this.#scheduler.enqueue(async () => {
+      const config = mergeUserSettings(this.#userSettings, request);
+      validateUserSettings(config);
+      if (request.specSetting || request.dBRange !== undefined || affectsAudio) {
+        await this.#execute({ kind: "config", ...config });
+        if (affectsAudio) {
+          for (const track of this.#tracks.values()) track.audioRevision++;
+        }
+        this.#revision += 1;
+      }
+      this.#userSettings = config;
+      await this.settingsStore.update(request);
+    }, affectsAudio);
+  }
+
+  async #read(
+    request: Extract<
+      Request,
+      { kind: "analysisBounds" | "playbackChunk" | "limiterGain" | "summary" | "metadata" }
+    >,
+    client: string,
+  ) {
+    await this.#scheduler.barrier(request.kind === "playbackChunk");
+    if (this.#closed || !this.panel.visible || this.#client !== client) return null;
+    // A read queued before a removal can resume after the track has gone.
+    if (
+      "id" in request &&
+      !this.#hasChannel(request.id, "channel" in request ? request.channel : 0)
+    )
+      return null;
+    return this.#execute(request);
+  }
+
+  async #tile(request: Extract<Request, { kind: "waveform" | "spectrogram" }>, client: string) {
+    return this.#scheduler.tile(async (start) => {
+      if (this.#closed || !this.panel.visible || this.#client !== client) return null;
+      if (!this.#hasChannel(request.id, request.channel)) return null;
+      const tile = await this.#execute(request);
+      if (tile instanceof ArrayBuffer && this.panel.visible && this.#client === client) {
+        this.#tileBytes += tile.byteLength;
+        this.#tileCount += 1;
+        this.#tileLatency += performance.now() - start;
+        if (this.#tileCount % 32 === 0) this.#logMetrics();
+      }
+      return tile;
+    });
+  }
+
   async #dispatch(request: Request, client: string) {
     switch (request.kind) {
       case "ready":
@@ -331,75 +412,20 @@ class ThesiaPanel implements vscode.Disposable {
         this.#publish();
         return;
       case "reload":
-        await this.#scheduler.enqueue(async () => {
-          const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
-          if (entry) await this.#reload(...entry);
-        });
-        return;
+        return this.#reloadTrack(request);
       case "remove":
-        await this.#scheduler.enqueue(async () => {
-          const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
-          if (!entry) return;
-          if (entry[1].channels) await this.#execute(request);
-          this.#tracks.delete(entry[0]);
-          delete this.#reloadErrors[request.id];
-          this.#revision += 1;
-          const directory = this.#tempTracks.get(request.id);
-          if (directory) {
-            await rm(directory, { recursive: true, force: true });
-            this.#tempTracks.delete(request.id);
-          } else {
-            await this.#saveSession();
-          }
-        });
-        return;
-      case "config": {
-        const affectsAudio =
-          request.commonNormalize !== undefined || request.commonGuardClipping !== undefined;
-        await this.#scheduler.enqueue(async () => {
-          const config = mergeUserSettings(this.#userSettings, request);
-          validateUserSettings(config);
-          if (request.specSetting || request.dBRange !== undefined || affectsAudio) {
-            await this.#execute({ kind: "config", ...config });
-            if (affectsAudio) {
-              for (const track of this.#tracks.values()) track.audioRevision++;
-            }
-            this.#revision += 1;
-          }
-          this.#userSettings = config;
-          await this.settingsStore.update(request);
-        }, affectsAudio);
-        return;
-      }
+        return this.#removeTrack(request);
+      case "config":
+        return this.#configure(request);
       case "analysisBounds":
       case "playbackChunk":
       case "limiterGain":
       case "summary":
       case "metadata":
-        await this.#scheduler.barrier(request.kind === "playbackChunk");
-        if (this.#closed || !this.panel.visible || this.#client !== client) return null;
-        // A read queued before a removal can resume after the track has gone.
-        if (
-          "id" in request &&
-          !this.#hasChannel(request.id, "channel" in request ? request.channel : 0)
-        )
-          return null;
-        return this.#execute(request);
+        return this.#read(request, client);
       case "waveform":
-      case "spectrogram": {
-        return this.#scheduler.tile(async (start) => {
-          if (this.#closed || !this.panel.visible || this.#client !== client) return null;
-          if (!this.#hasChannel(request.id, request.channel)) return null;
-          const tile = await this.#execute(request);
-          if (tile instanceof ArrayBuffer && this.panel.visible && this.#client === client) {
-            this.#tileBytes += tile.byteLength;
-            this.#tileCount += 1;
-            this.#tileLatency += performance.now() - start;
-            if (this.#tileCount % 32 === 0) this.#logMetrics();
-          }
-          return tile;
-        });
-      }
+      case "spectrogram":
+        return this.#tile(request, client);
       case "tileTiming":
         this.output.appendLine(
           `Webview tile round trip: ${(request.milliseconds / request.count).toFixed(1)} ms mean across ${request.count} replies.`,
@@ -415,6 +441,7 @@ class ThesiaPanel implements vscode.Disposable {
         }
         return;
     }
+    request satisfies never;
   }
 
   #logMetrics() {
