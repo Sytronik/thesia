@@ -1,3 +1,4 @@
+import { useTimelinePosition } from "./useTimelinePosition";
 import { usePlaybackFollow } from "./usePlaybackFollow";
 import { useViewerAxes } from "./useViewerAxes";
 import { useTrackDrag } from "./useTrackDrag";
@@ -12,7 +13,7 @@ import {
   TRACK_HEADER_HEIGHT,
 } from "./rowGeometry";
 import { timelineGeometry } from "./timelineGeometry";
-import React, { useRef, useCallback, useEffect, useMemo, useState, useLayoutEffect } from "react";
+import React, { useRef, useCallback, useEffect, useMemo, useState } from "react";
 import { throttle } from "throttle-debounce";
 import useRefs from "@thesia/viewer/hooks/useRefs";
 import AudioTrackViewport, {
@@ -154,7 +155,6 @@ function MainViewer(props: MainViewerProps) {
   } = props;
 
   const mainViewerElem = useRef<HTMLDivElement | null>(null);
-  const prevTrackCountRef = useRef<number>(0);
 
   const [startSec, setStartSec] = useState<number>(0);
   const [pxPerSec, setPxPerSec] = useState<number>(100);
@@ -730,65 +730,23 @@ function MainViewer(props: MainViewerProps) {
     }
   }, [selectedTrackIds, selectionIsAdded, reducerForTrackInfoElemRange]);
 
-  // set LensParams when track list, width, or canvasIsFit change
-  const setLensParamsForFitCanvas = useEvent((newWidth: number, _CanvasIsFit: boolean) => {
-    updateLensParams(
-      timeline.fit(newWidth, prevTrackCountRef.current === 0 || _CanvasIsFit),
-      false,
-    );
-  });
-
-  // Offline rows can scroll before a retry provides a duration for the timeline.
-  const initialScrollTop = useRef(initialPosition?.scrollTop);
-  useLayoutEffect(() => {
-    if (width <= 0 || isLoading || initialScrollTop.current === undefined) return;
-    applyVerticalZoomScrollTop(initialScrollTop.current);
-    initialScrollTop.current = undefined;
-  }, [width, isLoading, applyVerticalZoomScrollTop]);
-
-  const timelineRestored = useRef(!initialPosition);
-  useLayoutEffect(() => {
-    if (width <= 0) return;
-    if (!timelineRestored.current && initialPosition) {
-      if (isLoading || (trackIds.length > 0 && maxTrackSec === 0)) return;
-      if (maxTrackSec > 0) {
-        const scale = normalizePxPerSec((width * initialPosition.zoom) / maxTrackSec, 0);
-        updateLensParams({
-          startSec: normalizeStartSec(initialPosition.startSec, scale, maxTrackSec),
-          pxPerSec: scale,
-        });
-      }
-      timelineRestored.current = true;
-    } else if (trackIds.length > 0 && maxTrackSec > 0) {
-      setLensParamsForFitCanvas(width, canvasIsFit);
-    }
-    prevTrackCountRef.current = trackIds.length;
-  }, [
+  useTimelinePosition({
+    timeline,
     trackIds,
     width,
-    setLensParamsForFitCanvas,
-    canvasIsFit,
     maxTrackSec,
+    canvasIsFit,
     isLoading,
     initialPosition,
-    normalizePxPerSec,
-    normalizeStartSec,
     updateLensParams,
-  ]);
-
-  useEffect(() => {
-    if (!timelineRestored.current || !width || !maxTrackSec) return;
-    onPosition?.({
-      ampRange,
-      hzRange: [
-        requestedHzRange[0],
-        Number.isFinite(requestedHzRange[1]) ? requestedHzRange[1] : null,
-      ],
-      startSec,
-      zoom: Math.max(1, (pxPerSec * maxTrackSec) / width),
-      rowHeight: height,
-    });
-  }, [ampRange, requestedHzRange, width, maxTrackSec, startSec, pxPerSec, height, onPosition]);
+    applyVerticalZoomScrollTop,
+    ampRange,
+    requestedHzRange,
+    startSec,
+    pxPerSec,
+    height,
+    onPosition,
+  });
 
   useEffect(() => {
     if (needsRefresh) finishRefreshTracks?.();
