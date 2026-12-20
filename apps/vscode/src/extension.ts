@@ -3,9 +3,9 @@ import { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
-import { createRequire } from "node:module";
+import { execute, openSession, type TrackResponse } from "./addon";
 import { performance } from "node:perf_hooks";
-import type { UserSettings, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
+import type { AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
 import {
   MAX_TILE_REQUESTS,
   VIEWER_ACTIONS,
@@ -32,43 +32,6 @@ import {
   type WorkspaceSession,
 } from "./workspaceSession";
 
-const napiOperationKinds = {
-  add: "addTrack",
-  remove: "removeTrack",
-  reload: "reloadTrack",
-  summary: "getTrackSummary",
-  limiterGain: "getLimiterGain",
-  analysisBounds: "getAnalysisBounds",
-  metadata: "getMetadata",
-  playbackChunk: "getPlaybackChunk",
-  waveform: "getWaveform",
-  spectrogram: "getSpectrogram",
-} as const satisfies Record<Exclude<NapiOperation["kind"], "config">, string>;
-
-function toNapiOperation(operation: NapiOperation, current: UserSettings) {
-  if (operation.kind === "config") {
-    return {
-      kind: "setUserSettings" as const,
-      specSetting: operation.specSetting,
-      dBRange: operation.dBRange,
-      commonNormalize:
-        operation.commonNormalize !== current.commonNormalize
-          ? operation.commonNormalize
-          : undefined,
-      commonGuardClipping:
-        operation.commonGuardClipping !== current.commonGuardClipping
-          ? operation.commonGuardClipping
-          : undefined,
-    };
-  }
-  return { ...operation, kind: napiOperationKinds[operation.kind] };
-}
-
-interface NapiSession {
-  execute(operation: ReturnType<typeof toNapiOperation>): Promise<string | Buffer>;
-  close(): void;
-}
-
 type Upload = {
   directory: string;
   path: string;
@@ -87,7 +50,7 @@ class ThesiaPanel implements vscode.Disposable {
   readonly #errors: ImportError[] = [];
   readonly #reloadErrors: Record<number, string> = {};
   readonly #startedAt = performance.now();
-  #napi: NapiSession | undefined;
+  #napi: ReturnType<typeof openSession> | undefined;
   #resolveReady!: (error: string | null) => void;
   readonly #ready = new Promise<string | null>((resolve) => {
     this.#resolveReady = resolve;
@@ -265,10 +228,7 @@ class ThesiaPanel implements vscode.Disposable {
   async #add(key: string, path: string, name: string, source: string, directory?: string) {
     if (this.#tracks.has(key)) return;
     const id = this.#nextId++;
-    const track = (await this.#execute({ kind: "add", id, path })) as Pick<
-      AudioTrack,
-      "channels" | "duration" | "sampleRate"
-    >;
+    const track = (await this.#execute({ kind: "add", id, path })) as TrackResponse;
     if (this.#closed) return;
     this.#tracks.set(key, { ...track, id, name, source, audioRevision: 0 });
     if (directory) this.#tempTracks.set(id, directory);
@@ -283,7 +243,7 @@ class ThesiaPanel implements vscode.Disposable {
       // A failed restore has no native track to reload. Reuse its ID on retry.
       const data = (await this.#execute(
         track.channels ? { kind: "reload", id } : { kind: "add", id, path: track.source },
-      )) as Pick<AudioTrack, "channels" | "duration" | "sampleRate">;
+      )) as TrackResponse;
       if (this.#closed) return;
       this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
       delete this.#reloadErrors[id];
@@ -293,11 +253,8 @@ class ThesiaPanel implements vscode.Disposable {
     }
   }
 
-  async #execute(operation: NapiOperation) {
-    if (!this.#napi) throw new Error("The thesia session is still starting.");
-    const result = await this.#napi.execute(toNapiOperation(operation, this.#userSettings));
-    if (typeof result === "string") return JSON.parse(result) as unknown;
-    return Uint8Array.from(result).buffer;
+  #execute(operation: NapiOperation) {
+    return execute(this.#napi, operation, this.#userSettings);
   }
 
   async #receive({ client, requestId, request }: WebviewMessage) {
@@ -305,11 +262,7 @@ class ThesiaPanel implements vscode.Disposable {
     try {
       if (request.kind === "ready") {
         if (!this.#napi) {
-          // The addon is loaded by the workspace extension host, including on Remote SSH.
-          const addon = createRequire(__filename)("./thesia.node") as {
-            NapiSession: new (colormap: Buffer) => NapiSession;
-          };
-          this.#napi = new addon.NapiSession(Buffer.from(request.colormap));
+          this.#napi = openSession(request.colormap);
           const saved = this.settingsStore.read();
           if (saved) {
             try {
