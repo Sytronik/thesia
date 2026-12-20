@@ -1,3 +1,4 @@
+import { collectWaveformTiles, drawWaveformRow } from "./waveformRow";
 import { HEADER_HEIGHT, drawLoadingIndicators, drawPlayhead } from "./viewportOverlays";
 import { WaveformTransitions } from "./waveformTransitions";
 import { createRowLayer, drawSpectrogram, dimSpectrogram } from "./spectrogramScene";
@@ -7,20 +8,10 @@ import { Application, Container, Graphics, Rectangle, type Texture } from "pixi.
 import useEvent from "react-use-event-hook";
 
 import type { AudioRenderMetadata, FreqScale } from "../api/host";
-import type { WaveformTile } from "../api/tiles";
 import WasmAPI from "../api/wasm-wrapper";
 import { DevicePixelRatioContext, useTileHost } from "../contexts";
 import { GpuTextureCache, WaveformTileCache } from "../lib/audio-render-tiles";
-import {
-  clamp,
-  destroyPixiChildren,
-  renderWaveformTiles,
-  waveformKey,
-  waveformLevel,
-  waveformTileRange,
-  WAV_CLIPPING_COLOR,
-  WAV_COLOR,
-} from "../lib/waveform-renderer";
+import { clamp, destroyPixiChildren, waveformLevel } from "../lib/waveform-renderer";
 import { VERTICAL_AXIS_PADDING } from "../prototypes/constants/tracks";
 import styles from "./AudioTrackViewport.module.scss";
 
@@ -413,46 +404,23 @@ function AudioTrackViewport(props: Props) {
       if (wavAlpha <= 0) return;
       const renderWaveformTexture = (level: number, requestMissingTiles: boolean) => {
         const wavLayer = new Container();
-        const { firstTile, lastTile } = waveformTileRange(
-          rowMetadata,
+        const loadedTiles = collectWaveformTiles({
+          cache: waveformTiles.current,
+          idChStr: row.idChStr,
+          metadata: rowMetadata,
           level,
           startSec,
-          startSec + width / pxPerSec,
-          tilePadding,
-        );
-        const loadedTiles: WaveformTile[] = [];
-        for (let tileIndex = firstTile; tileIndex <= lastTile; tileIndex += 1) {
-          const key = waveformKey(row.idChStr, rowMetadata.waveformRevision, level, tileIndex);
-          visibleTileKeys.current.add(key);
-          const tile = waveformTiles.current.get(key);
-          if (!tile) {
-            if (requestMissingTiles) {
-              requestWaveformTile(key, row.idChStr, rowMetadata.waveformRevision, level, tileIndex);
-            }
-            continue;
-          }
-          loadedTiles.push(tile);
-        }
+          endSec: startSec + width / pxPerSec,
+          padding: tilePadding,
+          visibleKeys: visibleTileKeys.current,
+          requestMissing: requestMissingTiles
+            ? (key, index) =>
+                requestWaveformTile(key, row.idChStr, rowMetadata.waveformRevision, level, index)
+            : undefined,
+        });
         if (loadedTiles.length === 0) return null;
         hasTile.current = true;
-        if (rowMetadata.isClipped) {
-          renderWaveformTiles({
-            layer: wavLayer,
-            tiles: loadedTiles,
-            metadata: rowMetadata,
-            y: rowY,
-            height: imageHeight,
-            startSec,
-            pxPerSec,
-            width,
-            ampRange,
-            color: WAV_CLIPPING_COLOR,
-            clampValues: false,
-            needLineBorder: true,
-            needEnvelopeBorder: true,
-          });
-        }
-        renderWaveformTiles({
+        drawWaveformRow({
           layer: wavLayer,
           tiles: loadedTiles,
           metadata: rowMetadata,
@@ -462,10 +430,7 @@ function AudioTrackViewport(props: Props) {
           pxPerSec,
           width,
           ampRange,
-          color: WAV_COLOR,
-          clampValues: rowMetadata.isClipped,
           needLineBorder: true,
-          needEnvelopeBorder: !rowMetadata.isClipped,
         });
         if (wavLayer.children.length === 0) return null;
         const texture = pixi.renderer.generateTexture({

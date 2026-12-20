@@ -97,3 +97,37 @@ test("tile acceptance checks viewport, track revision, missing metadata and empt
   metadata.get("0_0").spectrogramHeight = 1;
   assert.equal(hasMissingSpectrogram(rows, metadata), false);
 });
+
+test("overview requests missing bins in order and draws clipping without borders", async () => {
+  const draws = [];
+  const { collectWaveformTiles, drawWaveformRow } = await loadModule(
+    "packages/viewer/src/modules/waveformRow.ts",
+    {
+      "../lib/waveform-renderer": {
+        waveformTileRange: () => ({ firstTile: 0, lastTile: 2 }),
+        waveformKey: (_, revision, level, index) => [revision, level, index].join(),
+        WAV_CLIPPING_COLOR: 1,
+        WAV_COLOR: 2,
+        renderWaveformTiles: (options) => draws.push(options),
+      },
+    },
+  );
+  const missing = [];
+  const metadata = { waveformRevision: 3, isClipped: true };
+  const tiles = collectWaveformTiles({
+    cache: new Map([["3,1,1", "ready"]]),
+    metadata,
+    level: 1,
+    startSec: 0,
+    endSec: 10,
+    requestMissing: (_, index) => missing.push(index),
+  });
+  assert.deepEqual(tiles, ["ready"]);
+  assert.deepEqual(missing, [0, 2]);
+  const options = { tiles, metadata, needLineBorder: false, lineWidth: 1 };
+  drawWaveformRow(options);
+  assert.deepEqual(draws, [
+    { ...options, color: 1, clampValues: false, needEnvelopeBorder: false },
+    { ...options, color: 2, clampValues: true, needEnvelopeBorder: false },
+  ]);
+});

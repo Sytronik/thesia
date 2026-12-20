@@ -1,3 +1,4 @@
+import { collectWaveformTiles, drawWaveformRow } from "../../modules/waveformRow";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Application, Container, Graphics } from "pixi.js";
 import useEvent from "react-use-event-hook";
@@ -8,12 +9,8 @@ import { DevicePixelRatioContext, useTileHost } from "../../contexts";
 import { WaveformTileCache } from "@thesia/viewer/lib/audio-render-tiles";
 import {
   destroyPixiChildren,
-  renderWaveformTiles,
   waveformKey,
   waveformLevel,
-  waveformTileRange,
-  WAV_CLIPPING_COLOR,
-  WAV_COLOR,
 } from "@thesia/viewer/lib/waveform-renderer";
 
 const WAVEFORM_TILE_BUDGET_BYTES = 8 * 1024 * 1024;
@@ -397,18 +394,18 @@ function OverviewWaveformViewport({
       const rowMetadata = metadata.get(idChStr);
       if (!rowMetadata) return;
       const level = waveformLevel(rowMetadata.sampleRate, pxPerSec, devicePixelRatio);
-      const { firstTile, lastTile } = waveformTileRange(rowMetadata, level, 0, maxTrackSec);
-      const tiles: WaveformTile[] = [];
-      for (let tileIndex = firstTile; tileIndex <= lastTile; tileIndex += 1) {
-        const key = waveformKey(idChStr, rowMetadata.waveformRevision, level, tileIndex);
-        const tile = waveformTiles.current.get(key);
-        if (!tile) {
-          requestWaveformTile(idChStr, rowMetadata, level, tileIndex);
+      const tiles = collectWaveformTiles({
+        cache: waveformTiles.current,
+        idChStr,
+        metadata: rowMetadata,
+        level,
+        startSec: 0,
+        endSec: maxTrackSec,
+        requestMissing: (_key, index) => {
+          requestWaveformTile(idChStr, rowMetadata, level, index);
           hasMissingTiles = true;
-          continue;
-        }
-        tiles.push(tile);
-      }
+        },
+      });
       rows.push({
         idChStr,
         metadata: rowMetadata,
@@ -447,25 +444,7 @@ function OverviewWaveformViewport({
           row.y + waveformHeight,
         );
       }
-      if (row.metadata.isClipped) {
-        renderWaveformTiles({
-          layer: waveformLayer,
-          tiles: row.tiles,
-          metadata: row.metadata,
-          y: row.y,
-          height: row.height,
-          startSec: 0,
-          pxPerSec,
-          width,
-          ampRange,
-          color: WAV_CLIPPING_COLOR,
-          clampValues: false,
-          needLineBorder: false,
-          needEnvelopeBorder: false,
-          lineWidth: OVERVIEW_LINE_WIDTH,
-        });
-      }
-      renderWaveformTiles({
+      drawWaveformRow({
         layer: waveformLayer,
         tiles: row.tiles,
         metadata: row.metadata,
@@ -475,10 +454,7 @@ function OverviewWaveformViewport({
         pxPerSec,
         width,
         ampRange,
-        color: WAV_COLOR,
-        clampValues: row.metadata.isClipped,
         needLineBorder: false,
-        needEnvelopeBorder: false,
         lineWidth: OVERVIEW_LINE_WIDTH,
       });
     });
