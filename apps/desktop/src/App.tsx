@@ -123,17 +123,15 @@ function MyApp({ userSettings }: AppProps) {
   });
 
   useEffect(() => {
-    /* eslint-disable @typescript-eslint/no-explicit-any */
-    const openedFiles: string[] | undefined = (window as any).openedFiles;
+    const { openedFiles } = window;
     if (openedFiles) {
       openAudioTracks(openedFiles);
     }
-    delete (window as any).openedFiles;
+    delete window.openedFiles;
     const promiseUnlisten = listenOpenFiles(openAudioTracks);
     return () => {
       promiseUnlisten.then((unlistenFn) => unlistenFn());
     };
-    /* eslint-enable @typescript-eslint/no-explicit-any */
   }, [openAudioTracks]);
 
   const openAudioTracksHandler = useMemo(
