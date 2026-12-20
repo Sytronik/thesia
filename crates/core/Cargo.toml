@@ -10,7 +10,6 @@ desktop-blas = ["blas", "dep:blas-src", "dep:openblas-src"]
 
 [dependencies]
 anyhow = "1"
-audioadapter-buffers = { workspace = true }
 dunce = "1.0.5"
 ebur128 = "0.1.10"
 fast_image_resize = "6.0.0"
@@ -25,7 +24,6 @@ rayon = "1.11.0"
 readonly = "0.2.13"
 realfft = "3.5.0"
 serde = { workspace = true }
-serde_json = { workspace = true }
 symphonia = { version = "0.6.0", features = [
   "all-codecs",
   "all-formats",

@@ -279,12 +279,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
-name = "atomic_float"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "628d228f918ac3b82fe590352cc719d30664a0c13ca3a60266fe02c7132d480a"
-
-[[package]]
 name = "audio-core"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5239,7 +5233,6 @@ name = "thesia"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "atomic_float",
  "audioadapter-buffers",
  "const_format",
  "cpal",
@@ -5265,7 +5258,6 @@ dependencies = [
  "thesia-common",
  "thesia-core",
  "tokio",
- "tokio-rayon",
 ]
 
 [[package]]
@@ -5277,7 +5269,6 @@ dependencies = [
  "ndarray",
  "num-traits",
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -5286,7 +5277,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "approx",
- "audioadapter-buffers",
  "blas-src",
  "dunce",
  "ebur128",
@@ -5305,7 +5295,6 @@ dependencies = [
  "readonly",
  "realfft",
  "serde",
- "serde_json",
  "symphonia",
  "thesia-common",
 ]
@@ -5465,16 +5454,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.118",
-]
-
-[[package]]
-name = "tokio-rayon"
-version = "2.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7cf33a76e0b1dd03b778f83244137bd59887abf25c0e87bc3e7071105f457693"
-dependencies = [
- "rayon",
- "tokio",
 ]
 
 [[package]]
