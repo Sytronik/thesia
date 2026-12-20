@@ -1,4 +1,4 @@
-import { insertionIndex } from "./insertionIndex";
+import { useTrackDrag } from "./useTrackDrag";
 import { useVerticalScroll, useScrollCorrection } from "./useVerticalScroll";
 import {
   buildRows,
@@ -209,38 +209,21 @@ function MainViewer(props: MainViewerProps) {
   const [trackInfosRef, registerTrackInfos] = useRefs<TrackInfoElement>();
 
   const needFollowCursor = useRef<boolean>(true);
-  const [fileDropIndex, setFileDropIndex] = useState<number>(-1);
-  const [draggingTrackId, setDraggingTrackId] = useState(-1);
-
-  const trackIdsWithFileDropIndicator = useMemo(() => {
-    // >=0 means a normal track, -1 means a file drop indicator
-    if (fileDropIndex === -1) return trackIds;
-    const result = [...trackIds];
-    result.splice(fileDropIndex, 0, -1);
-    return result;
-  }, [trackIds, fileDropIndex]);
+  const {
+    fileDropIndex,
+    draggingTrackId,
+    trackIdsWithFileDropIndicator,
+    dragOver,
+    dragLeave,
+    drop,
+    hideDraggingImage,
+    clearDraggingImage,
+  } = useTrackDrag(trackIds, trackInfosRef, addDroppedFile);
 
   const overviewTrackId =
     trackIds.length > 0 && selectedTrackIds.length > 0
       ? selectedTrackIds[selectedTrackIds.length - 1]
       : null;
-
-  const calculateDropIndex = useEvent((clientY: number) => {
-    return insertionIndex(trackIds, clientY, (id) =>
-      trackInfosRef.current[String(id)]?.getBoundingClientRect(),
-    );
-  });
-
-  const dragOver = useEvent((y: number) => {
-    const index = calculateDropIndex(y);
-    setFileDropIndex(index);
-    return index;
-  });
-  const dragLeave = useEvent(() => setFileDropIndex(-1));
-  const drop = useEvent((paths: string[], y: number) => {
-    addDroppedFile?.(paths, calculateDropIndex(y));
-    dragLeave();
-  });
 
   const getIdChArr = useEvent(() => Array.from(trackIdChMap.values()).flat());
   const layoutRows = useMemo(
@@ -512,11 +495,8 @@ function MainViewer(props: MainViewerProps) {
     [],
   );
 
-  const hideDraggingImage = useEvent((id) => {
-    setDraggingTrackId(id);
-  });
   const unHideDraggingImage = useEvent(() => {
-    setDraggingTrackId(-1);
+    clearDraggingImage();
     onVerticalViewportResize();
   });
 
