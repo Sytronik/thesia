@@ -2,7 +2,6 @@ import { desktopViewerHost } from "src/api/viewer-host";
 import { useRef, useState, useEffect } from "react";
 import { difference } from "@thesia/viewer/utils/arrayUtils";
 import useEvent from "react-use-event-hook";
-import update from "immutability-helper";
 import { UserSettings } from "src/api/backend-wrapper";
 import BackendAPI from "../api";
 
@@ -177,20 +176,20 @@ function useTracks(userSettings: UserSettings) {
   });
 
   const changeTrackOrder = useEvent((dragIndex: number, hoverIndex: number) =>
-    setTrackIds((prevTrackOrder) =>
-      update(prevTrackOrder, {
-        $splice: [
-          [dragIndex, 1],
-          [hoverIndex, 0, prevTrackOrder[dragIndex]],
-        ],
-      }),
-    ),
+    setTrackIds((previous) => {
+      const next = [...previous];
+      next.splice(dragIndex, 1);
+      next.splice(hoverIndex, 0, previous[dragIndex]);
+      return next;
+    }),
   );
 
   const showHiddenTracks = useEvent((hoverIndex: number) => {
-    setTrackIds((prevTrackIds) =>
-      update(prevTrackIds, { $splice: [[hoverIndex + 1, 0, ...hiddenTrackIds]] }),
-    );
+    setTrackIds((previous) => {
+      const next = [...previous];
+      next.splice(hoverIndex + 1, 0, ...hiddenTrackIds);
+      return next;
+    });
     setHiddenTrackIds([]);
   });
 
