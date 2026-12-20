@@ -1,3 +1,4 @@
+import { useViewerSubscription } from "./useViewerSubscription";
 import { useTimelinePosition } from "./useTimelinePosition";
 import { usePlaybackFollow } from "./usePlaybackFollow";
 import { useViewerAxes } from "./useViewerAxes";
@@ -588,36 +589,19 @@ function MainViewer(props: MainViewerProps) {
   const resetHzRange = useEvent(() => setTimeout(() => setHzRange([0, Infinity])));
   const resetAmpRange = useEvent(() => setTimeout(() => setAmpRange([...DEFAULT_AMP_RANGE])));
   const resetTimeAxis = useEvent(() => setCanvasIsFit(true));
-  useEffect(
-    () =>
-      subscribe({
-        freqZoomIn,
-        freqZoomOut,
-        timeZoomIn,
-        timeZoomOut,
-        selectAll: selectAllTracksEvent,
-        fitTimeline: resetTimeAxis,
-        resetHzRange,
-        resetAmpRange,
-        dragOver,
-        dragLeave,
-        drop,
-      }),
-    [
-      subscribe,
-      freqZoomIn,
-      freqZoomOut,
-      timeZoomIn,
-      timeZoomOut,
-      selectAllTracksEvent,
-      resetTimeAxis,
-      resetHzRange,
-      resetAmpRange,
-      dragOver,
-      dragLeave,
-      drop,
-    ],
-  );
+  useViewerSubscription(subscribe, {
+    freqZoomIn,
+    freqZoomOut,
+    timeZoomIn,
+    timeZoomOut,
+    selectAll: selectAllTracksEvent,
+    fitTimeline: resetTimeAxis,
+    resetHzRange,
+    resetAmpRange,
+    dragOver,
+    dragLeave,
+    drop,
+  });
 
   useScrollCorrection(height, scroll);
 
