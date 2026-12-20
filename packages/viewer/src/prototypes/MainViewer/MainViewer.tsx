@@ -1,3 +1,4 @@
+import { useVerticalScroll, useScrollCorrection } from "./useVerticalScroll";
 import {
   buildRows,
   displayRows,
@@ -194,12 +195,6 @@ function MainViewer(props: MainViewerProps) {
   const { endSec } = timeline;
 
   const [height, setHeight] = useState(initialPosition?.rowHeight ?? 250);
-  const pendingScrollTopRef = useRef<number | null>(null);
-  const pendingHeightRef = useRef<number | null>(null);
-  const logicalScrollTopRef = useRef<number | null>(null);
-  const programmaticScrollTargetRef = useRef<number | null>(null);
-  const scrollCorrectionRequestRef = useRef<number | null>(null);
-  const scrollCorrectionFrameRef = useRef(0);
   const [viewportLayoutRevision, setViewportLayoutRevision] = useState(0);
   const imgHeight = height - 2 * VERTICAL_AXIS_PADDING;
   const [colorMapHeight, setColorMapHeight] = useState(250);
@@ -402,25 +397,13 @@ function MainViewer(props: MainViewerProps) {
   const calcZoomedHeight = useEvent((baseHeight: number, delta: number) => {
     return Math.round(Math.min(Math.max(baseHeight + delta, MIN_HEIGHT), MAX_HEIGHT));
   });
-  const updateHeightAndScrollTop = useEvent(
-    (baseHeight: number, newHeight: number, newScrollTop: number) => {
-      if (newHeight === baseHeight) return;
-      if (scrollCorrectionRequestRef.current !== null) {
-        cancelAnimationFrame(scrollCorrectionRequestRef.current);
-        scrollCorrectionRequestRef.current = null;
-      }
-      logicalScrollTopRef.current = newScrollTop;
-      programmaticScrollTargetRef.current = newScrollTop;
-      pendingHeightRef.current = newHeight;
-      pendingScrollTopRef.current = newScrollTop;
-      setHeight(newHeight);
-    },
-  );
-  const getPendingNativeScrollTop = useEvent(() => {
-    if (pendingScrollTopRef.current !== null) return pendingScrollTopRef.current;
-    if (logicalScrollTopRef.current !== null) return logicalScrollTopRef.current;
-    return splitViewElem.current?.scrollTop() ?? 0;
-  });
+  const scroll = useVerticalScroll(splitViewElem, setHeight);
+  const {
+    getPendingNativeScrollTop,
+    updateHeightAndScrollTop,
+    pendingHeightRef,
+    applyVerticalZoomScrollTop,
+  } = scroll;
   const zoomHeightAtCursor = useEvent((factor: number, cursorClientY: number) => {
     const baseHeight = pendingHeightRef.current ?? height;
     const newHeight = calcZoomedHeight(baseHeight, (factor - 1) * baseHeight);
@@ -519,14 +502,7 @@ function MainViewer(props: MainViewerProps) {
   const onVerticalViewportChange = useEvent(() => {
     const actualScrollTop = splitViewElem.current?.scrollTop() ?? 0;
     onPosition?.({ scrollTop: actualScrollTop });
-    const programmaticTarget = programmaticScrollTargetRef.current;
-    if (programmaticTarget !== null && Math.abs(programmaticTarget - actualScrollTop) <= 1) {
-      logicalScrollTopRef.current = programmaticTarget;
-      requestAudioViewportRenderRef.current?.();
-      return;
-    }
-    programmaticScrollTargetRef.current = null;
-    logicalScrollTopRef.current = actualScrollTop;
+    scroll.recordScroll(actualScrollTop);
     requestAudioViewportRenderRef.current?.();
   });
   const onVerticalViewportResize = useEvent(() => {
@@ -723,43 +699,7 @@ function MainViewer(props: MainViewerProps) {
     ],
   );
 
-  const applyVerticalZoomScrollTop = useEvent((targetScrollTop: number) => {
-    logicalScrollTopRef.current = targetScrollTop;
-    programmaticScrollTargetRef.current = targetScrollTop;
-    splitViewElem.current?.scrollTo({ top: targetScrollTop });
-    return splitViewElem.current?.scrollTop() ?? 0;
-  });
-  const scheduleVerticalZoomScrollCorrection = useEvent((targetScrollTop: number) => {
-    if (scrollCorrectionRequestRef.current !== null) {
-      cancelAnimationFrame(scrollCorrectionRequestRef.current);
-    }
-    scrollCorrectionFrameRef.current = 0;
-    const correct = () => {
-      scrollCorrectionRequestRef.current = null;
-      const actualScrollTop = applyVerticalZoomScrollTop(targetScrollTop);
-      if (Math.abs(targetScrollTop - actualScrollTop) <= 0.5) return;
-      scrollCorrectionFrameRef.current += 1;
-      if (scrollCorrectionFrameRef.current >= 3) return;
-      scrollCorrectionRequestRef.current = requestAnimationFrame(correct);
-    };
-    scrollCorrectionRequestRef.current = requestAnimationFrame(correct);
-  });
-  useLayoutEffect(() => {
-    const nextScrollTop = pendingScrollTopRef.current;
-    if (nextScrollTop === null) return;
-    pendingScrollTopRef.current = null;
-    pendingHeightRef.current = null;
-    applyVerticalZoomScrollTop(nextScrollTop);
-    scheduleVerticalZoomScrollCorrection(nextScrollTop);
-  }, [applyVerticalZoomScrollTop, height, scheduleVerticalZoomScrollCorrection]);
-  useEffect(
-    () => () => {
-      if (scrollCorrectionRequestRef.current !== null) {
-        cancelAnimationFrame(scrollCorrectionRequestRef.current);
-      }
-    },
-    [],
-  );
+  useScrollCorrection(height, scroll);
 
   const cursorSec = props.cursorSec;
   usePlaybackFrame(!!player.isPlaying, cursorSec, () => {
