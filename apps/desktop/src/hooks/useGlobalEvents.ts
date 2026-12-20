@@ -1,3 +1,4 @@
+import { cleanupListener } from "../lib/listener";
 import { useEffect } from "react";
 import BackendAPI, { listenMenuEditDelete } from "../api";
 
@@ -69,10 +70,10 @@ export function removeGlobalEventListeners() {
 export function useGlobalEvents() {
   useEffect(() => {
     addGlobalEventListeners();
-    const promiseUnlisten = deleteTextByMenu();
+    const cleanup = cleanupListener(deleteTextByMenu());
     return () => {
       removeGlobalEventListeners();
-      promiseUnlisten.then((unlistenFn) => unlistenFn());
+      cleanup();
     };
   }, []);
 }

@@ -1,3 +1,4 @@
+import { cleanupListener } from "./lib/listener";
 import { useContext, useEffect, useMemo, useRef } from "react";
 import useEvent from "react-use-event-hook";
 import { DndProvider } from "react-dnd";
@@ -120,10 +121,7 @@ export default function App({ userSettings }: AppProps) {
       openAudioTracks(openedFiles);
     }
     delete window.openedFiles;
-    const promiseUnlisten = listenOpenFiles(openAudioTracks);
-    return () => {
-      promiseUnlisten.then((unlistenFn) => unlistenFn());
-    };
+    return cleanupListener(listenOpenFiles(openAudioTracks));
   }, [openAudioTracks]);
 
   const openAudioTracksHandler = useMemo(
@@ -132,10 +130,7 @@ export default function App({ userSettings }: AppProps) {
   );
 
   useEffect(() => {
-    const promiseUnlisten = listenMenuOpenAudioTracks(openAudioTracksHandler);
-    return () => {
-      promiseUnlisten.then((unlistenFn) => unlistenFn());
-    };
+    return cleanupListener(listenMenuOpenAudioTracks(openAudioTracksHandler));
   }, [openAudioTracksHandler]);
 
   const removeSelectedTracks = useEvent(async () => {
@@ -148,10 +143,7 @@ export default function App({ userSettings }: AppProps) {
     removeSelectedTracks,
   ]);
   useEffect(() => {
-    const promiseUnlisten = listenMenuRemoveSelectedTracks(removeSelectedTracks);
-    return () => {
-      promiseUnlisten.then((unlistenFn) => unlistenFn());
-    };
+    return cleanupListener(listenMenuRemoveSelectedTracks(removeSelectedTracks));
   }, [removeSelectedTracks]);
 
   useEffect(() => {

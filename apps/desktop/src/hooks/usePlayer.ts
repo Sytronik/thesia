@@ -1,3 +1,4 @@
+import { cleanupListener } from "../lib/listener";
 import { RefObject, useContext, useEffect, useRef, useState } from "react";
 import useEvent from "react-use-event-hook";
 import { useHotkeys } from "react-hotkeys-hook";
@@ -60,8 +61,8 @@ function usePlayer(selectedTrackId: number, maxTrackSec: number) {
   }, [updatePosition]);
 
   useEffect(() => {
-    const promiseUnlisten = listenPlayerStateChanged(
-      ({ isPlaying: nextIsPlaying, positionSec, eventTimeMs, err }) => {
+    return cleanupListener(
+      listenPlayerStateChanged(({ isPlaying: nextIsPlaying, positionSec, eventTimeMs, err }) => {
         const clampedPositionSec = Math.min(Math.max(positionSec, 0), maxTrackSec);
         anchorPositionSecRef.current = clampedPositionSec;
         anchorEventTimeMsRef.current = Number.isFinite(eventTimeMs) ? eventTimeMs : Date.now();
@@ -75,11 +76,8 @@ function usePlayer(selectedTrackId: number, maxTrackSec: number) {
           if (deviceErrorRef.current !== null) console.log("Error resolved");
           deviceErrorRef.current = null;
         }
-      },
+      }),
     );
-    return () => {
-      promiseUnlisten.then((unlistenFn) => unlistenFn());
-    };
   }, [maxTrackSec]);
 
   const seek = useEvent(async (sec: number) => {
@@ -134,10 +132,7 @@ function usePlayer(selectedTrackId: number, maxTrackSec: number) {
 
   // Player Hotkeys
   useEffect(() => {
-    const promiseUnlisten = listenTogglePlay(togglePlay);
-    return () => {
-      promiseUnlisten.then((unlistenFn) => unlistenFn());
-    };
+    return cleanupListener(listenTogglePlay(togglePlay));
   }, [togglePlay]);
 
   const jump = useEvent(async (jumpSec: number) => {
@@ -158,25 +153,24 @@ function usePlayer(selectedTrackId: number, maxTrackSec: number) {
     [jump],
   );
   useEffect(() => {
-    const promiseUnlisten = listenJumpPlayer((mode) => {
-      switch (mode) {
-        case "fast-forward":
-          jump(PLAY_JUMP_SEC);
-          break;
-        case "rewind":
-          jump(-PLAY_JUMP_SEC);
-          break;
-        case "fast-forward-big":
-          jump(PLAY_BIG_JUMP_SEC);
-          break;
-        case "rewind-big":
-          jump(-PLAY_BIG_JUMP_SEC);
-          break;
-      }
-    });
-    return () => {
-      promiseUnlisten.then((unlistenFn) => unlistenFn());
-    };
+    return cleanupListener(
+      listenJumpPlayer((mode) => {
+        switch (mode) {
+          case "fast-forward":
+            jump(PLAY_JUMP_SEC);
+            break;
+          case "rewind":
+            jump(-PLAY_JUMP_SEC);
+            break;
+          case "fast-forward-big":
+            jump(PLAY_BIG_JUMP_SEC);
+            break;
+          case "rewind-big":
+            jump(-PLAY_BIG_JUMP_SEC);
+            break;
+        }
+      }),
+    );
   }, [jump, PLAY_JUMP_SEC, PLAY_BIG_JUMP_SEC]);
 
   const rewindToFront = useEvent(async () => {
@@ -185,10 +179,7 @@ function usePlayer(selectedTrackId: number, maxTrackSec: number) {
   });
   usePlaybackHotkeys(togglePlay, rewindToFront);
   useEffect(() => {
-    const promiseUnlisten = listenRewindToFront(rewindToFront);
-    return () => {
-      promiseUnlisten.then((unlistenFn) => unlistenFn());
-    };
+    return cleanupListener(listenRewindToFront(rewindToFront));
   }, [rewindToFront]);
 
   useEffect(() => {
