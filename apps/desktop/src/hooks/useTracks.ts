@@ -193,52 +193,61 @@ function useTracks(userSettings: UserSettings) {
     setHiddenTrackIds([]);
   });
 
-  const setSpecSetting = useEvent(async (v: SpecSetting) => {
+  async function updateAnalysis<K extends Exclude<keyof UserSettings, "blend">>(
+    key: K,
+    update: () => Promise<void>,
+    read: () => Promise<UserSettings[K]>,
+    apply: (value: UserSettings[K]) => void,
+  ) {
     setIsLoading(true);
-    await desktopViewerHost.updateUserSettings({ specSetting: v });
-    const specSetting = await BackendAPI.getSpecSetting();
-    setCurrentSpecSetting(specSetting);
-    await BackendAPI.setUserSettings({ specSetting });
+    await update();
+    const effective = await read();
+    apply(effective);
+    await BackendAPI.setUserSettings({ [key]: effective });
     setNeedRefreshTrackIdChArr(Array.from(trackIdChMap.values()).flat());
     setIsLoading(false);
-  });
+  }
 
   const setBlendAndSetUserSetting = useEvent((v: number) => {
     setBlend(v);
     BackendAPI.setUserSettings({ blend: v });
   });
 
-  const setdBRange = useEvent(async (v: number) => {
-    setIsLoading(true);
-    await desktopViewerHost.updateUserSettings({ dBRange: v });
-    const dBRange = await BackendAPI.getdBRange();
-    setCurrentdBRange(dBRange);
-    await BackendAPI.setUserSettings({ dBRange });
-    setNeedRefreshTrackIdChArr(Array.from(trackIdChMap.values()).flat());
-    setIsLoading(false);
-  });
+  const setSpecSetting = useEvent((value: SpecSetting) =>
+    updateAnalysis(
+      "specSetting",
+      () => desktopViewerHost.updateUserSettings({ specSetting: value }),
+      BackendAPI.getSpecSetting,
+      setCurrentSpecSetting,
+    ),
+  );
 
-  const setCommonGuardClipping = useEvent(async (v: GuardClippingMode) => {
-    setIsLoading(true);
-    await BackendAPI.setCommonGuardClipping(v);
-    const commonGuardClipping = await BackendAPI.getCommonGuardClipping();
-    setCurrentCommonGuardClipping(commonGuardClipping);
-    await BackendAPI.setUserSettings({ commonGuardClipping });
-    const allIdChArr = Array.from(trackIdChMap.values()).flat();
-    setNeedRefreshTrackIdChArr(allIdChArr);
-    setIsLoading(false);
-  });
+  const setdBRange = useEvent((value: number) =>
+    updateAnalysis(
+      "dBRange",
+      () => desktopViewerHost.updateUserSettings({ dBRange: value }),
+      BackendAPI.getdBRange,
+      setCurrentdBRange,
+    ),
+  );
 
-  const setCommonNormalize = useEvent(async (v: NormalizeTarget) => {
-    setIsLoading(true);
-    await BackendAPI.setCommonNormalize(v);
-    const commonNormalize = await BackendAPI.getCommonNormalize();
-    setCurrentCommonNormalize(commonNormalize);
-    await BackendAPI.setUserSettings({ commonNormalize });
-    const allIdChArr = Array.from(trackIdChMap.values()).flat();
-    setNeedRefreshTrackIdChArr(allIdChArr);
-    setIsLoading(false);
-  });
+  const setCommonGuardClipping = useEvent((value: GuardClippingMode) =>
+    updateAnalysis(
+      "commonGuardClipping",
+      () => BackendAPI.setCommonGuardClipping(value),
+      BackendAPI.getCommonGuardClipping,
+      setCurrentCommonGuardClipping,
+    ),
+  );
+
+  const setCommonNormalize = useEvent((value: NormalizeTarget) =>
+    updateAnalysis(
+      "commonNormalize",
+      () => BackendAPI.setCommonNormalize(value),
+      BackendAPI.getCommonNormalize,
+      setCurrentCommonNormalize,
+    ),
+  );
 
   const finishRefreshTracks = useEvent(() => {
     setNeedRefreshTrackIdChArr([]);
