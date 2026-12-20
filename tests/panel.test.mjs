@@ -1,0 +1,249 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { setImmediate as tick, setTimeout as delay } from "node:timers/promises";
+import * as protocol from "../packages/vscode-protocol/src/index.ts";
+import { loadModule } from "./load-module.mjs";
+
+async function openPanel(t, execute) {
+  const directory = mkdtempSync(join(tmpdir(), "thesia-test-"));
+  const disposers = [];
+  const posts = [];
+  const pending = new Map();
+  const state = new Map();
+  const store = { get: (key) => state.get(key), update: (key, value) => state.set(key, value) };
+  let receive,
+    viewChanged,
+    open,
+    closeCount = 0;
+  const panel = {
+    visible: true,
+    onDidDispose: (callback) => disposers.push(callback),
+    onDidChangeViewState: (callback) => (viewChanged = callback),
+    webview: {
+      onDidReceiveMessage: (callback) => (receive = callback),
+      postMessage(message) {
+        posts.push(message);
+        const request = pending.get(message.requestId);
+        if (!request) return;
+        pending.delete(message.requestId);
+        if ("error" in message) request.reject(Error(message.error));
+        else request.resolve(message.value);
+      },
+    },
+  };
+  const dispose = () => disposers.forEach((callback) => callback());
+  t.after(() => {
+    dispose();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const { activate } = await loadModule("apps/vscode/src/extension.ts", {
+    "@thesia/vscode-protocol": protocol,
+    vscode: {
+      commands: {
+        registerCommand(name, handler) {
+          if (name === "thesia.open") open = handler;
+        },
+      },
+      env: {},
+      ViewColumn: { Active: 1 },
+      Uri: {
+        parse: (uri) => ({ scheme: "file", fsPath: new URL(uri).pathname }),
+        joinPath: () => ({ fsPath: "index.html" }),
+      },
+      window: {
+        createOutputChannel: () => ({ appendLine() {} }),
+        createWebviewPanel: () => panel,
+        registerWebviewPanelSerializer() {},
+        registerCustomEditorProvider() {},
+      },
+    },
+    "node:os": { tmpdir: () => directory },
+    "node:fs": { readFileSync: () => "" },
+    "node:module": {
+      createRequire: () => () => ({
+        NapiSession: class {
+          execute = execute;
+          close() {
+            closeCount++;
+          }
+        },
+      }),
+    },
+  });
+  await activate({ subscriptions: [], globalState: store, workspaceState: store });
+  let requestId = 0;
+  function send(request, client = "first") {
+    const deferred = Promise.withResolvers();
+    pending.set(++requestId, deferred);
+    receive({ requestId, client, request });
+    return deferred.promise;
+  }
+  const opening = open({ scheme: "file", fsPath: "/a.wav", toString: () => "file:///a.wav" });
+  await send({ kind: "ready", colormap: [] });
+  await opening;
+  return {
+    send,
+    posts,
+    dispose,
+    closeCount: () => closeCount,
+    files: () => readdirSync(directory),
+    hide() {
+      panel.visible = false;
+      viewChanged();
+    },
+    snapshot: () => posts.findLast((message) => message.snapshot).snapshot,
+  };
+}
+
+const track = JSON.stringify({ channels: 1, sampleRate: 48000, duration: 2 });
+test("panel maps addon operations, copies binary slices and drops stale clients", async (t) => {
+  const calls = [];
+  const bytes = Buffer.from([99, 1, 2, 99]);
+  const { send, posts, snapshot, dispose, closeCount } = await openPanel(t, async (op) => {
+    calls.push(op);
+    if (["getWaveform", "getSpectrogram", "getPlaybackChunk"].includes(op.kind))
+      return bytes.subarray(1, 3);
+    if (op.kind === "getMetadata") throw Error("missing");
+    return track;
+  });
+  assert.deepEqual(calls.shift(), { kind: "addTrack", path: "/a.wav", id: 0 });
+  assert.equal(snapshot().tracks[0].audioRevision, 0);
+  for (const [kind, expected, params] of [
+    ["summary", "getTrackSummary", { id: 0 }],
+    ["analysisBounds", "getAnalysisBounds", {}],
+    ["limiterGain", "getLimiterGain", { id: 0 }],
+    ["waveform", "getWaveform", { id: 0, channel: 0, level: 1, tileIndex: 3 }],
+    [
+      "spectrogram",
+      "getSpectrogram",
+      { id: 0, channel: 0, levelX: 1, levelY: 2, tileX: 0, tileY: 1 },
+    ],
+    ["playbackChunk", "getPlaybackChunk", { id: 0, startFrame: 8 }],
+  ]) {
+    const result = await send({ kind, ...params });
+    if (["waveform", "spectrogram", "playbackChunk"].includes(kind)) {
+      assert.ok(result instanceof ArrayBuffer);
+      assert.deepEqual([...new Uint8Array(result)], [1, 2]);
+    } else assert.deepEqual(result, JSON.parse(track));
+    assert.deepEqual(calls.shift(), { kind: expected, ...params });
+  }
+  await assert.rejects(send({ kind: "metadata", id: 0, channel: 0 }), /missing/);
+  assert.equal(calls.shift().kind, "getMetadata");
+  await send({ kind: "reload", id: 0 });
+  assert.equal(snapshot().tracks[0].audioRevision, 1);
+  await send({ kind: "remove", id: 0 });
+  assert.deepEqual(calls.splice(0), [
+    { kind: "reloadTrack", id: 0 },
+    { kind: "removeTrack", id: 0 },
+  ]);
+  assert.equal(await send({ kind: "summary", id: 0 }), null);
+  await send({ kind: "ready", colormap: [] }, "second");
+  const count = posts.length;
+  void send({ kind: "analysisBounds" });
+  await tick();
+  assert.equal(posts.length, count);
+  assert.deepEqual(calls, []);
+  dispose();
+  dispose();
+  assert.equal(closeCount(), 1);
+});
+
+test("four tiles may execute concurrently and a rejection releases a slot", async (t) => {
+  const jobs = [];
+  const { send } = await openPanel(t, (op) => {
+    if (op.kind === "addTrack") return track;
+    const job = Promise.withResolvers();
+    jobs.push(job);
+    return job.promise;
+  });
+  const requests = Array.from({ length: 5 }, (_, tileIndex) =>
+    send({ kind: "waveform", id: 0, channel: 0, level: 0, tileIndex }),
+  );
+  await tick();
+  assert.equal(jobs.length, 4);
+  jobs[0].reject(Error("tile failed"));
+  await assert.rejects(requests[0], /tile failed/);
+  await tick();
+  assert.equal(jobs.length, 5);
+  for (const job of jobs.slice(1)) job.resolve(Buffer.from([1]));
+  await Promise.all(requests.slice(1));
+});
+
+test("display updates serialize, allow playback and recover after rejection", async (t) => {
+  const calls = [];
+  const first = Promise.withResolvers();
+  const { send, snapshot } = await openPanel(t, (op) => {
+    if (op.kind === "addTrack") return track;
+    calls.push(op);
+    if (op.kind === "getPlaybackChunk") return Buffer.alloc(0);
+    return calls.length === 1 ? first.promise : "null";
+  });
+  const failed = send({ kind: "config", dBRange: 60 });
+  const next = send({ kind: "config", dBRange: 80 });
+  await tick();
+  assert.equal(snapshot().busy, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].kind, "setUserSettings");
+  assert.equal(calls[0].commonNormalize, undefined);
+  assert.equal(calls[0].commonGuardClipping, undefined);
+  await send({ kind: "playbackChunk", id: 0, startFrame: 0 });
+  first.reject(Error("update failed"));
+  await assert.rejects(failed, /update failed/);
+  await next;
+  assert.deepEqual(
+    calls.map((op) => op.kind),
+    ["setUserSettings", "getPlaybackChunk", "setUserSettings"],
+  );
+  assert.equal(snapshot().busy, false);
+  assert.equal(snapshot().userSettings.dBRange, 80);
+  assert.equal(snapshot().revision, 2);
+  assert.equal(snapshot().tracks[0].audioRevision, 0);
+});
+
+test("uploads clean up failures and keep imported files until removal", async (t) => {
+  let fail = false;
+  let path;
+  const { send, files, hide } = await openPanel(t, (op) => {
+    if (op.kind === "addTrack") {
+      path = op.path;
+      if (fail) throw Error("bad audio");
+    }
+    return track;
+  });
+  const upload = "key";
+  const start = () => send({ kind: "uploadStart", upload, size: 1, name: "clip.wav" });
+  const chunk = (size = 1) =>
+    send({ kind: "uploadChunk", upload, base64: Buffer.alloc(size).toString("base64") });
+  const finish = () => send({ kind: "uploadFinish", upload });
+  await start();
+  await assert.rejects(finish(), /incomplete/);
+  assert.deepEqual(files(), []);
+  await start();
+  await assert.rejects(chunk(2), /size/);
+  assert.deepEqual(files(), []);
+  await start();
+  await assert.rejects(chunk(protocol.UPLOAD_CHUNK_BYTES + 4), /too large/);
+  assert.deepEqual(files(), []);
+  await start();
+  await send({ kind: "uploadCancel", upload });
+  assert.deepEqual(files(), []);
+  fail = true;
+  await start();
+  await chunk();
+  await assert.rejects(finish(), /bad audio/);
+  assert.deepEqual(files(), []);
+  fail = false;
+  await start();
+  await chunk();
+  const id = await finish();
+  assert.ok(existsSync(path));
+  await send({ kind: "remove", id });
+  assert.deepEqual(files(), []);
+  await start();
+  hide();
+  for (let i = 0; i < 100 && files().length; i++) await delay(10);
+  assert.deepEqual(files(), []);
+});
