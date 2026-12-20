@@ -25,3 +25,25 @@ Check macOS Finder cold and warm opens, Windows accelerators, Remote SSH upload
 destination and cleanup, and audible output manually on the corresponding systems.
 A virtual sink only verifies playback state. Compare first rendered audio, settled
 pixels, tile timing and memory at identical checkpoints.
+
+## Evidence to retain
+
+| Check | Expected observation | Where to verify |
+| --- | --- | --- |
+| Batch import | Look up paths in input order. Pass repeated new paths through. Report unsupported and invalid groups before reloading existing IDs, then refresh once. Empty drops return immediately. | Node desktop characterization and manual dialog check |
+| Order and settings | A move uses the destination index after removal. Hidden IDs return immediately after the dragged label in supplied order. Analysis writes persist backend readback before clearing loading. Blend skips analysis. | Node desktop characterization, extension host tests and real windows |
+| Rendering | At a row midpoint a drop goes after that label. A file indicator shifts later rows by 10 CSS pixels. Stale tiles never replace current data. | Viewer characterization and both real windows |
+| Processed audio | Compare channel mapping, clipping, signed and unsigned silence, end signal and frame cursor. Check the actual device separately. | Desktop stream tests, addon smoke test and manual listening |
+| Persistence and failures | Restore permanent URIs and position. Check failed reload recovery, JSON and binary results, settings migration and failed writes. | `tests/extension-host.test.mjs`, `scripts/smoke-addon.mjs` and restart checks |
+
+Follow [the Linux x64 workflow](../.github/workflows/windows-ui.yml) on the
+original tree and each UI stage with identical fixtures, X11 size, renderer,
+sink and package versions. Keep all three pairs under separate
+`dist/ui/<timestamp>/<round>/<app>` paths with the change ID and environment.
+Compare plot, loaded, axis, resized, reordered and completion screenshots at
+matching checkpoints. The shared [driver](../tests/ui/viewer.cjs) records
+`paintObservedMsSinceNavigation` after observing the plot. Separately capture
+first-render and tile timings, counts, bytes and host RSS from Thesia output
+and sample process memory and idle frames after settling and repeated reloads.
+Record missing metrics explicitly. Investigate unexplained differences before
+advancing. A successful build or virtual sink does not verify the manual cases.

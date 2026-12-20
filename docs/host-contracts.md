@@ -76,3 +76,47 @@ Applying track changes may additionally invalidate spectrograms. Blend alone
 changes neither. Panel revision tracks content and analysis changes separately
 from these cache generations. Track audioRevision distinguishes replaced or
 reprocessed audio. Display-only changes leave playback intact.
+
+## Desktop command and event index
+
+The remaining registered getters are `get_limiter_gain`, `get_max_dB`,
+`get_min_dB`, `get_max_track_hz`, `get_longest_track_length_sec`,
+`get_channel_counts`, `get_length_sec`, `get_sample_rate`, `get_format_info`,
+`get_global_lufs`, `get_rms_dB`, `get_max_peak_dB`, `get_guard_clip_stats`,
+`get_path` and `get_file_name`. Each of `edit_menu`, `axis_zoom_menu`,
+`remove_track_menu`, `play_menu` and `toggle_play_menu` has both an `enable_`
+and a `disable_` command. Keep `show_play_menu`, `show_pause_menu`,
+`show_edit_context_menu`, `show_axis_context_menu` and `show_track_context_menu`.
+
+- The main window receives unit events `open-audio-tracks`, `edit-delete`,
+  `freq-zoom-in`, `freq-zoom-out`, `time-zoom-in`, `time-zoom-out`,
+  `remove-selected-tracks`, `select-all-tracks`, `toggle-play` and
+  `rewind-to-front`. Axis events use `edit-amp-range-<id>`,
+  `edit-freq-upper-limit-<id>`, `edit-freq-lower-limit-<id>` or
+  `reset-axis-range-<kind>`. Reload, devtools and help are handled natively.
+- `jump-player` carries `rewind`, `fast-forward`, `rewind-big` or
+  `fast-forward-big`. `player-state-changed` carries `isPlaying`, `positionSec`,
+  `eventTimeMs`, nullable `trackId` and `err`. Preserve snapshot suppression.
+
+## Panel lifetime and request ordering
+
+`thesia.open` reuses the shared `thesia.panel`. Custom read-only editors own
+independent panels. Commands named `thesia.<action>` forward the protocol's
+`VIEWER_ACTIONS` to the active panel. Each `ready` selects the client and
+replays accumulated errors (last 100). Only the first initializes the addon.
+Allow `viewerError` from old clients for logging. Suppress stale replies and
+defer snapshots until opening completes. Publish busy changes on enqueue and
+settlement, including failures. Showing a hidden panel republishes state.
+
+| Request family | Boundary |
+| --- | --- |
+| `importUris`, `pickFiles`, `reload`, `remove`, `ignoreReloadError` | Accept file and vscode-remote URIs on the workspace host. Only the host issues `add`. Reopening a URI reloads it. Dismissing an error leaves audio alone. |
+| `uploadStart`, `uploadChunk`, `uploadCancel`, `uploadFinish` | Require positive safe sizes and unique pending keys. Write private files on the extension host. Cancel pending uploads on hide. Transfer directory ownership only after successful import. Remove owned files on track removal or disposal. |
+| `config`, `position` | Merge and validate settings. Exclude blend from addon configuration and omit unchanged audio options. Save position in workspace state. |
+| `analysisBounds`, `limiterGain`, `summary`, `metadata`, `waveform`, `spectrogram` | Wait for mutations, then recheck visibility, client and track/channel where applicable. Tiles release slots on success or failure. |
+| `playbackChunk` | Wait for the last audio-affecting mutation. Display changes alone do not block reads. |
+| `firstRender`, `tileTiming` | Report rendering telemetry to the output channel. |
+
+JSON replies are parsed. Binary replies copy only the Buffer's bytes to an
+ArrayBuffer. Disposal closes the addon once, releases readiness waiters,
+suppresses further posts and waits for mutations before deleting imported files.
