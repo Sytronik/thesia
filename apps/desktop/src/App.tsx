@@ -80,6 +80,22 @@ export default function App({ userSettings }: AppProps) {
 
   const prevTrackIds = useRef<number[]>([]); // includes hidden tracks
 
+  const importBatch = useEvent(
+    async (paths: string[], drop?: { index: number; unsupportedPaths: string[] }) => {
+      const { existingIds, invalidPaths } = drop
+        ? await addTracks(paths, drop.index)
+        : await addTracks(paths);
+      const unsupportedPaths = drop?.unsupportedPaths ?? [];
+      if (unsupportedPaths.length || invalidPaths.length) {
+        showFileOpenErrorMsg(unsupportedPaths, invalidPaths);
+      }
+      if (existingIds.length) await reloadTracks(existingIds);
+      await refreshTracks();
+    },
+  );
+
+  const openAudioTracks = useEvent((paths: string[]) => importBatch(paths));
+
   const addDroppedFile = useEvent(async (paths: string[], index: number) => {
     if (paths.length === 0) {
       console.error("no file dropped");
@@ -95,30 +111,7 @@ export default function App({ userSettings }: AppProps) {
       else unsupportedPaths.push(path);
     });
 
-    const { existingIds, invalidPaths } = await addTracks(newPaths, index);
-
-    if (unsupportedPaths.length || invalidPaths.length) {
-      showFileOpenErrorMsg(unsupportedPaths, invalidPaths);
-    }
-    if (existingIds.length) {
-      await reloadTracks(existingIds);
-    }
-    await refreshTracks();
-  });
-
-  const openAudioTracks = useEvent(async (filePaths: string[]) => {
-    const unsupportedPaths: string[] = [];
-
-    const { existingIds, invalidPaths } = await addTracks(filePaths);
-
-    if (unsupportedPaths.length || invalidPaths.length) {
-      showFileOpenErrorMsg(unsupportedPaths, invalidPaths);
-    }
-
-    if (existingIds.length) {
-      await reloadTracks(existingIds);
-    }
-    await refreshTracks();
+    return importBatch(newPaths, { index, unsupportedPaths });
   });
 
   useEffect(() => {
