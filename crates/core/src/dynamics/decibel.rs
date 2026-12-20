@@ -145,16 +145,6 @@ where
     #[allow(dead_code)]
     fn dB_from_power_inplace(&mut self, reference: DeciBelRef<Self::A>, amin: Self::A);
     fn dB_from_amp_inplace_default(&mut self);
-    #[allow(dead_code)]
-    fn dB_from_power_inplace_default(&mut self);
-    #[allow(dead_code)]
-    fn amp_from_dB_inplace(&mut self, ref_value: Self::A);
-    #[allow(dead_code)]
-    fn power_from_dB_inplace(&mut self, ref_value: Self::A);
-    #[allow(dead_code)]
-    fn amp_from_dB_inplace_default(&mut self);
-    #[allow(dead_code)]
-    fn power_from_dB_inplace_default(&mut self);
 }
 
 impl<A, S, D> DeciBelInplace for ArrayBase<S, D>
@@ -211,39 +201,6 @@ where
     #[inline]
     fn dB_from_amp_inplace_default(&mut self) {
         self.dB_from_amp_inplace(Default::default(), AMIN_AMP_DEFAULT.as_());
-    }
-
-    #[inline]
-    fn dB_from_power_inplace_default(&mut self) {
-        self.dB_from_power_inplace(Default::default(), AMIN_POWER_DEFAULT.as_());
-    }
-
-    #[inline]
-    fn amp_from_dB_inplace(&mut self, ref_value: A) {
-        self.mapv_inplace(|x| ref_value * 10.0.as_().powf(0.05.as_() * x));
-    }
-
-    #[inline]
-    fn power_from_dB_inplace(&mut self, ref_value: A) {
-        self.mapv_inplace(|x| ref_value * 10.0.as_().powf(0.1.as_() * x));
-    }
-
-    #[inline]
-    fn amp_from_dB_inplace_default(&mut self) {
-        if let DeciBelRef::Value(ref_value) = Default::default() {
-            self.amp_from_dB_inplace(ref_value);
-        } else {
-            self.amp_from_dB_inplace(A::one());
-        }
-    }
-
-    #[inline]
-    fn power_from_dB_inplace_default(&mut self) {
-        if let DeciBelRef::Value(ref_value) = Default::default() {
-            self.power_from_dB_inplace(ref_value);
-        } else {
-            self.power_from_dB_inplace(A::one());
-        }
     }
 }
 
