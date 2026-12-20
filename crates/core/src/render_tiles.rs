@@ -406,6 +406,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tile_bytes_preserve_revision_headers_partial_bins_and_pixel_order() {
+        let revision = 0x0102_0304_0506_0708u64;
+        let waveform = encode_waveform_tile(&[-1., 0., 0.25], revision, 1, 0);
+        let mut expected = revision.to_le_bytes().to_vec();
+        expected.extend([2u32, 2, 0, 0].into_iter().flat_map(u32::to_le_bytes));
+        expected.extend(
+            [-1f32, 0., -0.5, 0.25, 0.25, 0.25]
+                .into_iter()
+                .flat_map(f32::to_le_bytes),
+        );
+        assert_eq!(waveform, expected);
+
+        let spec = array![[0u16], [u16::MAX]];
+        let colors = [1, 2, 3, 4, 5, 6, 7, 8];
+        let pixels = encode_spectrogram_tile(spec.view(), &colors, revision, 0, 0, 0, 0);
+        let mut expected = revision.to_le_bytes().to_vec();
+        expected.extend(
+            [1u32, 2, 0, 0, 0, 0, 0, 0]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        expected.extend([5, 6, 7, 8, 1, 2, 3, 4]);
+        assert_eq!(pixels, expected);
+    }
+
+    #[test]
     fn waveform_tile_contains_min_max_and_representative() {
         let bytes = encode_waveform_tile(&[-1.0, 0.0, 0.5, 1.0], 3, 1, 0);
         let view = bytes.as_slice();
