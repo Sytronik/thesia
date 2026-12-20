@@ -498,6 +498,39 @@ fn fill_output<T, F>(
     );
 }
 
+fn build_sample_stream<T: cpal::SizedSample>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    shared: &Arc<SharedPlayback>,
+    convert: impl Fn(f32) -> T + Send + 'static,
+) -> Result<Stream, cpal::Error> {
+    let output_channels = config.channels as usize;
+    let sample_rate = config.sample_rate;
+    let shared_for_error = Arc::clone(shared);
+    let err_fn = move |err: cpal::Error| {
+        log::error!("audio stream error: {}", err);
+        shared_for_error.mark_stream_error(err.to_string());
+    };
+
+    let shared = Arc::clone(shared);
+    let mut render_state = RenderState::default();
+    device.build_output_stream(
+        config,
+        move |data: &mut [T], _| {
+            fill_output(
+                data,
+                output_channels,
+                sample_rate,
+                &shared,
+                &mut render_state,
+                &convert,
+            );
+        },
+        err_fn,
+        None,
+    )
+}
+
 fn build_output_stream(
     shared: &Arc<SharedPlayback>,
     requested_sr: Option<u32>,
@@ -508,107 +541,21 @@ fn build_output_stream(
     let (config, sample_format, selected_sr) = choose_stream_config(&device, requested_sr)?;
     let output_channels = config.channels as usize;
 
-    let shared_for_error = Arc::clone(shared);
-    let err_fn = move |err: cpal::Error| {
-        log::error!("audio stream error: {}", err);
-        shared_for_error.mark_stream_error(err.to_string());
-    };
-
     let stream = match sample_format {
         SampleFormat::F32 => {
-            let shared = Arc::clone(shared);
-            let mut render_state = RenderState::default();
-            device.build_output_stream(
-                config,
-                move |data: &mut [f32], _| {
-                    fill_output(
-                        data,
-                        output_channels,
-                        selected_sr,
-                        &shared,
-                        &mut render_state,
-                        std::convert::identity,
-                    );
-                },
-                err_fn,
-                None,
-            )
+            build_sample_stream(&device, config, shared, std::convert::identity::<f32>)
         }
         SampleFormat::I16 => {
-            let shared = Arc::clone(shared);
-            let mut render_state = RenderState::default();
-            device.build_output_stream(
-                config,
-                move |data: &mut [i16], _| {
-                    fill_output(
-                        data,
-                        output_channels,
-                        selected_sr,
-                        &shared,
-                        &mut render_state,
-                        <i16 as Sample>::from_sample,
-                    );
-                },
-                err_fn,
-                None,
-            )
+            build_sample_stream(&device, config, shared, <i16 as Sample>::from_sample)
         }
         SampleFormat::U16 => {
-            let shared = Arc::clone(shared);
-            let mut render_state = RenderState::default();
-            device.build_output_stream(
-                config,
-                move |data: &mut [u16], _| {
-                    fill_output(
-                        data,
-                        output_channels,
-                        selected_sr,
-                        &shared,
-                        &mut render_state,
-                        <u16 as Sample>::from_sample,
-                    );
-                },
-                err_fn,
-                None,
-            )
+            build_sample_stream(&device, config, shared, <u16 as Sample>::from_sample)
         }
         SampleFormat::I24 => {
-            let shared = Arc::clone(shared);
-            let mut render_state = RenderState::default();
-            device.build_output_stream(
-                config,
-                move |data: &mut [cpal::I24], _| {
-                    fill_output(
-                        data,
-                        output_channels,
-                        selected_sr,
-                        &shared,
-                        &mut render_state,
-                        <cpal::I24 as Sample>::from_sample,
-                    );
-                },
-                err_fn,
-                None,
-            )
+            build_sample_stream(&device, config, shared, <cpal::I24 as Sample>::from_sample)
         }
         SampleFormat::U24 => {
-            let shared = Arc::clone(shared);
-            let mut render_state = RenderState::default();
-            device.build_output_stream(
-                config,
-                move |data: &mut [cpal::U24], _| {
-                    fill_output(
-                        data,
-                        output_channels,
-                        selected_sr,
-                        &shared,
-                        &mut render_state,
-                        <cpal::U24 as Sample>::from_sample,
-                    );
-                },
-                err_fn,
-                None,
-            )
+            build_sample_stream(&device, config, shared, <cpal::U24 as Sample>::from_sample)
         }
         _ => {
             return Err(format!(
