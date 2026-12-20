@@ -23,7 +23,10 @@ async function trackHook(backend, host) {
           },
         ];
       },
-      useRef: (current) => ({ current }),
+      useRef(current) {
+        const i = cursor++;
+        return (state[i] ??= { current });
+      },
       useEffect: noop,
     },
     "react-use-event-hook": identity,
@@ -37,6 +40,32 @@ async function trackHook(backend, host) {
   };
 }
 
+test("batch insertion keeps duplicate paths and reuses a failed ID on the next open", async () => {
+  const batches = [];
+  const render = await trackHook(
+    { findIdByPath: (path) => (path === "open" ? 0 : -1) },
+    {
+      addTracks(entries) {
+        batches.push(entries);
+        return entries.filter(({ path }) => path !== "invalid").map(({ id }) => id);
+      },
+    },
+  );
+  await render().addTracks(["first", "last"]);
+  const result = await render().addTracks(["open", "new", "invalid", "new", "open"], 1);
+  assert.deepEqual(result, { existingIds: [0, 0], invalidPaths: ["invalid"] });
+  assert.deepEqual(batches[1], [
+    { id: 2, path: "new" },
+    { id: 3, path: "invalid" },
+    { id: 4, path: "new" },
+  ]);
+  assert.deepEqual(render().trackIds, [0, 2, 4, 1]);
+  await render().addTracks(["retry"]);
+  assert.deepEqual(render().trackIds, [0, 2, 4, 1, 3]);
+  assert.deepEqual(await render().addTracks(["open"]), { existingIds: [0], invalidPaths: [] });
+  assert.equal(batches.length, 3);
+});
+
 test("moves use post-removal indices and reinsert hidden IDs in supplied order", async () => {
   const render = await trackHook(
     { findIdByPath: () => -1 },
@@ -49,7 +78,7 @@ test("moves use post-removal indices and reinsert hidden IDs in supplied order",
   render().changeTrackOrder(4, 0);
   assert.deepEqual(render().trackIds, initial);
   const index = render().hideTracks(2, [4, 1]);
-  await delay(5);
+  await delay(0);
   assert.equal(index, 1);
   assert.deepEqual(render().trackIds, [0, 2, 3]);
   assert.deepEqual(render().hiddenTrackIds, [4, 1]);
@@ -57,8 +86,12 @@ test("moves use post-removal indices and reinsert hidden IDs in supplied order",
   render().showHiddenTracks(0);
   assert.deepEqual(render().trackIds, [2, 4, 1, 0, 3]);
   assert.deepEqual(render().hiddenTrackIds, []);
-  render().showHiddenTracks(4);
-  assert.deepEqual(render().trackIds, [2, 4, 1, 0, 3]);
+  const group = render().hideTracks(2, [4, 1]);
+  await delay(0);
+  render().changeTrackOrder(group, 2);
+  render().showHiddenTracks(2);
+  assert.deepEqual(render().trackIds, [0, 3, 2, 4, 1]);
+  assert.deepEqual(render().hiddenTrackIds, []);
 });
 
 test("analysis saves effective values in order, blend bypasses analysis, rejection leaves loading set", async () => {
