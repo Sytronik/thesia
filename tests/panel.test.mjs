@@ -291,3 +291,25 @@ test("panel disposal removes both partial and imported uploads", async (t) => {
   for (let i = 0; i < 100 && files().length; i++) await delay(10);
   assert.deepEqual(files(), []);
 });
+
+test("scheduler skips queued work after close and releases both barriers", async () => {
+  const { RequestScheduler } = await loadModule("apps/vscode/src/requestScheduler.ts", {
+    "@thesia/vscode-protocol": protocol,
+  });
+  const events = [];
+  let closed = false;
+  const scheduler = new RequestScheduler(
+    () => closed,
+    () => events.push(scheduler.busy),
+  );
+  const first = Promise.withResolvers();
+  const task = scheduler.enqueue(() => first.promise);
+  await tick();
+  const skipped = scheduler.enqueue(() => assert.fail("closed panel"));
+  closed = true;
+  first.reject(Error("interrupted"));
+  await assert.rejects(task, /interrupted/);
+  assert.equal(await skipped, undefined);
+  await Promise.all([scheduler.barrier(), scheduler.barrier(true)]);
+  assert.deepEqual(events, [true, true, true, false]);
+});

@@ -1,14 +1,14 @@
-import { hostname, tmpdir } from "node:os";
+import { RequestScheduler } from "./requestScheduler";
 import * as vscode from "vscode";
 import { rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { UploadManager } from "./uploads";
+import { hostname, tmpdir } from "node:os";
 import { basename } from "node:path";
 import { execute, openSession, type TrackResponse } from "./addon";
 import { performance } from "node:perf_hooks";
 import type { AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
 import {
-  MAX_TILE_REQUESTS,
   VIEWER_ACTIONS,
   type ViewerAction,
   type HostMessage,
@@ -52,10 +52,10 @@ class ThesiaPanel implements vscode.Disposable {
   #revision = 0;
   #opening = true;
   #position: TimelinePosition | undefined;
-  #mutations = Promise.resolve();
-  #audioMutations = this.#mutations;
-  #pendingMutations = 0;
-  readonly #activeTiles = new Set<Promise<unknown>>();
+  readonly #scheduler = new RequestScheduler(
+    () => this.#closed,
+    () => this.#publish(),
+  );
   #tileBytes = 0;
   #tileCount = 0;
   #tileLatency = 0;
@@ -141,34 +141,14 @@ class ThesiaPanel implements vscode.Disposable {
         position: this.#position,
         userSettings: this.#userSettings,
         revision: this.#revision,
-        busy: this.#pendingMutations > 0,
+        busy: this.#scheduler.busy,
         isRemote: Boolean(vscode.env.remoteName),
       },
     });
   }
 
-  #enqueue<Result>(work: () => Promise<Result>, affectsAudio = true) {
-    this.#pendingMutations += 1;
-    this.#publish();
-    const task = this.#mutations
-      .then(async () => {
-        if (!this.#closed) return work();
-      })
-      .finally(() => {
-        this.#pendingMutations -= 1;
-        this.#publish();
-      });
-    this.#mutations = task.then(
-      () => {},
-      () => {},
-    );
-    // Spectrogram updates and playback both take a shared read lock on the tracks.
-    if (affectsAudio) this.#audioMutations = this.#mutations;
-    return task;
-  }
-
   append(uris: (vscode.Uri | string)[], restoring?: ReadonlySet<string>) {
-    return this.#enqueue(async () => {
+    return this.#scheduler.enqueue(async () => {
       const addedIds: number[] = [];
       const initializationError = await this.#ready;
       for (const input of uris) {
@@ -332,7 +312,7 @@ class ThesiaPanel implements vscode.Disposable {
         return this.#uploads.chunk(request);
       case "uploadFinish":
         return this.#uploads.finish(request.upload, (upload) =>
-          this.#enqueue(() =>
+          this.#scheduler.enqueue(() =>
             this.#add(
               `upload:${request.upload}`,
               upload.path,
@@ -351,13 +331,13 @@ class ThesiaPanel implements vscode.Disposable {
         this.#publish();
         return;
       case "reload":
-        await this.#enqueue(async () => {
+        await this.#scheduler.enqueue(async () => {
           const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
           if (entry) await this.#reload(...entry);
         });
         return;
       case "remove":
-        await this.#enqueue(async () => {
+        await this.#scheduler.enqueue(async () => {
           const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
           if (!entry) return;
           if (entry[1].channels) await this.#execute(request);
@@ -376,7 +356,7 @@ class ThesiaPanel implements vscode.Disposable {
       case "config": {
         const affectsAudio =
           request.commonNormalize !== undefined || request.commonGuardClipping !== undefined;
-        await this.#enqueue(async () => {
+        await this.#scheduler.enqueue(async () => {
           const config = mergeUserSettings(this.#userSettings, request);
           validateUserSettings(config);
           if (request.specSetting || request.dBRange !== undefined || affectsAudio) {
@@ -396,7 +376,7 @@ class ThesiaPanel implements vscode.Disposable {
       case "limiterGain":
       case "summary":
       case "metadata":
-        await (request.kind === "playbackChunk" ? this.#audioMutations : this.#mutations);
+        await this.#scheduler.barrier(request.kind === "playbackChunk");
         if (this.#closed || !this.panel.visible || this.#client !== client) return null;
         // A read queued before a removal can resume after the track has gone.
         if (
@@ -407,11 +387,7 @@ class ThesiaPanel implements vscode.Disposable {
         return this.#execute(request);
       case "waveform":
       case "spectrogram": {
-        while (this.#activeTiles.size >= MAX_TILE_REQUESTS) {
-          await Promise.race([...this.#activeTiles].map((work) => work.catch(() => {})));
-        }
-        const start = performance.now();
-        const work = this.#mutations.then(async () => {
+        return this.#scheduler.tile(async (start) => {
           if (this.#closed || !this.panel.visible || this.#client !== client) return null;
           if (!this.#hasChannel(request.id, request.channel)) return null;
           const tile = await this.#execute(request);
@@ -423,12 +399,6 @@ class ThesiaPanel implements vscode.Disposable {
           }
           return tile;
         });
-        this.#activeTiles.add(work);
-        try {
-          return await work;
-        } finally {
-          this.#activeTiles.delete(work);
-        }
       }
       case "tileTiming":
         this.output.appendLine(
@@ -463,13 +433,15 @@ class ThesiaPanel implements vscode.Disposable {
     this.#napi = undefined;
     void Promise.all([
       this.#uploads.cancelAll(),
-      this.#mutations.then(() =>
-        Promise.all(
-          [...this.#tempTracks.values()].map((directory) =>
-            rm(directory, { recursive: true, force: true }),
+      this.#scheduler
+        .barrier()
+        .then(() =>
+          Promise.all(
+            [...this.#tempTracks.values()].map((directory) =>
+              rm(directory, { recursive: true, force: true }),
+            ),
           ),
         ),
-      ),
     ]).catch((error) => this.output.appendLine(errorText(error)));
     this.#tracks.clear();
   }
