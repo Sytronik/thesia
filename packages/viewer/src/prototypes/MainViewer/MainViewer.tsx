@@ -1,3 +1,4 @@
+import { insertionIndex } from "./insertionIndex";
 import { useVerticalScroll, useScrollCorrection } from "./useVerticalScroll";
 import {
   buildRows,
@@ -225,19 +226,9 @@ function MainViewer(props: MainViewerProps) {
       : null;
 
   const calculateDropIndex = useEvent((clientY: number) => {
-    let dropIndex = trackIds.length;
-    trackIds.some((id, index) => {
-      const trackInfoElem = trackInfosRef.current[`${id}`];
-      if (!trackInfoElem) return false;
-      const rect = trackInfoElem.getBoundingClientRect();
-      if (!rect) return false;
-      if (clientY >= rect.y + rect.height / 2) {
-        return false;
-      }
-      dropIndex = index;
-      return true;
-    });
-    return dropIndex;
+    return insertionIndex(trackIds, clientY, (id) =>
+      trackInfosRef.current[String(id)]?.getBoundingClientRect(),
+    );
   });
 
   const dragOver = useEvent((y: number) => {
