@@ -36,12 +36,16 @@ pixels, tile timing and memory at identical checkpoints.
 | Processed audio | Compare channel mapping, clipping, signed and unsigned silence, end signal and frame cursor. Check the actual device separately. | [Stream tests](../apps/desktop/src-tauri/src/player/stream.rs), addon smoke test and manual listening |
 | Persistence and failures | Restore permanent URIs and position. Check failed reload recovery, JSON and binary results, settings migration and failed writes. | `tests/extension-host.test.mjs`, `scripts/smoke-addon.mjs` and restart checks |
 
-Follow [the Linux x64 workflow](../.github/workflows/windows-ui.yml) on the
-original tree and each UI stage with identical fixtures, X11 size, renderer,
-sink and package versions. Keep all three pairs under separate
+Use macOS ARM64 for the remaining refactor. Run the local desktop bundle
+and VS Code Extension Development Host with the macOS addon in isolated
+profiles. Exercise both windows with native automation or manually. Use
+the same fixtures, window size, display scale, renderer, audio output and
+package versions for the Stage A reference and each UI stage. Keep the
+[Linux x64 workflow](../.github/workflows/windows-ui.yml) for later
+platform verification. Keep all three macOS pairs under separate
 `dist/ui/<timestamp>/<round>/<app>` paths with the change ID and environment.
 Compare plot, loaded, axis, resized, reordered and completion screenshots at
-matching checkpoints. The shared [driver](../tests/ui/viewer.cjs) records
+matching checkpoints. The Linux [driver](../tests/ui/viewer.cjs) records
 `paintObservedMsSinceNavigation` after observing the plot. Separately capture
 first-render and tile timings, counts, bytes and host RSS from Thesia output
 and sample process memory and idle frames after settling and repeated reloads.
