@@ -401,8 +401,8 @@ function OverviewWaveformViewport({
         level,
         startSec: 0,
         endSec: maxTrackSec,
-        requestMissing: (_key, index) => {
-          requestWaveformTile(idChStr, rowMetadata, level, index);
+        requestMissing: (_key, tileIndex) => {
+          requestWaveformTile(idChStr, rowMetadata, level, tileIndex);
           hasMissingTiles = true;
         },
       });
