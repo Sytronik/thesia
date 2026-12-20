@@ -247,3 +247,47 @@ test("uploads clean up failures and keep imported files until removal", async (t
   for (let i = 0; i < 100 && files().length; i++) await delay(10);
   assert.deepEqual(files(), []);
 });
+
+test("audio updates block playback and failed reloads keep the previous track", async (t) => {
+  const barrier = Promise.withResolvers();
+  const calls = [];
+  let failed = true;
+  const { send, snapshot } = await openPanel(t, (op) => {
+    calls.push(op.kind);
+    if (op.kind === "setUserSettings") return barrier.promise;
+    if (op.kind === "reloadTrack" && failed) throw Error("invalid replacement");
+    if (op.kind === "getPlaybackChunk") return Buffer.alloc(0);
+    return track;
+  });
+  const update = send({ kind: "config", commonGuardClipping: "Limiter" });
+  const read = send({ kind: "playbackChunk", id: 0, startFrame: 0 });
+  await tick();
+  assert.deepEqual(calls, ["addTrack", "setUserSettings"]);
+  barrier.resolve("null");
+  await Promise.all([update, read]);
+  assert.equal(calls.at(-1), "getPlaybackChunk");
+  const before = snapshot();
+  assert.equal(before.tracks[0].audioRevision, 1);
+  await send({ kind: "reload", id: 0 });
+  assert.equal(snapshot().reloadErrors[0], "invalid replacement");
+  assert.deepEqual(snapshot().tracks, before.tracks);
+  assert.equal(snapshot().revision, before.revision);
+  failed = false;
+  await send({ kind: "reload", id: 0 });
+  assert.deepEqual(snapshot().reloadErrors, {});
+  assert.equal(snapshot().tracks[0].audioRevision, 2);
+  assert.equal(snapshot().revision, before.revision + 1);
+});
+
+test("panel disposal removes both partial and imported uploads", async (t) => {
+  const { send, dispose, files } = await openPanel(t, () => track);
+  for (const upload of ["complete", "partial"]) {
+    await send({ kind: "uploadStart", upload, name: "sample.wav", size: 1 });
+  }
+  await send({ kind: "uploadChunk", upload: "complete", base64: "AA==" });
+  await send({ kind: "uploadFinish", upload: "complete" });
+  assert.equal(files().length, 2);
+  dispose();
+  for (let i = 0; i < 100 && files().length; i++) await delay(10);
+  assert.deepEqual(files(), []);
+});
