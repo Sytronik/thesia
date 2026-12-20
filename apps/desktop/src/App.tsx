@@ -1,4 +1,3 @@
-import { MemoryRouter as Router, Routes, Route } from "react-router-dom";
 import { useContext, useEffect, useMemo, useRef } from "react";
 import useEvent from "react-use-event-hook";
 import { DndProvider } from "react-dnd";
@@ -28,7 +27,7 @@ import { useOverlayScrollbars } from "@thesia/viewer/hooks/useOverlayScrollbars"
 
 type AppProps = { userSettings: UserSettings };
 
-function MyApp({ userSettings }: AppProps) {
+export default function App({ userSettings }: AppProps) {
   const {
     trackIds,
     hiddenTrackIds,
@@ -238,15 +237,5 @@ function MyApp({ userSettings }: AppProps) {
         </div>
       </DndProvider>
     </div>
-  );
-}
-
-export default function App({ userSettings }: AppProps) {
-  return (
-    <Router>
-      <Routes>
-        <Route path="/" element={<MyApp userSettings={userSettings} />} />
-      </Routes>
-    </Router>
   );
 }

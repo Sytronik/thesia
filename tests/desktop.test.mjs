@@ -132,7 +132,6 @@ test("startup is consumed once, delayed listeners detach and only drops filter a
       "react/jsx-runtime": { jsx, jsxs: jsx },
       "react-use-event-hook": identity,
       "react-hotkeys-hook": { useHotkeys: noop },
-      "react-router-dom": {},
       "react-dnd": {},
       "react-dnd-touch-backend": {},
       "./api": {
