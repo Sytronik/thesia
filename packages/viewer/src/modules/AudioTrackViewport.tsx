@@ -1,3 +1,4 @@
+import { HEADER_HEIGHT, drawLoadingIndicators, drawPlayhead } from "./viewportOverlays";
 import { WaveformTransitions } from "./waveformTransitions";
 import { createRowLayer, drawSpectrogram, dimSpectrogram } from "./spectrogramScene";
 import { acceptTile, TileQueue, hasMissingSpectrogram } from "./tileRequests";
@@ -20,16 +21,11 @@ import {
   WAV_CLIPPING_COLOR,
   WAV_COLOR,
 } from "../lib/waveform-renderer";
-import {
-  TIME_CANVAS_HEIGHT,
-  TINY_MARGIN,
-  VERTICAL_AXIS_PADDING,
-} from "../prototypes/constants/tracks";
+import { VERTICAL_AXIS_PADDING } from "../prototypes/constants/tracks";
 import styles from "./AudioTrackViewport.module.scss";
 
 const GPU_TEXTURE_BUDGET_BYTES = 128 * 1024 * 1024;
 const WAVEFORM_TILE_BUDGET_BYTES = 32 * 1024 * 1024;
-const HEADER_HEIGHT = TIME_CANVAS_HEIGHT + TINY_MARGIN;
 const METADATA_RETRY_LIMIT = 20;
 const METADATA_RETRY_DELAY_MS = 100;
 const LOADING_INDICATOR_DELAY_MS = 500;
@@ -365,41 +361,6 @@ function AudioTrackViewport(props: Props) {
     waveformCompositeTextures.current.clear();
   });
 
-  const drawLoadingIndicators = useEvent((timestamp: number) => {
-    const layer = loadingLayer.current;
-    if (!layer) return;
-    layer.clear();
-    if (!showLoadingIndicator) return;
-
-    const current = latestProps.current;
-    const rect = current.getViewportRect();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return;
-
-    const scrollTop = current.getScrollTop();
-    const radius = Math.max(8, Math.min(25, current.imageHeight * 0.25));
-    const lineWidth = Math.max(2, Math.min(5, radius * 0.2));
-    const centerX = rect.width / 2;
-    const startAngle = (timestamp / 2000) * Math.PI * 2;
-    const endAngle = startAngle + Math.PI * 1.5;
-    let hasIndicator = false;
-
-    current.rows.forEach((row) => {
-      const rowY = HEADER_HEIGHT + row.top - scrollTop + VERTICAL_AXIS_PADDING;
-      if (row.hidden || rowY + current.imageHeight < 0 || rowY > rect.height) return;
-      const centerY = rowY + current.imageHeight / 2;
-      layer.moveTo(
-        centerX + Math.cos(startAngle) * radius,
-        centerY + Math.sin(startAngle) * radius,
-      );
-      layer.arc(centerX, centerY, radius, startAngle, endAngle);
-      hasIndicator = true;
-    });
-
-    if (hasIndicator) {
-      layer.stroke({ color: 0xffffff, width: lineWidth, alpha: 0.95 });
-    }
-  });
-
   const redrawRows = useEvent(() => {
     // Rebuild the queue for the new viewport while allowing in-flight tiles to finish.
     visibleTileKeys.current.clear();
@@ -542,26 +503,9 @@ function AudioTrackViewport(props: Props) {
       if (rowsContainer) rowsContainer.y = HEADER_HEIGHT - currentScrollTop;
       const nextVisibleRowsKey = getVisibleRowsKey();
       if (nextVisibleRowsKey !== visibleRowsKey.current) redrawRows();
-      drawLoadingIndicators(timestamp);
+      drawLoadingIndicators(loadingLayer.current, current, showLoadingIndicator, timestamp);
       hasWaveformFade = transitions.current.advance(timestamp);
-      playhead.clear();
-      const sec = current.isPlaying ? current.getPlayheadSec() : null;
-      const selectedTrackId = current.selectedTrackIds[current.selectedTrackIds.length - 1];
-      if (sec !== null && selectedTrackId !== undefined) {
-        const selectedRows = current.rows.filter(({ trackId }) => trackId === selectedTrackId);
-        if (selectedRows.length > 0) {
-          const x = (sec - current.startSec) * current.pxPerSec + 0.5;
-          const top =
-            HEADER_HEIGHT + selectedRows[0].top - currentScrollTop + VERTICAL_AXIS_PADDING;
-          const bottom =
-            HEADER_HEIGHT +
-            (selectedRows[selectedRows.length - 1]?.top ?? 0) -
-            currentScrollTop +
-            VERTICAL_AXIS_PADDING +
-            current.imageHeight;
-          playhead.moveTo(x, top).lineTo(x, bottom).stroke({ color: 0xdddddd, width: 1 });
-        }
-      }
+      drawPlayhead(playhead, current, currentScrollTop);
       pixi.render();
       if (hasTile.current && !firstRenderReported.current && current.onFirstRender) {
         firstRenderReported.current = true;
