@@ -1,3 +1,4 @@
+import { acceptTile, TileQueue, hasMissingSpectrogram } from "./tileRequests";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Application, Container, Graphics, Rectangle, Sprite, type Texture } from "pixi.js";
 import useEvent from "react-use-event-hook";
@@ -128,7 +129,6 @@ function AudioTrackViewport(props: Props) {
   const waveformLevels = useRef(new Map<string, WaveformLevelState>());
   const waveformFadeSprites = useRef(new Map<string, WaveformFadeSprites>());
   const waveformCompositeTextures = useRef(new Set<Texture>());
-  const pending = useRef(new Set<string>());
   const prevBounds = useRef<{ width: number; height: number } | null>(null);
   const metadataRef = useRef(new Map<string, AudioRenderMetadata>());
   const metadataRequestRevision = useRef(0);
@@ -139,7 +139,7 @@ function AudioTrackViewport(props: Props) {
   const latestProps = useRef(props);
   const visibleRowsKey = useRef("");
   const visibleTileKeys = useRef(new Set<string>());
-  const queuedTiles = useRef(new Map<string, () => Promise<boolean>>());
+  const queuedTiles = useRef(new TileQueue());
   const hasTile = useRef(false);
   const firstRenderReported = useRef(false);
   const [metadata, setMetadata] = useState(new Map<string, AudioRenderMetadata>());
@@ -292,13 +292,7 @@ function AudioTrackViewport(props: Props) {
       metadataRetryCount.current = 0;
       return;
     }
-    const hasMissingSpectrogram = rows.some((row) => {
-      const rowMetadata = metadataRef.current.get(row.idChStr);
-      return (
-        !rowMetadata || rowMetadata.spectrogramWidth === 0 || rowMetadata.spectrogramHeight === 0
-      );
-    });
-    if (!hasMissingSpectrogram) {
+    if (!hasMissingSpectrogram(rows, metadataRef.current)) {
       metadataRetryCount.current = 0;
       return;
     }
@@ -319,30 +313,10 @@ function AudioTrackViewport(props: Props) {
     [],
   );
 
-  const drainTileQueue = useEvent(function drain() {
-    const limit = backend.maxConcurrentTiles ?? Infinity;
-    for (const [key, loadTile] of queuedTiles.current) {
-      if (pending.current.size >= limit) break;
-      queuedTiles.current.delete(key);
-      pending.current.add(key);
-      void loadTile()
-        .then((cached) => {
-          if (cached && visibleTileKeys.current.has(key)) {
-            setSceneRevision((revision) => revision + 1);
-          }
-        })
-        .catch((error) => console.error("Failed to fetch audio tile", key, error))
-        .finally(() => {
-          pending.current.delete(key);
-          drain();
-        });
-    }
-  });
-
   const queueTile = useEvent((key: string, loadTile: () => Promise<boolean>) => {
-    if (pending.current.has(key)) return;
-    queuedTiles.current.set(key, loadTile);
-    drainTileQueue();
+    queuedTiles.current.enqueue(key, loadTile, backend.maxConcurrentTiles, (loadedKey) => {
+      if (visibleTileKeys.current.has(loadedKey)) setSceneRevision((revision) => revision + 1);
+    });
   });
 
   const requestWaveformTile = useEvent(
@@ -351,13 +325,15 @@ function AudioTrackViewport(props: Props) {
         const requestRevision = tileRequestRevision.current;
         const tile = await backend.getWaveformTile(idChStr, level, tileIndex);
         if (
-          !tile ||
-          requestRevision !== tileRequestRevision.current ||
-          tile.revision !== revision ||
-          metadataRef.current.get(idChStr)?.waveformRevision !== revision
-        ) {
+          !acceptTile(
+            tile,
+            requestRevision,
+            tileRequestRevision.current,
+            revision,
+            metadataRef.current.get(idChStr)?.waveformRevision,
+          )
+        )
           return false;
-        }
         waveformTiles.current.set(key, tile);
         return true;
       });
@@ -378,15 +354,15 @@ function AudioTrackViewport(props: Props) {
         const requestRevision = tileRequestRevision.current;
         const tile = await backend.getSpectrogramTile(idChStr, levelX, levelY, tileX, tileY);
         if (
-          !tile ||
-          requestRevision !== tileRequestRevision.current ||
-          tile.revision !== revision ||
-          metadataRef.current.get(idChStr)?.spectrogramRevision !== revision ||
-          tile.width === 0 ||
-          tile.height === 0
-        ) {
+          !acceptTile(
+            tile,
+            requestRevision,
+            tileRequestRevision.current,
+            revision,
+            metadataRef.current.get(idChStr)?.spectrogramRevision,
+          )
+        )
           return false;
-        }
         textureCache.current.set(key, tile);
         return true;
       });
