@@ -181,17 +181,7 @@ impl Task for SessionTask {
                 session
                     .set_config(spec_setting, *dB_range)
                     .map_err(js_error)?;
-                if common_normalize.is_some() || common_guard_clipping.is_some() {
-                    let mut tracks = session.tracks.write();
-                    if let Some(target) = common_normalize {
-                        tracks.set_common_normalize(*target);
-                    }
-                    if let Some(mode) = common_guard_clipping {
-                        tracks.set_common_guard_clipping(*mode);
-                    }
-                    session.analyzer.write().update_all_specs_imgs(&tracks);
-                    session.tiles.write().invalidate_all();
-                }
+                session.set_common_audio_settings(*common_normalize, *common_guard_clipping);
                 Ok(Either::A(Value::Null))
             }
             Operation::GetAnalysisBounds => {

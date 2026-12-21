@@ -86,16 +86,16 @@ try {
     position: { trackOrder: [missingId, presentId, offlineId], startSec: 0, zoom: 2, scrollTop: 0 },
   });
   assert.deepEqual(state.get("thesia.session").uris, [...uris].reverse());
-  await send({ kind: "reload", id: offlineId });
+  await send({ kind: "reloadTrack", id: offlineId });
   await send({ kind: "ignoreReloadError", id: offlineId });
   assert.ok(snapshot.reloadErrors[offlineId]);
-  assert.equal(await send({ kind: "metadata", id: offlineId, channel: 0 }), null);
-  await send({ kind: "remove", id: missingId });
+  assert.equal(await send({ kind: "getMetadata", id: offlineId, channel: 0 }), null);
+  await send({ kind: "removeTrack", id: missingId });
   assert.deepEqual(state.get("thesia.session").uris, [uris[1], uris[0]]);
 
   // Restoring the file should replace the error row in place, including both channels.
   copyFileSync(resolve("samples/stereo/sample_48k.wav"), offline);
-  await send({ kind: "reload", id: offlineId });
+  await send({ kind: "reloadTrack", id: offlineId });
   assert.deepEqual(snapshot.reloadErrors, {});
   assert.deepEqual(
     snapshot.tracks.map((t) => [t.id, t.channels]),
@@ -104,15 +104,15 @@ try {
       [presentId, 1],
     ],
   );
-  assert.equal((await send({ kind: "metadata", id: offlineId, channel: 1 })).sampleRate, 48000);
+  assert.equal((await send({ kind: "getMetadata", id: offlineId, channel: 1 })).sampleRate, 48000);
 
   // Only a subsequent reload failure leaves decoded audio to fall back on.
   copyFileSync(resolve("samples/invalid_audio.wav"), offline);
-  await send({ kind: "reload", id: offlineId });
+  await send({ kind: "reloadTrack", id: offlineId });
   assert.ok(snapshot.reloadErrors[offlineId]);
   await send({ kind: "ignoreReloadError", id: offlineId });
   assert.deepEqual(snapshot.reloadErrors, {});
-  assert.equal((await send({ kind: "metadata", id: offlineId, channel: 1 })).sampleRate, 48000);
+  assert.equal((await send({ kind: "getMetadata", id: offlineId, channel: 1 })).sampleRate, 48000);
 } finally {
   disposers.forEach((dispose) => dispose());
   rmSync(directory, { recursive: true, force: true });

@@ -81,18 +81,25 @@ try {
       channel: 0,
     }),
   );
-  await session.execute({
+  const audioSettings = {
     kind: "setUserSettings",
     specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Linear" },
     dBRange: 80,
     commonNormalize: { type: "LUFS", target: -20 },
     commonGuardClipping: "Limiter",
-  });
+  };
+  await session.execute(audioSettings);
   const summary = JSON.parse(await session.execute({ kind: "getTrackSummary", id: 0 }));
   assert.equal(typeof summary.format, "string");
   assert.ok(Math.abs(summary.loudness - -20) < 0.5);
   const normalized = JSON.parse(await session.execute({ kind: "getMetadata", id: 0, channel: 0 }));
   assert.ok(normalized.waveformRevision > beforeNormalization.waveformRevision);
+  await session.execute({ ...audioSettings, dBRange: 70 });
+  const displayUpdate = JSON.parse(
+    await session.execute({ kind: "getMetadata", id: 0, channel: 0 }),
+  );
+  assert.equal(displayUpdate.waveformRevision, normalized.waveformRevision);
+  assert.ok(displayUpdate.spectrogramRevision > normalized.spectrogramRevision);
   const limiterGain = JSON.parse(await session.execute({ kind: "getLimiterGain", id: 0 }));
   assert.ok(limiterGain === null || limiterGain.length <= 4096);
 

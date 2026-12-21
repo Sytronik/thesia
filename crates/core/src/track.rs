@@ -345,13 +345,26 @@ impl TrackList {
     }
 
     pub fn set_common_normalize(&mut self, target: NormalizeTarget) {
-        self.common_normalize = target;
-        self.apply_normalize_guard_clipping();
+        self.set_common_audio_settings(target, self.common_guard_clipping);
     }
 
-    pub fn set_common_guard_clipping(&mut self, guard_clipping_mode: GuardClippingMode) {
-        self.common_guard_clipping = guard_clipping_mode;
+    pub fn set_common_guard_clipping(&mut self, mode: GuardClippingMode) {
+        self.set_common_audio_settings(self.common_normalize, mode);
+    }
+
+    /// Returns whether the tracks were reprocessed.
+    pub fn set_common_audio_settings(
+        &mut self,
+        target: NormalizeTarget,
+        mode: GuardClippingMode,
+    ) -> bool {
+        if self.common_normalize == target && self.common_guard_clipping == mode {
+            return false;
+        }
+        self.common_normalize = target;
+        self.common_guard_clipping = mode;
         self.apply_normalize_guard_clipping();
+        true
     }
 
     #[inline]

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::guardclipping::GuardClippingMode;
 use super::stats::AudioStats;
 
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "target")]
 #[allow(clippy::upper_case_acronyms)]
 pub enum NormalizeTarget {

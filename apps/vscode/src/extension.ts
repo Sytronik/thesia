@@ -14,6 +14,7 @@ import {
   type HostMessage,
   type ImportError,
   type NapiOperation,
+  type TileOperation,
   type Request,
   type WebviewMessage,
 } from "@thesia/vscode-protocol";
@@ -199,7 +200,7 @@ class ThesiaPanel implements vscode.Disposable {
   async #add(key: string, path: string, name: string, source: string, directory?: string) {
     if (this.#tracks.has(key)) return;
     const id = this.#nextId++;
-    const track = (await this.#execute({ kind: "add", id, path })) as TrackResponse;
+    const track = (await this.#execute({ kind: "addTrack", id, path })) as TrackResponse;
     if (this.#closed) return;
     this.#tracks.set(key, { ...track, id, name, source, audioRevision: 0 });
     if (directory) this.#tempTracks.set(id, directory);
@@ -213,7 +214,7 @@ class ThesiaPanel implements vscode.Disposable {
     try {
       // A failed restore has no native track to reload. Reuse its ID on retry.
       const data = (await this.#execute(
-        track.channels ? { kind: "reload", id } : { kind: "add", id, path: track.source },
+        track.channels ? { kind: "reloadTrack", id } : { kind: "addTrack", id, path: track.source },
       )) as TrackResponse;
       if (this.#closed) return;
       this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
@@ -225,7 +226,7 @@ class ThesiaPanel implements vscode.Disposable {
   }
 
   #execute(operation: NapiOperation) {
-    return execute(this.#napi, operation, this.#userSettings);
+    return execute(this.#napi, operation);
   }
 
   async #receive({ client, requestId, request }: WebviewMessage) {
@@ -237,7 +238,7 @@ class ThesiaPanel implements vscode.Disposable {
           const saved = this.settingsStore.read();
           if (saved) {
             try {
-              await this.#execute({ kind: "config", ...saved });
+              await this.#execute({ kind: "setUserSettings", ...saved });
               this.#userSettings = saved;
             } catch (error) {
               this.#report({ source: "Saved settings", message: errorText(error) });
@@ -269,7 +270,7 @@ class ThesiaPanel implements vscode.Disposable {
     return false;
   }
 
-  async #reloadTrack(request: Extract<Request, { kind: "reload" }>) {
+  async #reloadTrack(request: Extract<Request, { kind: "reloadTrack" }>) {
     await this.#scheduler.enqueue(async () => {
       const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
       if (!entry) return;
@@ -281,7 +282,7 @@ class ThesiaPanel implements vscode.Disposable {
     });
   }
 
-  async #removeTrack(request: Extract<Request, { kind: "remove" }>) {
+  async #removeTrack(request: Extract<Request, { kind: "removeTrack" }>) {
     await this.#scheduler.enqueue(async () => {
       const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
       if (!entry) return;
@@ -299,14 +300,14 @@ class ThesiaPanel implements vscode.Disposable {
     });
   }
 
-  async #configure(request: Extract<Request, { kind: "config" }>) {
+  async #configure(request: Extract<Request, { kind: "setUserSettings" }>) {
     const affectsAudio =
       request.commonNormalize !== undefined || request.commonGuardClipping !== undefined;
     await this.#scheduler.enqueue(async () => {
       const config = mergeUserSettings(this.#userSettings, request);
       validateUserSettings(config);
       if (request.specSetting || request.dBRange !== undefined || affectsAudio) {
-        await this.#execute({ kind: "config", ...config });
+        await this.#execute({ kind: "setUserSettings", ...config });
         if (affectsAudio) {
           for (const track of this.#tracks.values()) track.audioRevision++;
         }
@@ -320,11 +321,18 @@ class ThesiaPanel implements vscode.Disposable {
   async #read(
     request: Extract<
       Request,
-      { kind: "analysisBounds" | "playbackChunk" | "limiterGain" | "summary" | "metadata" }
+      {
+        kind:
+          | "getAnalysisBounds"
+          | "getPlaybackChunk"
+          | "getLimiterGain"
+          | "getTrackSummary"
+          | "getMetadata";
+      }
     >,
     client: string,
   ) {
-    await this.#scheduler.barrier(request.kind === "playbackChunk");
+    await this.#scheduler.barrier(request.kind === "getPlaybackChunk");
     if (this.#closed || !this.panel.visible || this.#client !== client) return null;
     // A read queued before a removal can resume after the track has gone.
     if (
@@ -335,7 +343,7 @@ class ThesiaPanel implements vscode.Disposable {
     return this.#execute(request);
   }
 
-  async #tile(request: Extract<Request, { kind: "waveform" | "spectrogram" }>, client: string) {
+  async #tile(request: TileOperation, client: string) {
     return this.#scheduler.tile(async (start) => {
       if (this.#closed || !this.panel.visible || this.#client !== client) return null;
       if (!this.#hasChannel(request.id, request.channel)) return null;
@@ -411,20 +419,20 @@ class ThesiaPanel implements vscode.Disposable {
         delete this.#reloadErrors[request.id];
         this.#publish();
         return;
-      case "reload":
+      case "reloadTrack":
         return this.#reloadTrack(request);
-      case "remove":
+      case "removeTrack":
         return this.#removeTrack(request);
-      case "config":
+      case "setUserSettings":
         return this.#configure(request);
-      case "analysisBounds":
-      case "playbackChunk":
-      case "limiterGain":
-      case "summary":
-      case "metadata":
+      case "getAnalysisBounds":
+      case "getPlaybackChunk":
+      case "getLimiterGain":
+      case "getTrackSummary":
+      case "getMetadata":
         return this.#read(request, client);
-      case "waveform":
-      case "spectrogram":
+      case "getWaveform":
+      case "getSpectrogram":
         return this.#tile(request, client);
       case "tileTiming":
         this.output.appendLine(

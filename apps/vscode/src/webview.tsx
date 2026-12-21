@@ -55,7 +55,7 @@ function send<T = void>(request: Request): Promise<T> {
       resolve: (value) => resolve(value as T),
       reject,
       tileStarted:
-        request.kind === "waveform" || request.kind === "spectrogram"
+        request.kind === "getWaveform" || request.kind === "getSpectrogram"
           ? performance.now()
           : undefined,
     });
@@ -64,7 +64,7 @@ function send<T = void>(request: Request): Promise<T> {
 }
 
 const readPlaybackChunk = (id: number, startFrame: number) =>
-  send<ArrayBuffer | null>({ kind: "playbackChunk", id, startFrame });
+  send<ArrayBuffer | null>({ kind: "getPlaybackChunk", id, startFrame });
 
 const channelIds = (idChannel: string) => {
   const [, id, channel] = /^(\d+)_(\d+)$/.exec(idChannel) ?? [];
@@ -73,20 +73,20 @@ const channelIds = (idChannel: string) => {
 
 const host: ViewerHost<string, number[] | undefined, UserSettingsPatch> = {
   getLimiterGainSeq: async (id) => {
-    const values = await send<number[] | null>({ kind: "limiterGain", id });
+    const values = await send<number[] | null>({ kind: "getLimiterGain", id });
     return values ? Float32Array.from(values) : null;
   },
   maxConcurrentTiles: MAX_TILE_REQUESTS,
   addTracks: (uris) => send({ kind: "importUris", uris }),
   removeTracks: async (ids) => {
-    for (const id of ids) await send({ kind: "remove", id });
+    for (const id of ids) await send({ kind: "removeTrack", id });
   },
-  updateUserSettings: (config) => send({ kind: "config", ...config }),
+  updateUserSettings: (config) => send({ kind: "setUserSettings", ...config }),
   getAudioRenderMetadata: (idChannel) =>
-    send<AudioRenderMetadata | null>({ kind: "metadata", ...channelIds(idChannel) }),
+    send<AudioRenderMetadata | null>({ kind: "getMetadata", ...channelIds(idChannel) }),
   getWaveformTile: async (idChannel, level, tileIndex) => {
     const tile = await send<ArrayBuffer | null>({
-      kind: "waveform",
+      kind: "getWaveform",
       ...channelIds(idChannel),
       level,
       tileIndex,
@@ -95,7 +95,7 @@ const host: ViewerHost<string, number[] | undefined, UserSettingsPatch> = {
   },
   getSpectrogramTile: async (idChannel, levelX, levelY, tileX, tileY) => {
     const tile = await send<ArrayBuffer | null>({
-      kind: "spectrogram",
+      kind: "getSpectrogram",
       ...channelIds(idChannel),
       levelX,
       levelY,
@@ -177,7 +177,7 @@ export function Webview() {
 
   useEffect(() => {
     const readSummary = (id: number) =>
-      send<TrackSummary | null>({ kind: "summary", id }).catch((error: unknown) => {
+      send<TrackSummary | null>({ kind: "getTrackSummary", id }).catch((error: unknown) => {
         report(error);
         return null;
       });
@@ -249,7 +249,7 @@ export function Webview() {
   );
   const getAnalysisBounds = useCallback(
     () =>
-      send<{ min: number | null; max: number | null } | null>({ kind: "analysisBounds" })
+      send<{ min: number | null; max: number | null } | null>({ kind: "getAnalysisBounds" })
         .then(
           (bounds) => bounds && { mindB: bounds.min ?? -Infinity, maxdB: bounds.max ?? -Infinity },
         )
@@ -264,7 +264,7 @@ export function Webview() {
   }, [report]);
 
   const reloadTracks = (ids: number[]) => {
-    for (const id of ids) void send({ kind: "reload", id }).catch(report);
+    for (const id of ids) void send({ kind: "reloadTrack", id }).catch(report);
   };
 
   function acceptFileDrag(event: DragEvent<HTMLElement>) {

@@ -4,9 +4,9 @@ export const UPLOAD_CHUNK_BYTES = 256 * 1024;
 export const MAX_TILE_REQUESTS = 4;
 
 export type TileOperation =
-  | { kind: "waveform"; id: number; channel: number; level: number; tileIndex: number }
+  | { kind: "getWaveform"; id: number; channel: number; level: number; tileIndex: number }
   | {
-      kind: "spectrogram";
+      kind: "getSpectrogram";
       id: number;
       channel: number;
       levelX: number;
@@ -17,15 +17,15 @@ export type TileOperation =
 
 export type NapiOperation =
   | TileOperation
-  | { kind: "playbackChunk"; id: number; startFrame: number }
-  | { kind: "metadata"; id: number; channel: number }
-  | { kind: "add"; id: number; path: string }
-  | { kind: "analysisBounds" }
-  | { kind: "limiterGain"; id: number }
-  | { kind: "summary"; id: number }
-  | { kind: "reload"; id: number }
-  | { kind: "remove"; id: number }
-  | ({ kind: "config" } & UserSettings);
+  | { kind: "getPlaybackChunk"; id: number; startFrame: number }
+  | { kind: "getMetadata"; id: number; channel: number }
+  | { kind: "addTrack"; id: number; path: string }
+  | { kind: "getAnalysisBounds" }
+  | { kind: "getLimiterGain"; id: number }
+  | { kind: "getTrackSummary"; id: number }
+  | { kind: "reloadTrack"; id: number }
+  | { kind: "removeTrack"; id: number }
+  | ({ kind: "setUserSettings" } & UserSettings);
 
 export type UserSettingsPatch = Partial<Omit<UserSettings, "specSetting">> & {
   specSetting?: Partial<UserSettings["specSetting"]>;
@@ -44,8 +44,8 @@ export type Request =
   | { kind: "firstRender"; milliseconds: number }
   | { kind: "tileTiming"; count: number; milliseconds: number }
   | { kind: "position"; position: TimelinePosition }
-  | ({ kind: "config" } & UserSettingsPatch)
-  | Exclude<NapiOperation, { kind: "add" | "config" }>;
+  | ({ kind: "setUserSettings" } & UserSettingsPatch)
+  | Exclude<NapiOperation, { kind: "addTrack" | "setUserSettings" }>;
 
 export type WebviewMessage = { client: string; requestId: number; request: Request };
 

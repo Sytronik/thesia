@@ -1,8 +1,8 @@
-use parking_lot::RwLock;
+use parking_lot::{RwLock, RwLockUpgradableReadGuard};
 
 use crate::{
-    AudioRenderMetadata, IdCh, MultiTrackAnalyzer, RenderTileCache, SpecSetting, TrackList,
-    encode_waveform_tile,
+    AudioRenderMetadata, GuardClippingMode, IdCh, MultiTrackAnalyzer, NormalizeTarget,
+    RenderTileCache, SpecSetting, TrackList, encode_waveform_tile,
 };
 
 pub struct MultiTrackSession {
@@ -58,6 +58,29 @@ impl MultiTrackSession {
         self.spec_setting.write().clone_from(spec_setting);
         self.tiles.write().invalidate_spectrogram();
         Ok(())
+    }
+
+    pub fn set_common_audio_settings(
+        &self,
+        normalize: Option<NormalizeTarget>,
+        guard_clipping: Option<GuardClippingMode>,
+    ) {
+        if normalize.is_none() && guard_clipping.is_none() {
+            return;
+        }
+
+        // A queued writer would block playback reads behind long waveform tile computations.
+        let tracks = self.tracks.upgradable_read();
+        let target = normalize.unwrap_or(tracks.common_normalize);
+        let mode = guard_clipping.unwrap_or(tracks.common_guard_clipping);
+        if target == tracks.common_normalize && mode == tracks.common_guard_clipping {
+            return;
+        }
+
+        let mut tracks = RwLockUpgradableReadGuard::upgrade(tracks);
+        tracks.set_common_audio_settings(target, mode);
+        self.analyzer.write().update_all_specs_imgs(&tracks);
+        self.tiles.write().invalidate_all();
     }
 
     pub fn remove_tracks(&self, ids: &[usize]) {
@@ -175,6 +198,26 @@ impl MultiTrackSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_audio_settings_do_not_wait_for_track_readers() {
+        let session = MultiTrackSession::new();
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let reader = session.tracks.read();
+            let target = reader.common_normalize;
+            let mode = reader.common_guard_clipping;
+            let session = &session;
+            scope.spawn(move || {
+                session.set_config(&SpecSetting::new(), 80.0).unwrap();
+                session.set_common_audio_settings(None, None);
+                session.set_common_audio_settings(Some(target), Some(mode));
+                done.send(()).unwrap();
+            });
+            finished.recv_timeout(std::time::Duration::from_secs(5))
+        })
+        .expect("unchanged audio settings waited for a track reader");
+    }
 
     #[test]
     fn playback_reads_bounded_channel_planes_and_short_final_chunk() {
