@@ -83,6 +83,18 @@ impl MultiTrackSession {
         self.tiles.write().invalidate_all();
     }
 
+    pub fn reload_tracks(&self, ids: &[usize]) -> crate::ReloadResult {
+        let mut tracks = self.tracks.write();
+        let batch = tracks.reload_tracks(ids);
+        if !batch.changed_ids.is_empty() {
+            self.analyzer
+                .write()
+                .reload_tracks(&tracks, &batch.changed_ids);
+            self.tiles.write().invalidate_all();
+        }
+        batch
+    }
+
     pub fn remove_tracks(&self, ids: &[usize]) {
         let mut tracks = self.tracks.write();
         let removed = tracks.remove_tracks(ids);

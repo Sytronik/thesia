@@ -108,8 +108,10 @@ export async function addTracks(trackIds: number[], paths: string[]): Promise<nu
   return invoke<number[]>("add_tracks", { trackIds, paths });
 }
 
-export async function reloadTracks(trackIds: number[]): Promise<number[]> {
-  return invoke<number[]>("reload_tracks", { trackIds });
+export async function reloadTracks(
+  trackIds: number[],
+): Promise<{ changedIds: number[]; unchangedIds: number[]; failedIds: number[] }> {
+  return invoke("reload_tracks", { trackIds });
 }
 
 export async function removeTracks(trackIds: number[]): Promise<void> {

@@ -121,12 +121,9 @@ function useTracks(userSettings: UserSettings) {
   const reloadTracks = useEvent(async (ids: number[]) => {
     try {
       setIsLoading(true);
-      const reloadedIds = await BackendAPI.reloadTracks(ids);
-      const erroredIds = difference(ids, reloadedIds);
-
-      if (erroredIds && erroredIds.length) setErroredTrackIds(erroredIds);
-
-      if (reloadedIds.length > 0) {
+      const { changedIds, failedIds } = await BackendAPI.reloadTracks(ids);
+      setErroredTrackIds((previous) => difference(previous, ids).concat(failedIds));
+      if (changedIds.length > 0) {
         setTrackIds((prevTrackIds) => prevTrackIds.slice());
       }
     } catch (err) {

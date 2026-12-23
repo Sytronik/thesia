@@ -21,7 +21,7 @@ pub use dynamics::{DeciBel, GuardClippingMode, GuardClippingStats, NormalizeTarg
 pub use render_tiles::{AudioRenderMetadata, RenderTileCache, encode_waveform_tile};
 pub use session::MultiTrackSession;
 pub use spectrogram::SpecSetting;
-pub use track::TrackList;
+pub use track::{ReloadResult, TrackList};
 pub use tuple_hasher::TupleIntMap;
 
 pub type IdCh = (usize, usize);

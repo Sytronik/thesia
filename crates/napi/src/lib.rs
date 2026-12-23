@@ -154,19 +154,15 @@ impl Task for SessionTask {
             }
             Operation::ReloadTrack { id } => {
                 let id = *id as usize;
-                {
-                    let mut tracks = session.tracks.write();
-                    if !tracks.has(id) {
-                        return Err(js_error("Track does not exist"));
-                    }
-                    let (changed, valid) = tracks.reload_tracks(&[id]);
-                    if valid.is_empty() {
-                        return Err(js_error("Could not reload audio"));
-                    }
-                    if !changed.is_empty() {
-                        session.analyzer.write().reload_tracks(&tracks, &changed);
-                        session.tiles.write().invalidate_all();
-                    }
+                if !session.tracks.read().has(id) {
+                    return Err(js_error("Track does not exist"));
+                }
+                let batch = session.reload_tracks(&[id]);
+                if !batch.failed_ids.is_empty() {
+                    return Err(js_error("Could not reload audio"));
+                }
+                if batch.changed_ids.is_empty() {
+                    return Ok(Either::A(Value::Null));
                 }
                 session.apply_changes();
                 let tracks = session.tracks.read();

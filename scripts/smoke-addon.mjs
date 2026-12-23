@@ -58,7 +58,14 @@ try {
   copyFileSync(resolve("samples/stereo/sample_48k.wav"), reloadPath);
   const added = JSON.parse(await session.execute({ kind: "addTrack", id: 2, path: reloadPath }));
   assert.equal(added.channels, 2);
-  assert.deepEqual(JSON.parse(await session.execute({ kind: "reloadTrack", id: 2 })), added);
+  const readMetadata = async () =>
+    JSON.parse(await session.execute({ kind: "getMetadata", id: 2, channel: 0 }));
+  const previous = await readMetadata();
+  const playback = () => session.execute({ kind: "getPlaybackChunk", id: 2, startFrame: 0 });
+  const first = await playback();
+  assert.equal(JSON.parse(await session.execute({ kind: "reloadTrack", id: 2 })), null);
+  assert.deepEqual(await readMetadata(), previous);
+  assert.deepEqual(await playback(), first);
   copyFileSync(resolve("samples/sample_24k.wav"), reloadPath);
   const reloaded = JSON.parse(await session.execute({ kind: "reloadTrack", id: 2 }));
   assert.deepEqual(Object.keys(reloaded).sort(), Object.keys(result).sort());

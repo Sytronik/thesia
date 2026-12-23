@@ -190,6 +190,14 @@ impl fmt::Debug for AudioTrack {
     }
 }
 
+#[derive(Default, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReloadResult {
+    pub changed_ids: Vec<usize>,
+    pub unchanged_ids: Vec<usize>,
+    pub failed_ids: Vec<usize>,
+}
+
 #[readonly::make]
 pub struct TrackList {
     pub max_sec: f64,
@@ -259,34 +267,33 @@ impl TrackList {
         added_ids
     }
 
-    pub fn reload_tracks(&mut self, id_list: &[usize]) -> (Vec<usize>, Vec<usize>) {
-        let reload_results: Vec<_> = indexed_par_iter_mut_filtered!(self.tracks)
-            .filter(|(id, _)| id_list.contains(id))
+    pub fn reload_tracks(&mut self, ids: &[usize]) -> ReloadResult {
+        let mut pending: IntSet<_> = ids.iter().copied().collect();
+        let mut results: IntMap<_, _> = indexed_par_iter_mut_filtered!(self.tracks)
+            .filter(|(id, _)| pending.contains(id))
             .map(|(id, track)| {
                 let result = track.reload();
                 if let Ok(true) = result {
                     track.normalize(self.common_normalize, self.common_guard_clipping);
                 }
-                result.map(|changed| (id, changed))
+                (id, result)
             })
             .collect();
-
-        if reload_results.len() != id_list.len() {
-            panic!("[reload_tracks] Wrong Track IDs {:?}!", id_list);
-        }
-
-        let mut reloaded_ids = Vec::new();
-        let mut no_err_ids = Vec::new();
-        for (id, changed) in reload_results.into_iter().flatten() {
-            if changed {
-                reloaded_ids.push(id);
+        let mut batch = ReloadResult::default();
+        for &id in ids {
+            if !pending.remove(&id) {
+                continue;
             }
-            no_err_ids.push(id);
+            match results.remove(&id) {
+                Some(Ok(true)) => batch.changed_ids.push(id),
+                Some(Ok(false)) => batch.unchanged_ids.push(id),
+                _ => batch.failed_ids.push(id),
+            }
         }
-        if !reloaded_ids.is_empty() {
+        if !batch.changed_ids.is_empty() {
             self.update_max_sec();
         }
-        (reloaded_ids, no_err_ids)
+        batch
     }
 
     pub fn remove_tracks(&mut self, id_list: &[usize]) -> IdChVec {
@@ -481,6 +488,19 @@ mod tests {
     use approx::assert_abs_diff_eq;
 
     use super::*;
+
+    #[test]
+    fn duplicate_reload() {
+        let mut tracks = TrackList::new();
+        tracks
+            .add_track(0, "../../samples/sample_48k.wav".into(), || false)
+            .unwrap();
+        assert_eq!(tracks.reload_tracks(&[0, 0]).unchanged_ids, [0]);
+        assert_eq!(tracks.reload_tracks(&[]), ReloadResult::default());
+        let result = tracks.reload_tracks(&[8, 0, 8, usize::MAX]);
+        assert_eq!(result.failed_ids, [8, usize::MAX]);
+        assert_eq!(result.unchanged_ids, [0]);
+    }
 
     #[test]
     fn calc_loudness_works() {

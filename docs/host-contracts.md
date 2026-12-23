@@ -18,8 +18,8 @@ return types, menu events and context menu commands, including rarely used ones.
   and emit `open-files` for later opens. Linux and Windows skip argv[0] and flags.
   macOS converts deep-link file URLs. The frontend consumes startup files once.
 - `find_id_by_path` returns −1 on a miss. Pass parallel nonempty IDs and paths
-  to `add_tracks`. It returns added IDs. `reload_tracks` returns valid IDs, including
-  unchanged files. `remove_tracks` takes IDs. `apply_track_list_changes` returns
+  to `add_tracks`. It returns added IDs. `reload_tracks` returns changedIds, unchangedIds and failedIds in first-request order.
+  Duplicate IDs are processed once. Unknown IDs fail without discarding audio. `remove_tracks` takes IDs. `apply_track_list_changes` returns
   affected `id_channel` strings and updates player sample rate. Keep write jobs serialized.
 - Pair getters and setters for `dB_range`, `spec_setting`, `common_normalize` and
   `common_guard_clipping`. Read back effective values before persisting. The last
@@ -36,7 +36,7 @@ return types, menu events and context menu commands, including rarely used ones.
 
 Each panel owns one `NapiSession` constructed with RGBA bytes. `execute` accepts
 a camelCase discriminated operation and resolves to a JSON string or binary Buffer.
-`addTrack` and `reloadTrack` return exactly `channels`, `duration` (seconds) and
+`addTrack` and `reloadTrack` return null for unchanged audio, otherwise exactly `channels`, `duration` (seconds) and
 `sampleRate` (Hz). Invalid audio rejects. Failed reload retains the previous track.
 `removeTrack` and `setUserSettings` return JSON null. `getAnalysisBounds`,
 `getTrackSummary`, `getLimiterGain` and `getMetadata` provide analysis and channel

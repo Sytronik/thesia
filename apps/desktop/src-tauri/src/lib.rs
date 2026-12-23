@@ -127,23 +127,8 @@ async fn add_tracks(track_ids: Vec<u32>, paths: Vec<String>) -> Vec<u32> {
 }
 
 #[tauri::command]
-async fn reload_tracks(track_ids: Vec<u32>) -> Vec<u32> {
-    assert!(!track_ids.is_empty());
-
-    spawn_write_lock_task(move || {
-        let track_ids: Vec<_> = track_ids.into_iter().map(|x| x as usize).collect();
-        let (reloaded_ids, no_err_ids) = SESSION.tracks.write().reload_tracks(&track_ids);
-        let tracklist = SESSION.tracks.read();
-        SESSION
-            .analyzer
-            .write()
-            .reload_tracks(&tracklist, &reloaded_ids);
-        if !reloaded_ids.is_empty() {
-            SESSION.tiles.write().invalidate_all();
-        }
-        no_err_ids.into_iter().map(|x| x as u32).collect()
-    })
-    .await
+async fn reload_tracks(track_ids: Vec<usize>) -> ReloadResult {
+    spawn_write_lock_task(move || SESSION.reload_tracks(&track_ids)).await
 }
 
 #[tauri::command]

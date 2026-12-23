@@ -215,10 +215,11 @@ class ThesiaPanel implements vscode.Disposable {
       // A failed restore has no native track to reload. Reuse its ID on retry.
       const data = (await this.#execute(
         track.channels ? { kind: "reloadTrack", id } : { kind: "addTrack", id, path: track.source },
-      )) as TrackResponse;
+      )) as TrackResponse | null;
       if (this.#closed) return;
-      this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
       delete this.#reloadErrors[id];
+      if (!data) return;
+      this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
       this.#revision += 1;
     } catch (error) {
       this.#reloadErrors[id] = errorText(error);
