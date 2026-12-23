@@ -15,14 +15,13 @@ async function viewer(duration = 10, initialPosition) {
   };
   const props = {
     tracks: new Map(),
-    getAnalysisBounds: async () => null,
     initialPosition,
     maxTrackSec: duration,
     maxTrackHz: 24000,
     trackIds: [1, 2],
     selectedTrackIds: [2],
     erroredTrackIds: [],
-    trackIdChMap: new Map([
+    channelsByTrack: new Map([
       [1, [{ trackId: 1, channel: 0 }]],
       [
         2,

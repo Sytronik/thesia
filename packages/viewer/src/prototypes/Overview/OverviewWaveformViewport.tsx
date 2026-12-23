@@ -25,7 +25,7 @@ const OUT_TRACK_ALPHA = 0.2;
 
 type Props = {
   trackId: number | null;
-  idChArr: IdChArr;
+  channels: TrackChannels;
   maxTrackSec: number;
   metadata: import("../../modules/renderMetadata").MetadataMap;
   audioRevision: number;
@@ -33,7 +33,7 @@ type Props = {
 };
 
 type OverviewRow = {
-  idChStr: string;
+  rowKey: string;
   metadata: AudioRenderMetadata;
   tiles: WaveformTile[];
   y: number;
@@ -145,7 +145,7 @@ function drawLimiterGain(
 
 function OverviewWaveformViewport({
   trackId,
-  idChArr,
+  channels,
   maxTrackSec,
   metadata,
   audioRevision,
@@ -285,14 +285,14 @@ function OverviewWaveformViewport({
 
   const requestWaveformTile = useEvent(
     (
-      idChStr: string,
+      rowKey: string,
       channel: number,
       rowMetadata: AudioRenderMetadata,
       level: number,
       tileIndex: number,
     ) => {
       if (trackId === null) return;
-      const key = waveformKey(idChStr, rowMetadata.waveformRevision, level, tileIndex);
+      const key = waveformKey(rowKey, rowMetadata.waveformRevision, level, tileIndex);
       if (waveformTiles.current.get(key) || pending.current.has(key)) return;
       pending.current.add(key);
       const requestRevision = tileRequestRevision.current;
@@ -300,7 +300,7 @@ function OverviewWaveformViewport({
         .getWaveformTile({ trackId, channel, level, tileIndex })
         .then((tile) => {
           if (!tile || requestRevision !== tileRequestRevision.current) return;
-          if (metadataRef.current.get(idChStr)?.waveformRevision !== tile.revision) return;
+          if (metadataRef.current.get(rowKey)?.waveformRevision !== tile.revision) return;
           waveformTiles.current.set(key, tile);
           onTileReady(trackId);
         })
@@ -317,7 +317,13 @@ function OverviewWaveformViewport({
     syncBounds();
     const width = node.clientWidth;
     const height = node.clientHeight;
-    if (trackId === null || idChArr.length === 0 || width <= 0 || height <= 0 || maxTrackSec <= 0) {
+    if (
+      trackId === null ||
+      channels.length === 0 ||
+      width <= 0 ||
+      height <= 0 ||
+      maxTrackSec <= 0
+    ) {
       waveformLayer.scale.set(1, 1);
       destroyPixiChildren(waveformLayer);
       lastRenderedTrackKey.current = null;
@@ -326,35 +332,35 @@ function OverviewWaveformViewport({
       return;
     }
 
-    const renderTrackKey = `${trackId}:${audioRevision}:${idChArr.length}`;
+    const renderTrackKey = `${trackId}:${audioRevision}:${channels.length}`;
     const pxPerSec = width / Math.max(maxTrackSec, 1e-8);
     const gap = OVERVIEW_CH_GAP_HEIGHT;
-    const chHeight = (height - gap * Math.max(idChArr.length - 1, 0)) / idChArr.length;
+    const chHeight = (height - gap * Math.max(channels.length - 1, 0)) / channels.length;
     const gainSeq = limiterGainSeqRef.current;
     const gainHeight = gainSeq ? chHeight * OVERVIEW_GAIN_HEIGHT_RATIO : 0;
     const waveformHeight = chHeight - 2 * gainHeight;
     const rows: OverviewRow[] = [];
     let hasMissingTiles = false;
 
-    idChArr.forEach((source, index) => {
-      const idChStr = channelKey(source);
-      const rowMetadata = metadata.get(idChStr);
+    channels.forEach((source, index) => {
+      const rowKey = channelKey(source);
+      const rowMetadata = metadata.get(rowKey);
       if (!rowMetadata) return;
       const level = waveformLevel(rowMetadata.sampleRate, pxPerSec, devicePixelRatio);
       const tiles = collectWaveformTiles({
         cache: waveformTiles.current,
-        idChStr,
+        rowKey,
         metadata: rowMetadata,
         level,
         startSec: 0,
         endSec: maxTrackSec,
         requestMissing: (_key, tileIndex) => {
-          requestWaveformTile(idChStr, index, rowMetadata, level, tileIndex);
+          requestWaveformTile(rowKey, index, rowMetadata, level, tileIndex);
           hasMissingTiles = true;
         },
       });
       rows.push({
-        idChStr,
+        rowKey,
         metadata: rowMetadata,
         tiles,
         y: index * (chHeight + gap) + gainHeight,
@@ -421,7 +427,7 @@ function OverviewWaveformViewport({
 
   useLayoutEffect(redraw, [
     devicePixelRatio,
-    idChArr,
+    channels,
     audioRevision,
     layoutRevision,
     limiterRevision,

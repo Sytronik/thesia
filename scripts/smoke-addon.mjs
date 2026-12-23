@@ -84,6 +84,9 @@ try {
   ).added[0];
   assert.equal(added.channels, 2);
   const readMetadata = async () => await metadataFor(session, 2);
+  const summaryFor = async (trackId) =>
+    JSON.parse(await session.execute({ kind: "getTrackSummary", trackId }));
+  const originalSummary = await summaryFor(2);
   const previous = await readMetadata();
   const playback = () => session.execute({ kind: "getPlaybackChunk", trackId: 2, startFrame: 0 });
   const first = await playback();
@@ -101,6 +104,13 @@ try {
   assert.ok(reloaded.durationSec > 0);
   assert.equal(reloaded.sampleRate, 24000);
   assert.equal(reloaded.channels, 1);
+  assert.notEqual(reloaded.durationSec, added.durationSec);
+  const changedSummary = await summaryFor(2);
+  assert.notDeepEqual(originalSummary.globalLUFS, changedSummary.globalLUFS);
+  // WAV reports its PCM encoding in the format label and omits bitrate.
+  assert.match(originalSummary.format, /pcm_s24le/);
+  assert.match(changedSummary.format, /pcm_s16le/);
+  assert.ok(Array.isArray(changedSummary.guardClipStats));
   copyFileSync(resolve("samples/invalid_audio.wav"), reloadPath);
   for (const trackId of [2, 99])
     assert.deepEqual(
@@ -116,6 +126,7 @@ try {
     { ...added, audioRevision: 2 },
   );
 
+  assert.deepEqual(await summaryFor(2), originalSummary);
   const beforeNormalization = await metadataFor(session, 0);
   const audioSettings = {
     kind: "updateUserSettings",
@@ -134,9 +145,9 @@ try {
   const effective = JSON.parse(
     await session.execute({ kind: "updateUserSettings", specSetting: { tOverlap: 4 } }),
   );
-  assert.equal(effective.specSetting.winMillisec, 40);
-  assert.equal(effective.dBRange, 70);
-  assert.equal("blend" in effective, false);
+  assert.equal(effective.settings.specSetting.winMillisec, 40);
+  assert.equal(effective.settings.dBRange, 70);
+  assert.equal("blend" in effective.settings, false);
   const unchanged = await metadataFor(session, 0);
   await session.execute({ kind: "updateUserSettings", dBRange: 70 });
   assert.deepEqual(await metadataFor(session, 0), unchanged);
@@ -163,7 +174,7 @@ try {
     }),
   );
   assert.equal(shortWindow.added[0].sampleRate, 8000);
-  assert.ok(JSON.parse(await session.execute({ kind: "getAnalysisBounds" })).maxdB.value <= 0);
+  assert.ok(shortWindow.analysisBounds.maxdB.value <= 0);
 
   const other = new NapiSession(palette);
   try {

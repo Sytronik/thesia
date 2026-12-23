@@ -5,20 +5,20 @@ import { TIME_CANVAS_HEIGHT, TINY_MARGIN } from "@thesia/viewer/prototypes/const
 export const FILE_DROP_INDICATOR_HEIGHT = 10;
 export const TRACK_HEADER_HEIGHT = TIME_CANVAS_HEIGHT + TINY_MARGIN;
 
-type LayoutRow = Omit<AudioTrackViewportRow, "idChStr"> & { idChStr: string | null };
+type LayoutRow = Omit<AudioTrackViewportRow, "rowKey"> & { rowKey: string | null };
 
 // A saved file with no audio still occupies one row for its error and retry actions.
-export function displayRows(channels: IdChArr | undefined) {
+export function displayRows(channels: TrackChannels | undefined) {
   return channels?.length === 0 ? [null] : channels;
 }
 
 export function isAudioRow(row: LayoutRow): row is AudioTrackViewportRow {
-  return row.idChStr !== null;
+  return row.rowKey !== null;
 }
 
 export function buildRows(
   trackIdsWithFileDropIndicator: number[],
-  trackIdChMap: IdChMap,
+  channelsByTrack: ChannelsByTrack,
   height: number,
   draggingTrackId: number,
 ) {
@@ -29,9 +29,9 @@ export function buildRows(
       top += FILE_DROP_INDICATOR_HEIGHT;
       return;
     }
-    displayRows(trackIdChMap.get(trackId))?.forEach((source) => {
+    displayRows(channelsByTrack.get(trackId))?.forEach((source) => {
       rows.push({
-        idChStr: source ? channelKey(source) : null,
+        rowKey: source ? channelKey(source) : null,
         channel: source?.channel ?? 0,
         trackId,
         top,
@@ -100,8 +100,7 @@ export function scrollAtCenter(
   const rowIndex = layoutRows.findIndex(
     (row, index) => contentMiddle < topAtHeight(row, index, height, baseHeight) + baseHeight,
   );
-  const safeRowIndex =
-    rowIndex === -1 ? Math.max(layoutRows.length - 1, 0) : Math.max(rowIndex, 0);
+  const safeRowIndex = rowIndex === -1 ? Math.max(layoutRows.length - 1, 0) : Math.max(rowIndex, 0);
   const row = layoutRows[safeRowIndex];
   if (!row) return null;
 

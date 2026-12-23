@@ -150,3 +150,18 @@ export function decodeSummary(summary: WireSummary): TrackSummary {
 export function decodeBounds(bounds: AnalysisBounds<JsonNumber>): AnalysisBounds {
   return { mindB: jsonNumberToNumber(bounds.mindB), maxdB: jsonNumberToNumber(bounds.maxdB) };
 }
+
+export function trackLayout(tracks: Iterable<TrackInfo>) {
+  const channelsByTrack = new Map<number, TrackChannel[]>();
+  let maxTrackSec = 0,
+    maxTrackHz = 0;
+  for (const { trackId, channels, sampleRate, durationSec } of tracks) {
+    maxTrackSec = Math.max(maxTrackSec, durationSec);
+    maxTrackHz = Math.max(maxTrackHz, sampleRate / 2);
+    channelsByTrack.set(
+      trackId,
+      Array.from({ length: channels }, (_, channel) => ({ trackId, channel })),
+    );
+  }
+  return { maxTrackSec, maxTrackHz, channelsByTrack };
+}

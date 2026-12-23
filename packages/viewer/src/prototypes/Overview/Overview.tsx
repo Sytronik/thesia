@@ -13,7 +13,7 @@ const THICKNESS = 3;
 
 type OverviewProps = {
   trackId: number | null;
-  idChArr: IdChArr;
+  channels: TrackChannels;
   maxTrackSec: number;
   startSec: number;
   lensDurationSec: number;
@@ -30,7 +30,7 @@ type OverviewCursorState = "left" | "right" | "inlens" | "outlens";
 function Overview(props: OverviewProps) {
   const {
     trackId,
-    idChArr: _idChArr,
+    channels: _channels,
     maxTrackSec,
     startSec,
     lensDurationSec,
@@ -41,7 +41,7 @@ function Overview(props: OverviewProps) {
     metadata,
     audioRevision,
   } = props;
-  const idChArr = useMemo(() => _idChArr.slice(0, OVERVIEW_MAX_CH), [_idChArr]);
+  const channels = useMemo(() => _channels.slice(0, OVERVIEW_MAX_CH), [_channels]);
   const devicePixelRatio = useContext(DevicePixelRatioContext);
   const lensElem = useRef<HTMLCanvasElement>(null);
 
@@ -188,7 +188,7 @@ function Overview(props: OverviewProps) {
     <div className={styles.Overview} role="navigation">
       <OverviewWaveformViewport
         trackId={trackId}
-        idChArr={idChArr}
+        channels={channels}
         maxTrackSec={maxTrackSec}
         metadata={metadata}
         audioRevision={audioRevision}

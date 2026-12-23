@@ -25,7 +25,7 @@ import AudioTrackViewport, {
 import SplitView from "../../modules/SplitView";
 import useEvent from "react-use-event-hook";
 import { useHotkeys } from "react-hotkeys-hook";
-import type { FreqScale, TimelinePosition } from "../../api/host";
+import type { AnalysisBounds, TrackInfo, FreqScale, TimelinePosition } from "../../api/host";
 import Locator from "../../modules/Locator";
 import styles from "./MainViewer.module.scss";
 import AmpAxis from "./AmpAxis";
@@ -33,7 +33,7 @@ import ColorMap from "./ColorMap";
 import ErrorBox from "./ErrorBox";
 import FreqAxis from "./FreqAxis";
 import Overview from "@thesia/viewer/prototypes/Overview/Overview";
-import TrackInfo from "./TrackInfo";
+import TrackLabel from "./TrackInfo";
 import TimeUnitSection from "./TimeUnitSection";
 import TimeAxis from "@thesia/viewer/prototypes/MainViewer/TimeAxis";
 import TrackAddButtonSection from "./TrackAddButtonSection";
@@ -71,7 +71,7 @@ type ListenEdit = (id: number, edit: () => void) => Promise<() => void>;
 export type ViewerBindings = {
   isApple: boolean;
   fetchData: (id: number) => Promise<TrackSummaryData>;
-  getAnalysisBounds: () => Promise<{ mindB: number; maxdB: number } | null>;
+
   subscribe: (actions: ViewerActions) => () => void;
   showTrackContextMenu?: () => void;
   listenEdit?: ListenEdit;
@@ -80,20 +80,20 @@ export type ViewerBindings = {
 };
 
 type MainViewerProps = ViewerBindings & {
-  tracks: ReadonlyMap<number, import("../../api/host").TrackInfo>;
+  tracks: ReadonlyMap<number, TrackInfo>;
   analysisRevision: number;
   cursorSec?: number;
   initialPosition?: TimelinePosition;
   onPosition?: (position: Partial<TimelinePosition>) => void;
   onFirstRender?: () => void;
-  revision: number;
+  analysisBounds?: AnalysisBounds;
   freqScale: FreqScale;
   reloadErrors?: Record<number, string>;
   trackIds: number[];
   erroredTrackIds: number[];
   selectedTrackIds: number[];
   selectionIsAdded: boolean;
-  trackIdChMap: IdChMap;
+  channelsByTrack: ChannelsByTrack;
   isLoading: boolean;
 
   maxTrackSec: number;
@@ -125,16 +125,15 @@ const OVERVIEW_TRACK_BORDER_WIDTH = 2;
 function MainViewer(props: MainViewerProps) {
   const {
     subscribe,
-    getAnalysisBounds,
+    analysisBounds,
     freqScale,
     initialPosition,
     onPosition,
-    revision,
     trackIds,
     erroredTrackIds,
     selectedTrackIds,
     selectionIsAdded,
-    trackIdChMap,
+    channelsByTrack,
     isLoading,
 
     maxTrackSec,
@@ -216,10 +215,10 @@ function MainViewer(props: MainViewerProps) {
       ? selectedTrackIds[selectedTrackIds.length - 1]
       : null;
 
-  const getIdChArr = useEvent(() => Array.from(trackIdChMap.values()).flat());
+  const getChannels = useEvent(() => Array.from(channelsByTrack.values()).flat());
   const layoutRows = useMemo(
-    () => buildRows(trackIdsWithFileDropIndicator, trackIdChMap, height, draggingTrackId),
-    [draggingTrackId, height, trackIdChMap, trackIdsWithFileDropIndicator],
+    () => buildRows(trackIdsWithFileDropIndicator, channelsByTrack, height, draggingTrackId),
+    [draggingTrackId, height, channelsByTrack, trackIdsWithFileDropIndicator],
   );
   const audioViewportRows = useMemo(() => layoutRows.filter(isAudioRow), [layoutRows]);
   const overviewTrackOutline = useMemo(() => {
@@ -255,9 +254,9 @@ function MainViewer(props: MainViewerProps) {
     };
   });
   const getViewportScrollTop = useEvent(() => splitViewElem.current?.scrollTop() ?? 0);
-  const getChannelRect = useEvent((source: IdChArr[number]) => {
+  const getChannelRect = useEvent((source: TrackChannels[number]) => {
     const viewportRect = getAudioViewportRect();
-    const row = audioViewportRows.find((value) => value.idChStr === channelKey(source));
+    const row = audioViewportRows.find((value) => value.rowKey === channelKey(source));
     if (!viewportRect || !row) return new DOMRect();
     return new DOMRect(
       viewportRect.left,
@@ -294,8 +293,7 @@ function MainViewer(props: MainViewerProps) {
     freqScale,
     colorBarHeight,
 
-    revision,
-    getAnalysisBounds,
+    analysisBounds,
   });
 
   const setSelectSec = useEvent(player.setSelectSec);
@@ -378,8 +376,8 @@ function MainViewer(props: MainViewerProps) {
       mainViewerElem.current.style.cursor = "default";
 
       // if on one of audio rows, cursor should be crosshair
-      for (const idChStr of getIdChArr()) {
-        const rect = getChannelRect(idChStr);
+      for (const source of getChannels()) {
+        const rect = getChannelRect(source);
         if (
           rect.left <= e.clientX &&
           e.clientX <= rect.right &&
@@ -468,10 +466,10 @@ function MainViewer(props: MainViewerProps) {
       if (!allowOutside) {
         if (cursorX < 0 || cursorX >= width) return;
         if (isPlayhead) {
-          const lastTrackIdChArr = trackIdChMap.get(trackIds[trackIds.length - 1]);
-          if (lastTrackIdChArr?.length) {
-            const lastIdCh = lastTrackIdChArr[lastTrackIdChArr.length - 1];
-            const lastChImgRect = getChannelRect(lastIdCh);
+          const lastChannels = channelsByTrack.get(trackIds[trackIds.length - 1]);
+          if (lastChannels?.length) {
+            const lastChannel = lastChannels[lastChannels.length - 1];
+            const lastChImgRect = getChannelRect(lastChannel);
             if (e.clientY > lastChImgRect.bottom) return;
           }
         }
@@ -654,7 +652,7 @@ function MainViewer(props: MainViewerProps) {
       },
       id: number,
     ) => {
-      const chCount = displayRows(trackIdChMap.get(id))?.length ?? 0;
+      const chCount = displayRows(channelsByTrack.get(id))?.length ?? 0;
       if (chCount <= 0) return prev;
       const trackInfoElem = trackInfosRef.current[`${id}`];
       if (!trackInfoElem) return prev;
@@ -777,14 +775,14 @@ function MainViewer(props: MainViewerProps) {
             : iWithIndicator;
         const isSelected = selectedTrackIds.includes(trackId);
         return (
-          <TrackInfo
+          <TrackLabel
             fetchData={props.fetchData}
             showTrackContextMenu={props.showTrackContextMenu}
             ref={registerTrackInfos(`${trackId}`)}
             key={trackId}
             id={trackId}
             index={i}
-            trackIdChArr={trackIdChMap.get(trackId) || []}
+            trackChannels={channelsByTrack.get(trackId) || []}
             selectedTrackIds={selectedTrackIds}
             channelHeight={height}
             imgHeight={imgHeight}
@@ -861,7 +859,7 @@ function MainViewer(props: MainViewerProps) {
             />
           );
         }
-        const channels = trackIdChMap.get(id);
+        const channels = channelsByTrack.get(id);
         const errorBox = erroredTrackIds.includes(id) ? (
           <ErrorBox
             trackId={id}
@@ -889,9 +887,9 @@ function MainViewer(props: MainViewerProps) {
         }
         return (
           <div key={`${id}`} className={styles.trackRight}>
-            {channels?.map((idChStr) => {
+            {channels?.map((source) => {
               return (
-                <div key={channelKey(idChStr)} className={styles.chCanvases} role="presentation">
+                <div key={channelKey(source)} className={styles.chCanvases} role="presentation">
                   <div
                     className={styles.audioTrackPlaceholder}
                     style={{ width, height: imgHeight }}
@@ -935,10 +933,10 @@ function MainViewer(props: MainViewerProps) {
     </>
   );
 
-  const overviewIdChArr = useMemo(() => {
+  const overviewChannels = useMemo(() => {
     if (overviewTrackId === null) return [];
-    return trackIdChMap.get(overviewTrackId) || [];
-  }, [overviewTrackId, trackIdChMap]);
+    return channelsByTrack.get(overviewTrackId) || [];
+  }, [overviewTrackId, channelsByTrack]);
   return (
     <div className={`flex-container-column flex-item-auto ${styles.mainViewerWrapper}`}>
       {trackIds.length && maxTrackSec > 0 ? (
@@ -947,8 +945,8 @@ function MainViewer(props: MainViewerProps) {
           audioRevision={
             overviewTrackId === null ? 0 : (props.tracks.get(overviewTrackId)?.audioRevision ?? 0)
           }
-          trackId={overviewIdChArr.length ? overviewTrackId : null}
-          idChArr={overviewIdChArr}
+          trackId={overviewChannels.length ? overviewTrackId : null}
+          channels={overviewChannels}
           maxTrackSec={maxTrackSec}
           startSec={startSec}
           lensDurationSec={width / pxPerSec}

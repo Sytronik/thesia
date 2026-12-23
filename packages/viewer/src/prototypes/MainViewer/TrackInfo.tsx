@@ -19,7 +19,7 @@ type TrackInfoProps = {
   fetchData: (id: number) => Promise<TrackSummaryData>;
   showTrackContextMenu?: () => void;
   index: number;
-  trackIdChArr: IdChArr;
+  trackChannels: TrackChannels;
   selectedTrackIds: number[];
   channelHeight: number;
   imgHeight: number;
@@ -46,7 +46,7 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
     fetchData,
     showTrackContextMenu,
     index,
-    trackIdChArr: trackIdCh,
+    trackChannels,
     selectedTrackIds,
     channelHeight,
     imgHeight,
@@ -76,20 +76,20 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
   const style = useMemo(
     () => ({
       margin: `${VERTICAL_AXIS_PADDING}px 0`,
-      height: channelHeight * Math.max(1, trackIdCh.length) - 2 * VERTICAL_AXIS_PADDING,
+      height: channelHeight * Math.max(1, trackChannels.length) - 2 * VERTICAL_AXIS_PADDING,
     }),
-    [channelHeight, trackIdCh],
+    [channelHeight, trackChannels],
   );
   const channels = useMemo(
     () =>
-      trackIdCh.map((idChStr, ch) => {
+      trackChannels.map((source, ch) => {
         return (
-          <div key={channelKey(idChStr)} className={styles.ch} style={{ height: imgHeight }}>
-            <span>{CHANNEL[trackIdCh.length]?.[ch] ?? ch + 1}</span>
+          <div key={channelKey(source)} className={styles.ch} style={{ height: imgHeight }}>
+            <span>{CHANNEL[trackChannels.length]?.[ch] ?? ch + 1}</span>
           </div>
         );
       }),
-    [trackIdCh, imgHeight],
+    [trackChannels, imgHeight],
   );
   const trackSummaryChild = useMemo(
     () => (
@@ -97,12 +97,12 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
         trackId={id}
         fetchData={fetchData}
         className={styles.TrackSummary}
-        chCount={trackIdCh.length}
+        chCount={trackChannels.length}
         commonNormalize={commonNormalize}
         commonGuardClipping={commonGuardClipping}
       />
     ),
-    [commonGuardClipping, commonNormalize, id, trackIdCh, fetchData],
+    [commonGuardClipping, commonNormalize, id, trackChannels, fetchData],
   );
 
   const [{ handlerId }, drop] = useDrop<DragItem, void, { handlerId: Identifier | null }>(

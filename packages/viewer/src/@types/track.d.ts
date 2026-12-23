@@ -2,8 +2,8 @@ type SpecSetting = import("../api/host").SpecSetting;
 type GuardClippingMode = import("../api/host").GuardClippingMode;
 type NormalizeTarget = import("../api/host").NormalizeTarget;
 type Markers = import("../api/wasm-wrapper").Markers;
-type IdChArr = import("../api/host").TrackChannel[];
-type IdChMap = Map<number, IdChArr>;
+type TrackChannels = import("../api/host").TrackChannel[];
+type ChannelsByTrack = Map<number, TrackChannels>;
 
 type MouseOrKeyboardEvent = MouseEvent | KeyboardEvent | React.MouseEvent | React.KeyboardEvent;
 

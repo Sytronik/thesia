@@ -1,8 +1,8 @@
-import { useMemo, useEffect, useState, useRef } from "react";
+import { useMemo } from "react";
 import useAxisMarkers from "@thesia/viewer/hooks/useAxisMarkers";
 import WasmAPI from "../../api/wasm-wrapper";
 import type { FreqScale } from "../../api/host";
-import type { ViewerBindings } from "./MainViewer";
+import type { AnalysisBounds } from "../../api/host";
 import {
   TIME_TICK_SIZE,
   TIME_BOUNDARIES,
@@ -28,8 +28,7 @@ type AxisInputs = {
   freqScale: FreqScale;
   colorBarHeight: number;
 
-  revision?: number;
-  getAnalysisBounds: ViewerBindings["getAnalysisBounds"];
+  analysisBounds?: AnalysisBounds;
 };
 export function useViewerAxes({
   startSec,
@@ -45,8 +44,7 @@ export function useViewerAxes({
   freqScale,
   colorBarHeight,
 
-  revision,
-  getAnalysisBounds,
+  analysisBounds: minMaxdB = { mindB: -100, maxdB: 0 },
 }: AxisInputs) {
   const timeMarkersDrawOptions = useMemo(
     () => ({ startSec, endSec, maxSec: maxTrackSec }),
@@ -91,11 +89,6 @@ export function useViewerAxes({
     drawOptions: freqMarkersDrawOptions,
   });
 
-  const [minMaxdB, setMinMaxdB] = useState<{ mindB: number; maxdB: number }>({
-    mindB: -100,
-    maxdB: 0,
-  });
-
   const dBMarkersAndLength = useAxisMarkers({
     scaleTable: DB_TICK_NUM,
     boundaries: DB_BOUNDARIES,
@@ -104,15 +97,6 @@ export function useViewerAxes({
     scaleDeterminant: colorBarHeight,
     drawOptions: minMaxdB,
   });
-
-  const boundsRequest = useRef(0);
-  useEffect(() => {
-    if (!trackIds.length || !maxTrackSec) return;
-    const request = ++boundsRequest.current;
-    void getAnalysisBounds().then((bounds) => {
-      if (request === boundsRequest.current && bounds) setMinMaxdB(bounds);
-    });
-  }, [getAnalysisBounds, revision, maxTrackSec, trackIds.length]);
 
   return {
     timeMarkersAndLength,

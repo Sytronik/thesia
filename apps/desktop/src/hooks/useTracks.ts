@@ -3,7 +3,7 @@ import { desktopViewerHost } from "src/api/viewer-host";
 import { useMemo, useState, useRef } from "react";
 import { difference } from "@thesia/viewer/utils/arrayUtils";
 import { summaryReader } from "@thesia/viewer/api/summary";
-import type { TrackInfo, UserSettingsPatch } from "@thesia/viewer/api/host";
+import { trackLayout, type TrackInfo, type UserSettingsPatch } from "@thesia/viewer/api/host";
 import useEvent from "react-use-event-hook";
 import type { DesktopChange, UserSettings } from "src/api/backend-wrapper";
 import BackendAPI from "../api";
@@ -24,22 +24,8 @@ function useTracks(userSettings: UserSettings) {
   const [erroredTrackIds, setErroredTrackIds] = useState<number[]>([]);
   const [pending, setPending] = useState(0);
   const [analysisRevision, setAnalysisRevision] = useState(0);
-  const [revision, setRevision] = useState(0);
   const [bounds, setBounds] = useState<DesktopChange["analysisBounds"]>();
-  const dimensions = useMemo(() => {
-    const trackIdChMap: IdChMap = new Map();
-    let maxTrackSec = 0,
-      maxTrackHz = 0;
-    for (const { trackId, channels, durationSec, sampleRate } of tracks.values()) {
-      maxTrackSec = Math.max(maxTrackSec, durationSec);
-      maxTrackHz = Math.max(maxTrackHz, sampleRate / 2);
-      trackIdChMap.set(
-        trackId,
-        Array.from({ length: channels }, (_, channel) => ({ trackId, channel })),
-      );
-    }
-    return { maxTrackSec, maxTrackHz, trackIdChMap };
-  }, [tracks]);
+  const dimensions = useMemo(() => trackLayout(tracks.values()), [tracks]);
   const [settings, setSettings] = useState(userSettings);
   const latest = useRef(userSettings);
   const [settingsError, setSettingsError] = useState("");
@@ -77,7 +63,6 @@ function useTracks(userSettings: UserSettings) {
         setHiddenTrackIds((previous) => difference(previous, removedIds));
         setBounds(change.analysisBounds);
         if (change.analysisChanged) setAnalysisRevision((v) => v + 1);
-        setRevision((v) => v + 1);
       }
       return change.invalidPaths;
     } catch (error) {
@@ -153,7 +138,6 @@ function useTracks(userSettings: UserSettings) {
       if (Object.keys(analysis).length) {
         setAnalysisRevision((v) => v + 1);
         setBounds(analysisBounds);
-        setRevision((v) => v + 1);
       }
       setSettingsError("");
     } catch (error) {
@@ -171,13 +155,11 @@ function useTracks(userSettings: UserSettings) {
     isLoading: pending > 0,
     tracks,
     bounds,
-    revision,
     analysisRevision,
     ...settings,
     settingsError,
     controlRevision,
     reloadTracks,
-
     addTracks,
     removeTracks,
     hideTracks,

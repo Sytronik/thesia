@@ -1,6 +1,7 @@
 import { settingsDiff } from "@thesia/viewer/api/settings";
 import { RequestScheduler } from "./requestScheduler";
 import * as vscode from "vscode";
+import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { UploadManager } from "./uploads";
@@ -50,11 +51,13 @@ class ThesiaPanel implements vscode.Disposable {
   readonly #ready = new Promise<string | null>((resolve) => {
     this.#resolveReady = resolve;
   });
+  readonly #sessionId = randomUUID();
   #client = "";
   #closed = false;
   #nextId = 0;
   #revision = 0;
   #analysisRevision = 0;
+  #bounds: Snapshot["analysisBounds"];
   #opening = true;
   #published?: Snapshot;
   #visible: boolean;
@@ -133,18 +136,23 @@ class ThesiaPanel implements vscode.Disposable {
     }
   }
 
-  async #saveSession() {
+  #writes = Promise.resolve();
+  #saveSession() {
     if (this.#closed) return;
-    await this.workspace.update(
-      this.key,
-      serializeSession(this.#tracks, this.#tempTracks, this.#position),
-    );
+    const value = serializeSession(this.#tracks, this.#tempTracks, this.#position);
+    const write = this.#writes.then(async () => {
+      if (JSON.stringify(this.workspace.get(this.key)) === JSON.stringify(value)) return;
+      await this.workspace.update(this.key, value);
+    });
+    this.#writes = write.catch(() => {});
+    return write;
   }
 
   #publish(full = false) {
     if (this.#opening || this.#closed || !this.panel.visible || !this.#client) return;
     const old = this.#published;
     const next: Snapshot = {
+      sessionId: this.#sessionId,
       stateRevision: (old?.stateRevision ?? 0) + 1,
       tracks:
         old?.revision === this.#revision
@@ -155,6 +163,7 @@ class ThesiaPanel implements vscode.Disposable {
       userSettings: this.#userSettings,
       revision: this.#revision,
       analysisRevision: this.#analysisRevision,
+      analysisBounds: this.#bounds,
       busy: this.#scheduler.busy,
       isRemote: Boolean(vscode.env.remoteName),
     };
@@ -165,8 +174,10 @@ class ThesiaPanel implements vscode.Disposable {
     }
     const delta: StateDelta = { stateRevision: next.stateRevision };
     if (old.busy !== next.busy) delta.busy = next.busy;
-    if (old.analysisRevision !== next.analysisRevision)
+    if (old.analysisRevision !== next.analysisRevision) {
       delta.analysisRevision = next.analysisRevision;
+      delta.analysisBounds = next.analysisBounds;
+    }
     if (old.revision !== next.revision) {
       delta.revision = next.revision;
       const remaining = new Map(old.tracks.map((t) => [t.trackId, t]));
@@ -253,9 +264,13 @@ class ThesiaPanel implements vscode.Disposable {
     const {
       added: [track],
       analysisChanged,
+      analysisBounds,
     } = await this.#execute({ kind: "addTrack", trackId, path });
     if (this.#closed) return;
-    if (analysisChanged) this.#analysisRevision++;
+    if (analysisChanged) {
+      this.#analysisRevision++;
+      this.#bounds = analysisBounds;
+    }
     delete this.#reloadErrors[trackId];
     this.#tracks.set(key, { ...track, name, source });
     if (directory) this.#tempTracks.set(trackId, directory);
@@ -280,7 +295,10 @@ class ThesiaPanel implements vscode.Disposable {
     for (const id of data.failedIds)
       if (this.#hasChannel(id)) this.#reloadErrors[id] = "Could not reload audio";
     if (!data.updated.length) return;
-    if (data.analysisChanged) this.#analysisRevision++;
+    if (data.analysisChanged) {
+      this.#analysisRevision++;
+      this.#bounds = data.analysisBounds;
+    }
     const updated = new Map(data.updated.map((t) => [t.trackId, t]));
     for (const [key, track] of this.#tracks) {
       const info = updated.get(track.trackId);
@@ -368,7 +386,10 @@ class ThesiaPanel implements vscode.Disposable {
         if (trackIds.length) {
           const data = await this.#execute({ kind: "removeTracks", trackIds });
           if (this.#closed) return;
-          if (data.analysisChanged) this.#analysisRevision++;
+          if (data.analysisChanged) {
+            this.#analysisRevision++;
+            this.#bounds = data.analysisBounds;
+          }
           for (const id of data.removedIds) removed.add(id);
         }
         const cleanup: Promise<void>[] = [];
@@ -396,7 +417,11 @@ class ThesiaPanel implements vscode.Disposable {
   async #applySettings(config: typeof defaultUserSettings) {
     const { blend, ...analysis } = settingsDiff(this.#userSettings, config);
     if (!Object.keys(analysis).length) return blend === undefined ? this.#userSettings : config;
-    const effective = await this.#execute({ kind: "updateUserSettings", ...analysis });
+    const { settings: effective, analysisBounds } = await this.#execute({
+      kind: "updateUserSettings",
+      ...analysis,
+    });
+    this.#bounds = analysisBounds;
     return { ...effective, blend: config.blend };
   }
 
@@ -438,7 +463,6 @@ class ThesiaPanel implements vscode.Disposable {
       Request,
       {
         kind:
-          | "getAnalysisBounds"
           | "getPlaybackChunk"
           | "getLimiterGainEnvelope"
           | "getTrackSummary"
@@ -478,7 +502,8 @@ class ThesiaPanel implements vscode.Disposable {
         return;
       case "position":
         this.#position = request.position;
-        return this.#saveSession();
+        await this.#saveSession();
+        return;
       case "viewerError":
         this.#resolveReady(request.message);
         return;
@@ -540,7 +565,6 @@ class ThesiaPanel implements vscode.Disposable {
         return this.#editTracks(request, client);
       case "updateUserSettings":
         return this.#configure(request, client);
-      case "getAnalysisBounds":
       case "getPlaybackChunk":
       case "getLimiterGainEnvelope":
       case "getTrackSummary":

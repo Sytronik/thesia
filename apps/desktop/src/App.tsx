@@ -1,3 +1,4 @@
+import { formatTrackSummary } from "@thesia/viewer/api/summary";
 import { useBlend } from "@thesia/viewer/hooks/useBlend";
 import { cleanupListener } from "./lib/listener";
 import { useContext, useEffect, useMemo, useRef } from "react";
@@ -35,11 +36,10 @@ export default function App({ userSettings }: AppProps) {
     trackIds,
     hiddenTrackIds,
     erroredTrackIds,
-    trackIdChMap,
+    channelsByTrack,
     isLoading,
     tracks,
     bounds,
-    revision,
     analysisRevision,
     maxTrackSec,
     maxTrackHz,
@@ -164,28 +164,15 @@ export default function App({ userSettings }: AppProps) {
     prevTrackIds.current = trackIds.concat(hiddenTrackIds);
   }, [trackIds, hiddenTrackIds, selectTrackAfterAddTracks, selectTrackAfterRemoveTracks]);
 
-  const getBounds = useMemo(() => async () => bounds ?? null, [bounds]);
   const fetchData = useMemo(
-    () => async (trackId: number) => {
+    () => (trackId: number) => {
       const track = tracks.get(trackId)!;
-      const summary = await track.getSummary();
-      const mode = { Clip: "clipped", ReduceGlobalLevel: "globally reduced", Limiter: "reduced" }[
-        commonGuardClipping
-      ];
-      return {
-        fileName: track.displayName,
-        time: new Date(track.durationSec * 1000).toISOString().substring(11, 23),
-        formatName: summary?.format ?? "",
-        bitDepth: summary?.bitDepth ?? "",
-        bitrate: summary?.bitrate ?? "",
-        sampleRate: track.sampleRate / 1000 + " kHz",
-        globalLUFS: WasmAPI.formatNumberLabel(summary?.globalLUFS ?? -Infinity, 2) + " LUFS",
-        guardClipStats:
-          summary?.guardClipStats.map(([ch, text]): [number, string] => [
-            ch,
-            mode + " by " + text,
-          ]) ?? [],
-      };
+      return formatTrackSummary(
+        track,
+        track.displayName,
+        WasmAPI.formatNumberLabel,
+        commonGuardClipping,
+      );
     },
     [tracks, commonGuardClipping],
   );
@@ -225,13 +212,12 @@ export default function App({ userSettings }: AppProps) {
               erroredTrackIds={erroredTrackIds}
               selectedTrackIds={selectedTrackIds}
               selectionIsAdded={selectionIsAdded}
-              trackIdChMap={trackIdChMap}
+              channelsByTrack={channelsByTrack}
               isLoading={isLoading}
-              revision={revision}
               tracks={tracks}
               analysisRevision={analysisRevision}
               fetchData={fetchData}
-              getAnalysisBounds={getBounds}
+              analysisBounds={bounds}
               maxTrackSec={maxTrackSec}
               maxTrackHz={maxTrackHz}
               blend={blend}

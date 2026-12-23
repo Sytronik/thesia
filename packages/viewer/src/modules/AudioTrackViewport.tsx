@@ -20,7 +20,7 @@ const GPU_TEXTURE_BUDGET_BYTES = 128 * 1024 * 1024;
 const WAVEFORM_TILE_BUDGET_BYTES = 32 * 1024 * 1024;
 const LOADING_INDICATOR_DELAY_MS = 500;
 export type AudioTrackViewportRow = {
-  idChStr: string;
+  rowKey: string;
   trackId: number;
   channel: number;
   top: number;
@@ -231,7 +231,7 @@ function AudioTrackViewport(props: Props) {
   const requestWaveformTile = useEvent(
     (
       key: string,
-      { trackId, channel, idChStr }: AudioTrackViewportRow,
+      { trackId, channel, rowKey }: AudioTrackViewportRow,
       revision: number,
       level: number,
       tileIndex: number,
@@ -245,7 +245,7 @@ function AudioTrackViewport(props: Props) {
             requestRevision,
             tileRequestRevision.current,
             revision,
-            metadataRef.current.get(idChStr)?.waveformRevision,
+            metadataRef.current.get(rowKey)?.waveformRevision,
           )
         )
           return false;
@@ -258,7 +258,7 @@ function AudioTrackViewport(props: Props) {
   const requestSpectrogramTile = useEvent(
     (
       key: string,
-      { trackId, channel, idChStr }: AudioTrackViewportRow,
+      { trackId, channel, rowKey }: AudioTrackViewportRow,
       revision: number,
       levelX: number,
       levelY: number,
@@ -281,7 +281,7 @@ function AudioTrackViewport(props: Props) {
             requestRevision,
             tileRequestRevision.current,
             revision,
-            metadataRef.current.get(idChStr)?.spectrogramRevision,
+            metadataRef.current.get(rowKey)?.spectrogramRevision,
           )
         )
           return false;
@@ -302,7 +302,7 @@ function AudioTrackViewport(props: Props) {
           !row.hidden && rowY + imageHeight >= -rowOverscan && rowY <= rect.height + rowOverscan
         );
       })
-      .map(({ idChStr }) => idChStr)
+      .map(({ rowKey }) => rowKey)
       .join(",");
   });
 
@@ -334,7 +334,7 @@ function AudioTrackViewport(props: Props) {
         viewportRowY > rect.height + rowOverscan
       )
         return;
-      const rowMetadata = metadata.get(row.idChStr);
+      const rowMetadata = metadata.get(row.rowKey);
       if (!rowMetadata) return;
       const trackStartX = clamp(-startSec * pxPerSec, 0, width);
       const trackEndX = clamp((rowMetadata.durationSec - startSec) * pxPerSec, 0, width);
@@ -365,7 +365,7 @@ function AudioTrackViewport(props: Props) {
         const wavLayer = new Container();
         const loadedTiles = collectWaveformTiles({
           cache: waveformTiles.current,
-          idChStr: row.idChStr,
+          rowKey: row.rowKey,
           metadata: rowMetadata,
           level,
           startSec,
@@ -404,7 +404,7 @@ function AudioTrackViewport(props: Props) {
 
       const level = waveformLevel(rowMetadata.sampleRate, pxPerSec, devicePixelRatio);
       transitions.current.draw(
-        row.idChStr,
+        row.rowKey,
         level,
         rowContainer,
         rowY,

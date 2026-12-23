@@ -122,7 +122,7 @@ test("viewport draws clipped rows, stops idle frames and releases composite text
     delete globalThis.document;
   });
   const props = {
-    rows: [{ idChStr: "0_0", trackId: 0, top: 0, hidden: false }],
+    rows: [{ rowKey: "0_0", trackId: 0, channel: 0, top: 0, hidden: false }],
     getViewportRect: () => ({ left: 0, top: 0, width: 500, height: 300 }),
     getScrollTop: () => 0,
     width: 500,

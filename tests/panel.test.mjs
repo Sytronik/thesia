@@ -90,7 +90,7 @@ async function openPanel(t, execute) {
             if (op.commonNormalize || op.commonGuardClipping) revision++;
             if (op.kind === "updateUserSettings") {
               this.settings = mergeUserSettings(this.settings, op);
-              return JSON.stringify(this.settings);
+              return JSON.stringify({ settings: this.settings });
             }
             if (result !== track) return result;
             const info = { ...JSON.parse(track), trackId: op.trackId, audioRevision: 0 };
@@ -165,7 +165,6 @@ test("panel forwards addon operations, copies binary slices and drops stale clie
   assert.equal(snapshot().tracks[0].audioRevision, 0);
   for (const [kind, params] of [
     ["getTrackSummary", { trackId: 0 }],
-    ["getAnalysisBounds", {}],
     ["getLimiterGainEnvelope", { trackId: 0 }],
     ["getWaveformTile", { trackId: 0, channel: 0, level: 1, tileIndex: 3 }],
     ["getSpectrogramTile", { trackId: 0, channel: 0, levelX: 1, levelY: 2, tileX: 0, tileY: 1 }],
@@ -191,9 +190,12 @@ test("panel forwards addon operations, copies binary slices and drops stale clie
     { kind: "removeTracks", trackIds: [0] },
   ]);
   assert.equal(await send({ kind: "getTrackSummary", trackId: 0 }), null);
+  const { sessionId } = snapshot();
+  assert.ok(sessionId);
   await send({ kind: "ready", colormap: [] }, "second");
+  assert.equal(snapshot().sessionId, sessionId);
   const count = posts.length;
-  void send({ kind: "getAnalysisBounds" });
+  void send({ kind: "getSnapshot" });
   await tick();
   assert.equal(posts.length, count);
   assert.deepEqual(calls, []);
@@ -478,4 +480,24 @@ test("disposing during a batch suppresses later replies and session writes", asy
   await tick();
   assert.equal(posts.length, count);
   assert.deepEqual(writes, []);
+});
+
+test("a delayed position echo after removal skips a second write, and a failed reorder can retry", async (t) => {
+  const { send, writes, failSave } = await openPanel(t, () => track);
+  await send({ kind: "importUris", uris: ["file:///b.wav", "file:///c.wav"] });
+  const position = { zoom: 1, startSec: 0, scrollTop: 0, trackOrder: [0, 1, 2] };
+  await send({ kind: "position", position });
+  writes.length = 0;
+  await send({ kind: "removeTracks", trackIds: [1] });
+  await send({
+    kind: "position",
+    position: { ...position, trackOrder: [0, 2], selectedTrackIds: [0] },
+  });
+  assert.deepEqual(writes, ["thesia.session"]);
+  const reorder = { kind: "position", position: { ...position, trackOrder: [2, 0] } };
+  failSave();
+  await assert.rejects(send(reorder), /persistence/);
+  await send(reorder);
+  await send(reorder);
+  assert.deepEqual(writes, Array(3).fill("thesia.session"));
 });

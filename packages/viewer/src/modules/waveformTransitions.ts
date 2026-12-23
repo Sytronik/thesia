@@ -27,11 +27,11 @@ export class WaveformTransitions {
     this.#sprites.clear();
   }
 
-  #levelState(idChStr: string, level: number): WaveformLevelState {
-    const previous = this.#levels.get(idChStr);
+  #levelState(rowKey: string, level: number): WaveformLevelState {
+    const previous = this.#levels.get(rowKey);
     if (!previous) {
       const next = { level, previousLevel: null, startedAt: 0 };
-      this.#levels.set(idChStr, next);
+      this.#levels.set(rowKey, next);
       return next;
     }
     if (previous.level === level) {
@@ -39,23 +39,23 @@ export class WaveformTransitions {
     }
 
     const next = { level, previousLevel: previous.level, startedAt: 0 };
-    this.#levels.set(idChStr, next);
+    this.#levels.set(rowKey, next);
     return next;
   }
 
   draw(
-    idChStr: string,
+    rowKey: string,
     level: number,
     rowContainer: Container,
     rowY: number,
     wavAlpha: number,
     renderWaveformTexture: (level: number, requestMissingTiles: boolean) => Texture | null,
   ) {
-    let levelState = this.#levelState(idChStr, level);
+    let levelState = this.#levelState(rowKey, level);
     const currentTexture = renderWaveformTexture(levelState.level, true);
     if (currentTexture && levelState.previousLevel !== null && levelState.startedAt <= 0) {
       levelState = { ...levelState, startedAt: performance.now() };
-      this.#levels.set(idChStr, levelState);
+      this.#levels.set(rowKey, levelState);
     }
     const fadeElapsed = performance.now() - levelState.startedAt;
     const fadeProgress =
@@ -90,15 +90,15 @@ export class WaveformTransitions {
       fadeSprites.current = currentSprite;
     }
     if (previousTexture && currentTexture && fadeProgress < 1) {
-      this.#sprites.set(idChStr, fadeSprites);
+      this.#sprites.set(rowKey, fadeSprites);
     } else if (currentTexture && levelState.previousLevel !== null) {
-      this.#levels.set(idChStr, { ...levelState, previousLevel: null });
+      this.#levels.set(rowKey, { ...levelState, previousLevel: null });
     }
   }
 
   advance(timestamp: number) {
     let hasWaveformFade = false;
-    this.#sprites.forEach((fade, idChStr) => {
+    this.#sprites.forEach((fade, rowKey) => {
       const progress = Math.min(
         Math.max((timestamp - fade.startedAt) / WAVEFORM_LEVEL_CROSSFADE_MS, 0),
         1,
@@ -109,9 +109,9 @@ export class WaveformTransitions {
       if (progress < 1) {
         hasWaveformFade = true;
       } else {
-        this.#sprites.delete(idChStr);
-        const state = this.#levels.get(idChStr);
-        if (state) this.#levels.set(idChStr, { ...state, previousLevel: null });
+        this.#sprites.delete(rowKey);
+        const state = this.#levels.get(rowKey);
+        if (state) this.#levels.set(rowKey, { ...state, previousLevel: null });
       }
     });
 

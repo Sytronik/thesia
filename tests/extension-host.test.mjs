@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { withDisplayNames } from "../apps/vscode/src/displayNames.ts";
-import { restoreUris, serializeSession } from "../apps/vscode/src/workspaceSession.ts";
+import {
+  restorePosition,
+  restoreUris,
+  serializeSession,
+} from "../apps/vscode/src/workspaceSession.ts";
 import {
   defaultUserSettings,
   globalUserSettings,
@@ -143,4 +147,65 @@ test("reject nonfinite and out-of-range display or normalization targets", () =>
     blend: 1,
     commonNormalize: { type: "PeakdB", target: 0 },
   });
+});
+
+test("display name collisions preserve playback and in-flight summaries across renames", async () => {
+  const { loadModule } = await import("./load-module.mjs");
+  const { reconcileTracks } = await loadModule("apps/vscode/src/viewerTracks.ts", {});
+  const track = { trackId: 1, name: "shared.wav", source: "/one/shared.wav", audioRevision: 0 };
+  let count = 0;
+  const read = async () => {
+    count++;
+    return {};
+  };
+  const original = reconcileTracks([], [track], read);
+  const named = reconcileTracks(original, [{ ...track, displayName: "one/shared.wav" }], read);
+  const alone = reconcileTracks(named, [track], read);
+  assert.equal(named[0].displayName, "one/shared.wav");
+  assert.equal(alone[0].displayName, undefined);
+  assert.equal(original[0].playback, named[0].playback);
+  assert.equal(original[0].playback, alone[0].playback);
+  assert.equal(original[0].getSummary(), named[0].getSummary());
+  const changed = reconcileTracks(alone, [{ ...track, audioRevision: 1 }], read);
+  assert.notEqual(changed[0].playback, alone[0].playback);
+  await changed[0].getSummary();
+  assert.equal(count, 2);
+});
+
+test("recreated webviews restore the latest selection only within the same native session", () => {
+  const position = {
+    startSec: 0,
+    zoom: 2,
+    scrollTop: 0,
+    trackOrder: [3, 2],
+    selectedTrackIds: [3],
+    selectionAnchorId: 3,
+  };
+  const local = {
+    sessionId: "a",
+    position: { ...position, selectedTrackIds: [2], selectionAnchorId: 2 },
+  };
+  assert.equal(restorePosition({ sessionId: "a", position }, local), local.position);
+  assert.equal(restorePosition({ sessionId: "b", position }, local), position);
+  assert.deepEqual(restorePosition({ sessionId: "b" }, local), {
+    startSec: 0,
+    zoom: 1,
+    scrollTop: 0,
+  });
+});
+
+test("position echoes and local selections bypass sends, real moves and zoom changes persist", async () => {
+  const { positionChanged } = await import("../apps/vscode/src/workspaceSession.ts");
+  const before = { trackOrder: [3, 2], zoom: 2 };
+  assert.equal(
+    positionChanged(before, {
+      ...before,
+      trackOrder: [3, 2],
+      selectedTrackIds: [2],
+      selectionAnchorId: 2,
+    }),
+    false,
+  );
+  assert.equal(positionChanged(before, { ...before, trackOrder: [2, 3] }), true);
+  assert.equal(positionChanged(before, { ...before, zoom: 3 }), true);
 });

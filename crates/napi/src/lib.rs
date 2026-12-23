@@ -23,7 +23,6 @@ enum Operation {
     RemoveTracks { track_ids: Vec<usize> },
     ReloadTracks { track_ids: Vec<usize> },
     UpdateUserSettings(AnalysisPatch),
-    GetAnalysisBounds,
     GetLimiterGainEnvelope { track_id: u32 },
     GetTrackSummary { track_id: u32 },
     GetAudioRenderMetadata { channels: Vec<TrackChannel> },
@@ -112,9 +111,10 @@ impl Task for SessionTask {
                     .merged(patch.clone())
                     .map_err(js_error)?;
                 session.apply_settings(&effective).map_err(js_error)?;
-                Ok(Either::A(json!(effective)))
+                Ok(Either::A(
+                    json!({"settings":effective,"analysisBounds":session.analysis_bounds()}),
+                ))
             }
-            Operation::GetAnalysisBounds => Ok(Either::A(json!(session.analysis_bounds()))),
             Operation::GetLimiterGainEnvelope { track_id } => Ok(Either::A(json!(
                 session.get_limiter_gain_envelope(*track_id as usize)
             ))),

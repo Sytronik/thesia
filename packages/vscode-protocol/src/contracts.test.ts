@@ -10,7 +10,7 @@ const tile: Promise<ArrayBuffer | null> = send({
   channels: [{ trackId: 0, channel: 0 }],
 });
 // @ts-expect-error Callers cannot select an unrelated response type.
-void send<string>({ kind: "getAnalysisBounds" });
+void send<string>({ kind: "getSnapshot" });
 // @ts-expect-error Only the extension host resolves paths.
 void send({ kind: "addTrack", trackId: 1, path: "file" });
 // @ts-expect-error Binary data is not a number.

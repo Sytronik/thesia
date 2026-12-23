@@ -1,15 +1,11 @@
+import { positionChanged, restorePosition, type WebviewState } from "./workspaceSession";
 import { useBlend } from "@thesia/viewer/hooks/useBlend";
 import type { UserSettingsPatch } from "@thesia/viewer/api/host";
 import Control from "@thesia/viewer/prototypes/Control/Control";
 import "pixi.js/unsafe-eval";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  decodeBounds,
-  decodeSummary,
-  type ViewerHost,
-  type TimelinePosition,
-} from "@thesia/viewer/api/host";
+import { decodeSummary, type ViewerHost, type TimelinePosition } from "@thesia/viewer/api/host";
 import { decodeSpectrogramTile, decodeWaveformTile } from "@thesia/viewer/api/tiles";
 import { initWasm } from "@thesia/viewer/api/wasm-wrapper";
 import { TileHostContext } from "@thesia/viewer/contexts";
@@ -32,8 +28,8 @@ import "./webview.scss";
 
 declare function acquireVsCodeApi(): {
   postMessage(message: WebviewMessage): void;
-  getState(): TimelinePosition | undefined;
-  setState(state: TimelinePosition): void;
+  getState(): WebviewState | undefined;
+  setState(state: WebviewState): void;
 };
 
 const vscode = acquireVsCodeApi();
@@ -149,9 +145,7 @@ export function Webview() {
     done: number;
     total: number;
   }>();
-  const [initialPosition, setInitialPosition] = useState(
-    () => vscode.getState() ?? { startSec: 0, zoom: 1, scrollTop: 0 },
-  );
+  const [initialPosition, setInitialPosition] = useState<TimelinePosition>();
   const currentUpload = useRef<AbortController | null>(null);
   const restored = useRef(false);
   const report = useCallback(
@@ -190,12 +184,9 @@ export function Webview() {
         if (!next) return;
         if (!restored.current) {
           restored.current = true;
-          // A restored tab may still hold track IDs from the previous native session.
-          const savedPosition = next.position ?? vscode.getState();
-          if (savedPosition) {
-            setInitialPosition(savedPosition);
-            vscode.setState(savedPosition);
-          }
+          const position = restorePosition(next, vscode.getState());
+          setInitialPosition(position);
+          vscode.setState({ sessionId: next.sessionId, position });
         }
         setSnapshot((current) => {
           if (current?.revision === next.revision) return { ...next, tracks: current.tracks };
@@ -230,27 +221,26 @@ export function Webview() {
     return () => window.removeEventListener("message", receive);
   }, [report]);
 
+  const retryPosition = useRef(false);
   const saveTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
   const onPosition = useCallback(
     (patch: Partial<TimelinePosition>) => {
-      const position = { ...(vscode.getState() ?? initialPosition), ...patch };
-      vscode.setState(position);
+      const state = vscode.getState();
+      if (!state) return;
+      const { sessionId, position: previous } = state;
+      const position = { ...previous, ...patch };
+      vscode.setState({ sessionId, position });
+      if (!positionChanged(previous, position) && !retryPosition.current) return;
       window.clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => {
-        void send({ kind: "position", position }).catch(report);
+        retryPosition.current = false;
+        void send({ kind: "position", position }).catch((error) => {
+          retryPosition.current = true;
+          report(error);
+        });
       }, 100);
     },
-    [initialPosition, report],
-  );
-  const getAnalysisBounds = useCallback(
-    () =>
-      send({ kind: "getAnalysisBounds" })
-        .then((bounds) => bounds && decodeBounds(bounds))
-        .catch((error: unknown) => {
-          report(error);
-          return null;
-        }),
     [report],
   );
   const onFirstRender = useCallback(() => {
@@ -373,7 +363,7 @@ export function Webview() {
           ))}
         </details>
       )}
-      {snapshot && (
+      {snapshot && initialPosition && (
         <TileHostContext.Provider value={host}>
           <MainViewer
             snapshot={{ ...snapshot, userSettings: { ...snapshot.userSettings, blend } }}
@@ -386,7 +376,6 @@ export function Webview() {
             onIgnoreReloadError={(trackId) =>
               void send({ kind: "ignoreReloadError", trackId }).catch(report)
             }
-            getAnalysisBounds={getAnalysisBounds}
             readPlaybackChunk={readPlaybackChunk}
             onPlaybackError={report}
             onFirstRender={onFirstRender}

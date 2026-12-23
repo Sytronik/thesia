@@ -26,7 +26,6 @@ export type NapiOperation =
   | { kind: "getPlaybackChunk"; trackId: number; startFrame: number }
   | { kind: "getAudioRenderMetadata"; channels: TrackChannel[] }
   | { kind: "addTrack"; trackId: number; path: string }
-  | { kind: "getAnalysisBounds" }
   | { kind: "getLimiterGainEnvelope"; trackId: number }
   | { kind: "getTrackSummary"; trackId: number }
   | { kind: "reloadTracks"; trackIds: number[] }
@@ -53,6 +52,7 @@ export type Request =
 export type WebviewMessage = { client: string; requestId: number; request: Request };
 
 export interface Snapshot {
+  sessionId: string;
   stateRevision: number;
   tracks: AudioTrack[];
   reloadErrors: Record<number, string>;
@@ -60,6 +60,7 @@ export interface Snapshot {
   userSettings: UserSettings;
   revision: number;
   analysisRevision: number;
+  analysisBounds?: AnalysisBounds<JsonNumber>;
   isRemote: boolean;
   busy: boolean;
 }
@@ -105,13 +106,15 @@ export interface AddonResponses {
   getWaveformTile: ArrayBuffer;
   getSpectrogramTile: ArrayBuffer;
   getPlaybackChunk: ArrayBuffer;
-  getAnalysisBounds: AnalysisBounds<JsonNumber>;
   getTrackSummary: WireSummary | null;
   getLimiterGainEnvelope: number[] | null;
   addTrack: TrackResponse;
   reloadTracks: TrackResponse;
   removeTracks: TrackResponse;
-  updateUserSettings: Omit<UserSettings, "blend">;
+  updateUserSettings: {
+    settings: Omit<UserSettings, "blend">;
+    analysisBounds: AnalysisBounds<JsonNumber>;
+  };
 }
 export type Responses = {
   [K in Request["kind"]]: K extends "updateUserSettings"
@@ -134,6 +137,7 @@ export interface StateDelta {
   stateRevision: number;
   revision?: number;
   analysisRevision?: number;
+  analysisBounds?: AnalysisBounds<JsonNumber>;
   tracks?: AudioTrack[];
   removedIds?: number[];
   reloadErrors?: Record<number, string | null>;
@@ -184,6 +188,7 @@ export class PanelState {
       reloadErrors,
       stateRevision: delta.stateRevision,
       revision: delta.revision ?? current.revision,
+      analysisBounds: delta.analysisBounds ?? current.analysisBounds,
       analysisRevision: delta.analysisRevision ?? current.analysisRevision,
       busy: delta.busy ?? current.busy,
       userSettings: delta.settings

@@ -102,7 +102,7 @@ test("desktop inserts ordered results, shares one summary IPC and refreshes afte
   await render().tracks.get(0).getSummary();
   assert.deepEqual(calls, [["get_track_summary", { trackId: 0 }]]);
   await render().reloadTracks([0]);
-  assert.equal(render().trackIdChMap.get(0).length, 2);
+  assert.equal(render().channelsByTrack.get(0).length, 2);
   await render().tracks.get(0).getSummary();
   assert.equal(calls.length, 2);
 });

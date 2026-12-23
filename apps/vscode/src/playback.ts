@@ -1,4 +1,4 @@
-import type { AudioTrack } from "@thesia/viewer/api/host";
+import type { TrackInfo } from "@thesia/viewer/api/host";
 
 export type ReadPlaybackChunk = (
   trackId: number,
@@ -9,7 +9,7 @@ export type ReadPlaybackChunk = (
 // chunk resumes at the next sample, without advancing the playhead in silence.
 export function streamTrack(
   output: GainNode,
-  track: AudioTrack,
+  track: TrackInfo,
   startSec: number,
   read: ReadPlaybackChunk,
   onFinish: (error?: unknown) => void,

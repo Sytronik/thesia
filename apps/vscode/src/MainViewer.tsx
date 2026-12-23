@@ -1,3 +1,5 @@
+import { formatTrackSummary } from "@thesia/viewer/api/summary";
+import { trackLayout, decodeBounds } from "@thesia/viewer/api/host";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import useEvent from "react-use-event-hook";
@@ -32,7 +34,7 @@ type Props = {
   onRemove: (ids: number[]) => void;
   onIgnoreReloadError: (trackId: number) => void;
   onReload: (ids: number[]) => void;
-  getAnalysisBounds: () => Promise<{ mindB: number; maxdB: number } | null>;
+
   readPlaybackChunk: ReadPlaybackChunk;
   onPlaybackError: (error: unknown) => void;
   onFirstRender: () => void;
@@ -44,7 +46,7 @@ const jumpSec = 1;
 const bigJumpSec = 5;
 
 export default function MainViewer({
-  snapshot: { tracks, userSettings, busy, revision, analysisRevision, reloadErrors },
+  snapshot: { tracks, userSettings, busy, analysisBounds, analysisRevision, reloadErrors },
   initialPosition,
   onPosition,
   dropTargetRef,
@@ -54,30 +56,17 @@ export default function MainViewer({
   onIgnoreReloadError,
   readPlaybackChunk,
   onPlaybackError,
-  getAnalysisBounds,
   onFirstRender,
   children,
 }: Props) {
   useOverlayScrollbars();
   const dpr = useDevicePixelRatio({ round: false });
-  const maxTrackSec = Math.max(0, ...tracks.map((track) => track.durationSec));
-  const maxTrackHz = Math.max(1, ...tracks.map((track) => track.sampleRate / 2));
-  const trackIdChMap = useMemo(
-    () =>
-      new Map(
-        tracks.map(({ trackId, channels }) => [
-          trackId,
-          Array.from({ length: channels }, (_, channel) => ({ trackId, channel })),
-        ]),
-      ),
-    [tracks],
-  );
-
+  const { channelsByTrack, maxTrackSec, maxTrackHz } = useMemo(() => trackLayout(tracks), [tracks]);
   const [order, setOrder] = useState(initialPosition.trackOrder ?? []);
   const orderedIds = useMemo(() => {
-    const remaining = new Set(trackIdChMap.keys());
+    const remaining = new Set(channelsByTrack.keys());
     return [...order.filter((trackId) => remaining.delete(trackId)), ...remaining];
-  }, [order, trackIdChMap]);
+  }, [order, channelsByTrack]);
   const [hidden, setHidden] = useState<number[]>([]);
   const dragGroup = useRef<number[]>([]);
   const trackIds = useMemo(
@@ -170,11 +159,14 @@ export default function MainViewer({
     if (busy || allTracksOffline) return;
     if (cursorSec > maxTrackSec) setSelectSec(maxTrackSec);
   }, [allTracksOffline, busy, cursorSec, maxTrackSec, setSelectSec]);
-  const tracksById = useMemo(() => new Map(tracks.map((track) => [track.trackId, track])), [tracks]);
+  const tracksById = useMemo(
+    () => new Map(tracks.map((track) => [track.trackId, track])),
+    [tracks],
+  );
   const selectedId = selectedTrackIds.at(-1);
   const playbackTrack =
     selectedId !== undefined && !(selectedId in reloadErrors)
-      ? tracksById.get(selectedId)
+      ? tracksById.get(selectedId)?.playback
       : undefined;
   const player = usePlayer(
     playbackTrack,
@@ -262,22 +254,11 @@ export default function MainViewer({
     [dropTargetRef, insert, modifySelection, moveSelection, togglePlay, jump, rewindToFront],
   );
 
+  const bounds = useMemo(() => analysisBounds && decodeBounds(analysisBounds), [analysisBounds]);
   const fetchData = useCallback(
-    async (id: number) => {
-      const track = tracksById.get(id)!;
-      const summary = track.channels ? await track.getSummary() : null;
-      return {
-        fileName: (track.displayName ?? track.name).replaceAll("\\", "/"),
-        time: track.channels ? new Date(track.durationSec * 1000).toISOString().substring(11, 23) : "",
-        formatName: summary?.format ?? "",
-        bitDepth: summary?.bitDepth ?? "",
-        bitrate: summary?.bitrate ?? "",
-        sampleRate: track.channels ? `${track.sampleRate / 1000} kHz` : "",
-        globalLUFS: summary
-          ? `${WasmAPI.formatNumberLabel(summary.globalLUFS ?? -Infinity, 2)} LUFS`
-          : "",
-        guardClipStats: summary?.guardClipStats ?? [],
-      };
+    (trackId: number) => {
+      const track = tracksById.get(trackId)!;
+      return formatTrackSummary(track, track.displayName ?? track.name, WasmAPI.formatNumberLabel);
     },
     [tracksById],
   );
@@ -299,19 +280,18 @@ export default function MainViewer({
           <Viewer
             isApple={isApple}
             fetchData={fetchData}
-            getAnalysisBounds={getAnalysisBounds}
+            analysisBounds={bounds}
             subscribe={subscribe}
             initialPosition={initialPosition}
             onPosition={onPosition}
             onFirstRender={onFirstRender}
-            revision={revision}
             tracks={tracksById}
             analysisRevision={analysisRevision}
             trackIds={trackIds}
-            trackIdChMap={trackIdChMap}
+            channelsByTrack={channelsByTrack}
             isLoading={busy}
             maxTrackSec={maxTrackSec}
-            maxTrackHz={maxTrackHz}
+            maxTrackHz={maxTrackHz || 1}
             selectedTrackIds={selectedTrackIds}
             selectionIsAdded={selectionIsAdded}
             selectTrack={selectTrack}

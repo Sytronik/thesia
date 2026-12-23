@@ -13,7 +13,7 @@ import BackendAPI, {
   listenMenuEditFreqUpperLimit,
 } from "./index";
 
-export const desktopBindings: Omit<ViewerBindings, "fetchData" | "getAnalysisBounds"> = {
+export const desktopBindings: Omit<ViewerBindings, "fetchData"> = {
   isApple: isApple(),
   showTrackContextMenu: BackendAPI.showTrackContextMenu,
   listenEdit: listenMenuEditAmpRange,

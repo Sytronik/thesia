@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import useEvent from "react-use-event-hook";
-import type { AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
+import type { TrackInfo, TimelinePosition } from "@thesia/viewer/api/host";
 import { streamTrack, type ReadPlaybackChunk } from "./playback";
 
 export default function usePlayer(
-  track: AudioTrack | undefined,
+  track: TrackInfo | undefined,
   selectSecRef: React.RefObject<number>,
   setSelectSec: (sec: number) => void,
   read: ReadPlaybackChunk,

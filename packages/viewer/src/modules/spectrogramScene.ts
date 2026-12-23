@@ -5,13 +5,13 @@ import type { GpuTextureCache } from "../lib/audio-render-tiles";
 import type { AudioTrackViewportRow } from "./AudioTrackViewport";
 
 const spectrogramKey = (
-  idChStr: string,
+  rowKey: string,
   revision: number,
   levelX: number,
   levelY: number,
   tileX: number,
   tileY: number,
-) => `s:${idChStr}:${revision}:${levelX}:${levelY}:${tileX}:${tileY}`;
+) => `s:${rowKey}:${revision}:${levelX}:${levelY}:${tileX}:${tileY}`;
 const log2Level = (scale: number) => Math.max(0, Math.floor(Math.log2(Math.max(scale, 1))));
 
 export function createRowLayer(
@@ -142,7 +142,7 @@ export function drawSpectrogram(
   for (let tileY = firstTileY; tileY <= lastTileY; tileY += 1) {
     for (let tileX = firstTileX; tileX <= lastTileX; tileX += 1) {
       const key = spectrogramKey(
-        row.idChStr,
+        row.rowKey,
         rowMetadata.spectrogramRevision,
         levelX,
         levelY,

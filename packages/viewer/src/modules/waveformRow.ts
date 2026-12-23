@@ -12,7 +12,7 @@ import {
 
 type RowRequest = {
   cache: WaveformTileCache;
-  idChStr: string;
+  rowKey: string;
   metadata: AudioRenderMetadata;
   level: number;
   startSec: number;
@@ -24,7 +24,7 @@ type RowRequest = {
 
 export function collectWaveformTiles({
   cache,
-  idChStr,
+  rowKey,
   metadata,
   level,
   startSec,
@@ -36,7 +36,7 @@ export function collectWaveformTiles({
   const { firstTile, lastTile } = waveformTileRange(metadata, level, startSec, endSec, padding);
   const tiles: WaveformTile[] = [];
   for (let index = firstTile; index <= lastTile; index++) {
-    const key = waveformKey(idChStr, metadata.waveformRevision, level, index);
+    const key = waveformKey(rowKey, metadata.waveformRevision, level, index);
     visibleKeys?.add(key);
     const tile = cache.get(key);
     if (tile) tiles.push(tile);

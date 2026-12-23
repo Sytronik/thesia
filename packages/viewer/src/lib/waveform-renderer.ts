@@ -38,8 +38,8 @@ export type WaveformRenderOptions = {
   borderWidth?: number;
 };
 
-export const waveformKey = (idChStr: string, revision: number, level: number, tileIndex: number) =>
-  `w:${idChStr}:${revision}:${level}:${tileIndex}`;
+export const waveformKey = (rowKey: string, revision: number, level: number, tileIndex: number) =>
+  `w:${rowKey}:${revision}:${level}:${tileIndex}`;
 
 export const waveformLevel = (sampleRate: number, pxPerSec: number, devicePixelRatio: number) => {
   const internalPxPerSec = pxPerSec * WAV_IMG_SCALE * devicePixelRatio;
