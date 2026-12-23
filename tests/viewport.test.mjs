@@ -72,10 +72,7 @@ test("tile queue deduplicates pending requests and replaces obsolete queued work
 });
 
 test("tile acceptance checks viewport, track revision, missing metadata and empty images", async () => {
-  const { acceptTile, hasMissingSpectrogram } = await loadModule(
-    "packages/viewer/src/modules/tileRequests.ts",
-    {},
-  );
+  const { acceptTile } = await loadModule("packages/viewer/src/modules/tileRequests.ts", {});
   const tile = { revision: 4, width: 1, height: 1 };
   assert.ok(acceptTile(tile, 1, 1, 4, 4));
   assert.ok(acceptTile({ revision: 4, binCount: 0 }, 1, 1, 4, 4));
@@ -89,15 +86,7 @@ test("tile acceptance checks viewport, track revision, missing metadata and empt
   assert.ok(!acceptTile(tile, 1, 2, 4, 4));
   assert.ok(!acceptTile(tile, 1, 1, 4, 5));
   assert.ok(!acceptTile(tile, 1, 1, 4, undefined));
-  const rows = [{ idChStr: "0_0" }];
-  const metadata = new Map();
-  assert.equal(hasMissingSpectrogram(rows, metadata), true);
-  metadata.set("0_0", { spectrogramHeight: 0, spectrogramWidth: 4 });
-  assert.equal(hasMissingSpectrogram(rows, metadata), true);
-  metadata.get("0_0").spectrogramHeight = 1;
-  assert.equal(hasMissingSpectrogram(rows, metadata), false);
 });
-
 test("overview requests missing bins in order and draws clipping without borders", async () => {
   const draws = [];
   const { collectWaveformTiles, drawWaveformRow } = await loadModule(
@@ -130,4 +119,99 @@ test("overview requests missing bins in order and draws clipping without borders
     { ...options, color: 1, clampValues: false, needEnvelopeBorder: false },
     { ...options, color: 2, clampValues: true, needEnvelopeBorder: false },
   ]);
+});
+
+test("ten tracks share an in-flight batch, reorder with zero reads and refresh only affected layers", async () => {
+  const { RenderMetadata, staleChannels } =
+    await import("../packages/viewer/src/modules/renderMetadata.ts");
+  const cache = new RenderMetadata();
+  let wave = 1,
+    spec = 1;
+  const requests = [];
+  const host = {
+    async getAudioRenderMetadata(channels) {
+      requests.push(channels);
+      return channels.map(() => ({
+        waveformRevision: wave,
+        spectrogramRevision: spec,
+        spectrogramWidth: 1,
+        spectrogramHeight: 1,
+      }));
+    },
+  };
+  const tracks = new Map(
+    Array.from({ length: 10 }, (_, trackId) => [
+      trackId,
+      { trackId, channels: 1, audioRevision: 0 },
+    ]),
+  );
+  const [main, overview] = await Promise.all([
+    cache.read(host, tracks, 0),
+    cache.read(host, tracks, 0),
+  ]);
+  assert.equal(requests.length, 1);
+  assert.equal(requests.pop().length, 10);
+  assert.equal(main.get("0_0"), overview.get("0_0"));
+  const reordered = await cache.read(host, new Map([...tracks].reverse()), 0);
+  assert.equal(requests.length, 0);
+  assert.deepEqual(staleChannels(main, reordered), { waveform: new Set(), spectrogram: new Set() });
+  spec++;
+  const display = await cache.read(host, tracks, 1);
+  assert.equal(staleChannels(main, display).waveform.size, 0);
+  assert.equal(staleChannels(main, display).spectrogram.size, 10);
+  wave++;
+  spec++;
+  tracks.get(1).audioRevision++;
+  const updated = await cache.read(host, tracks, 1);
+  assert.deepEqual(requests.at(-1), [{ trackId: 1, channel: 0 }]);
+  assert.deepEqual(staleChannels(display, updated), {
+    waveform: new Set(["1_0"]),
+    spectrogram: new Set(["1_0"]),
+  });
+  const pending = cache.read(host, tracks, 2);
+  tracks.delete(1);
+  await cache.read(host, tracks, 2);
+  assert.equal((await pending).has("1_0"), false);
+});
+test("missing metadata retries only missing channels", async () => {
+  const { RenderMetadata } = await import("../packages/viewer/src/modules/renderMetadata.ts");
+  const requests = [];
+  const host = {
+    async getAudioRenderMetadata(channels) {
+      requests.push(channels);
+      return channels.map(({ channel }) =>
+        channel === 0 ? null : { spectrogramWidth: 1, spectrogramHeight: 1 },
+      );
+    },
+  };
+  const cache = new RenderMetadata();
+  const tracks = new Map([[3, { trackId: 3, channels: 2, audioRevision: 1 }]]);
+  await cache.read(host, tracks, 1);
+  await cache.read(host, tracks, 1);
+  assert.deepEqual(requests[1], [{ trackId: 3, channel: 0 }]);
+});
+
+test("pending analysis hides stale spectrograms and preserves only unchanged waveforms", async () => {
+  const { metadataForRender, staleChannels } =
+    await import("../packages/viewer/src/modules/renderMetadata.ts");
+  const tracks = new Map([[1, { trackId: 1, channels: 1, audioRevision: 3 }]]);
+  const metadata = new Map([
+    [
+      "1_0",
+      { waveformRevision: 3, spectrogramRevision: 5, spectrogramWidth: 10, spectrogramHeight: 20 },
+    ],
+  ]);
+  const result = { tracks, metadata, analysisRevision: 4 };
+  for (const current of [tracks, new Map(tracks)]) {
+    const pending = metadataForRender(result, current, 5);
+    assert.equal(pending.get("1_0").spectrogramWidth, 0);
+    assert.equal(pending.get("1_0").spectrogramHeight, 0);
+    assert.deepEqual(staleChannels(metadata, pending), {
+      waveform: new Set(),
+      spectrogram: new Set(["1_0"]),
+    });
+  }
+  assert.equal(metadataForRender(result, tracks, 4), metadata);
+  const replaced = new Map([[1, { ...tracks.get(1), audioRevision: 4 }]]);
+  assert.equal(metadataForRender(result, replaced, 5).size, 0);
 });

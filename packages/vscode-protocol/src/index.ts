@@ -19,7 +19,7 @@ export type TileOperation =
 export type NapiOperation =
   | TileOperation
   | { kind: "getPlaybackChunk"; trackId: number; startFrame: number }
-  | ({ kind: "getAudioRenderMetadata" } & TrackChannel)
+  | { kind: "getAudioRenderMetadata"; channels: TrackChannel[] }
   | { kind: "addTrack"; trackId: number; path: string }
   | { kind: "getAnalysisBounds" }
   | { kind: "getLimiterGainEnvelope"; trackId: number }
@@ -56,6 +56,7 @@ export interface Snapshot {
   position: TimelinePosition | undefined;
   userSettings: UserSettings;
   revision: number;
+  analysisRevision: number;
   isRemote: boolean;
   busy: boolean;
 }
@@ -96,7 +97,7 @@ export type HostMessage =
 
 type TrackResponse = import("@thesia/viewer/api/host").TrackListChange<JsonNumber>;
 export interface AddonResponses {
-  getAudioRenderMetadata: AudioRenderMetadata | null;
+  getAudioRenderMetadata: (AudioRenderMetadata | null)[];
   getWaveformTile: ArrayBuffer;
   getSpectrogramTile: ArrayBuffer;
   getPlaybackChunk: ArrayBuffer;

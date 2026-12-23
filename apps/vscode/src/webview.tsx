@@ -78,7 +78,7 @@ const host: ViewerHost<string, number[] | undefined, UserSettingsPatch> = {
     for (const trackId of ids) await send({ kind: "removeTrack", trackId });
   },
   updateUserSettings: (config) => send({ kind: "setUserSettings", ...config }),
-  getAudioRenderMetadata: (request) => send({ kind: "getAudioRenderMetadata", ...request }),
+  getAudioRenderMetadata: (channels) => send({ kind: "getAudioRenderMetadata", channels }),
   getWaveformTile: async (request) => {
     const tile = await send({ kind: "getWaveformTile", ...request });
     return tile && decodeWaveformTile(tile);

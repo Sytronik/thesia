@@ -14,6 +14,8 @@ async function viewer(duration = 10, initialPosition) {
     if (props.rows) viewport = props;
   };
   const props = {
+    tracks: new Map(),
+    getAnalysisBounds: async () => null,
     initialPosition,
     maxTrackSec: duration,
     maxTrackHz: 24000,
@@ -21,8 +23,14 @@ async function viewer(duration = 10, initialPosition) {
     selectedTrackIds: [2],
     erroredTrackIds: [],
     trackIdChMap: new Map([
-      [1, ["1_0"]],
-      [2, ["2_0", "2_1"]],
+      [1, [{ trackId: 1, channel: 0 }]],
+      [
+        2,
+        [
+          { trackId: 2, channel: 0 },
+          { trackId: 2, channel: 1 },
+        ],
+      ],
     ]),
     subscribe: (handlers) => {
       actions = handlers;
@@ -62,6 +70,7 @@ async function viewer(duration = 10, initialPosition) {
         noop,
       ],
       "@thesia/viewer/hooks/useAxisMarkers": () => [[], 0],
+      "../../hooks/useRenderMetadata": { useRenderMetadata: () => new Map() },
       "../../hooks/usePlaybackFrame": (_playing, _cursor, callback) => {
         follow = callback;
       },
@@ -182,8 +191,14 @@ test("vertical zoom anchors gaps, pending heights and points below the final row
   const rows = buildRows(
     [1, -1, 2],
     new Map([
-      [1, ["1_0"]],
-      [2, ["2_0", "2_1"]],
+      [1, [{ trackId: 1, channel: 0 }]],
+      [
+        2,
+        [
+          { trackId: 2, channel: 0 },
+          { trackId: 2, channel: 1 },
+        ],
+      ],
     ]),
     250,
     2,

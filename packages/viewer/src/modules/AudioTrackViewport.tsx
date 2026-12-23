@@ -1,9 +1,10 @@
+import { staleChannels } from "./renderMetadata";
 import { collectWaveformTiles, drawWaveformRow } from "./waveformRow";
 import { HEADER_HEIGHT, drawLoadingIndicators, drawPlayhead } from "./viewportOverlays";
 import { WaveformTransitions } from "./waveformTransitions";
 import { createRowLayer, drawSpectrogram, dimSpectrogram } from "./spectrogramScene";
-import { acceptTile, TileQueue, hasMissingSpectrogram } from "./tileRequests";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { acceptTile, TileQueue } from "./tileRequests";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Application, Container, Graphics, Rectangle, type Texture } from "pixi.js";
 import useEvent from "react-use-event-hook";
 
@@ -17,8 +18,6 @@ import styles from "./AudioTrackViewport.module.scss";
 
 const GPU_TEXTURE_BUDGET_BYTES = 128 * 1024 * 1024;
 const WAVEFORM_TILE_BUDGET_BYTES = 32 * 1024 * 1024;
-const METADATA_RETRY_LIMIT = 20;
-const METADATA_RETRY_DELAY_MS = 100;
 const LOADING_INDICATOR_DELAY_MS = 500;
 export type AudioTrackViewportRow = {
   idChStr: string;
@@ -54,7 +53,7 @@ type Props = {
   isPlaying: boolean;
   getPlayheadSec: () => number | null;
   registerRenderRequest: (requestRender: (() => void) | null) => void;
-  refreshToken: string;
+  metadata: Map<string, AudioRenderMetadata>;
   layoutRevision: number;
   onFirstRender?: () => void;
 };
@@ -78,7 +77,7 @@ function AudioTrackViewport(props: Props) {
     isLoading,
     isPlaying,
     registerRenderRequest,
-    refreshToken,
+    metadata,
     layoutRevision,
   } = props;
   const backend = useTileHost();
@@ -96,8 +95,6 @@ function AudioTrackViewport(props: Props) {
   const waveformCompositeTextures = useRef(new Set<Texture>());
   const prevBounds = useRef<{ width: number; height: number } | null>(null);
   const metadataRef = useRef(new Map<string, AudioRenderMetadata>());
-  const metadataRequestRevision = useRef(0);
-  const metadataRetryCount = useRef(0);
   const tileRequestRevision = useRef(0);
   const renderRequestId = useRef<number | null>(null);
   const renderFrameRef = useRef<FrameRequestCallback | null>(null);
@@ -107,7 +104,6 @@ function AudioTrackViewport(props: Props) {
   const queuedTiles = useRef(new TileQueue());
   const hasTile = useRef(false);
   const firstRenderReported = useRef(false);
-  const [metadata, setMetadata] = useState(new Map<string, AudioRenderMetadata>());
   const [sceneRevision, setSceneRevision] = useState(0);
   const [tooltip, setTooltip] = useState<TooltipInfo | null>(null);
   const [showLoadingIndicator, setShowLoadingIndicator] = useState(false);
@@ -115,7 +111,14 @@ function AudioTrackViewport(props: Props) {
   useLayoutEffect(() => {
     latestProps.current = props;
   }, [props]);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const { waveform, spectrogram } = staleChannels(metadataRef.current, metadata);
+    if (waveform.size) {
+      waveformTiles.current.invalidate(waveform);
+      transitions.current.reset();
+    }
+    if (spectrogram.size) textureCache.current.invalidate(spectrogram);
+    if (waveform.size || spectrogram.size) queuedTiles.current.clear();
     metadataRef.current = metadata;
   }, [metadata]);
   useEffect(() => {
@@ -218,64 +221,6 @@ function AudioTrackViewport(props: Props) {
       textures.destroyRetired();
     };
   }, [devicePixelRatio, syncBounds]);
-
-  const rowIdsKey = useMemo(() => rows.map(({ idChStr }) => idChStr).join(","), [rows]);
-  const prevRowIdsKey = useRef<string | null>(null);
-  const refreshMetadata = useEvent(() => {
-    const requestRevision = ++metadataRequestRevision.current;
-    void Promise.all(
-      rows.map(
-        async ({ idChStr, trackId, channel }) =>
-          [idChStr, await backend.getAudioRenderMetadata({ trackId, channel })] as const,
-      ),
-    )
-      .then((entries) => {
-        if (requestRevision !== metadataRequestRevision.current) return;
-        const next = new Map<string, AudioRenderMetadata>();
-        entries.forEach(([idChStr, value]) => {
-          if (value) next.set(idChStr, value);
-        });
-        textureCache.current.clear();
-        waveformTiles.current.clear();
-        transitions.current.reset();
-        queuedTiles.current.clear();
-        metadataRef.current = next;
-        setMetadata(next);
-      })
-      .catch((error) => console.error("Failed to fetch audio render metadata", error));
-  });
-  useEffect(() => {
-    const rowsChanged = prevRowIdsKey.current !== rowIdsKey;
-    prevRowIdsKey.current = rowIdsKey;
-    if (!rowsChanged && refreshToken.length === 0 && metadataRef.current.size > 0) return;
-    metadataRetryCount.current = 0;
-    refreshMetadata();
-  }, [refreshMetadata, refreshToken, rowIdsKey]);
-  useEffect(() => {
-    if (rows.length === 0 || maxTrackHz <= 0) {
-      metadataRetryCount.current = 0;
-      return;
-    }
-    if (!hasMissingSpectrogram(rows, metadataRef.current)) {
-      metadataRetryCount.current = 0;
-      return;
-    }
-    if (metadataRetryCount.current >= METADATA_RETRY_LIMIT) return;
-    const timeout = window.setTimeout(() => {
-      metadataRetryCount.current += 1;
-      refreshMetadata();
-    }, METADATA_RETRY_DELAY_MS);
-    return () => window.clearTimeout(timeout);
-  }, [maxTrackHz, metadata, refreshMetadata, rows]);
-  useEffect(() => {
-    metadataRetryCount.current = 0;
-  }, [refreshToken, rowIdsKey]);
-  useEffect(
-    () => () => {
-      metadataRequestRevision.current += 1;
-    },
-    [],
-  );
 
   const queueTile = useEvent((key: string, loadTile: () => Promise<boolean>) => {
     queuedTiles.current.enqueue(key, loadTile, backend.maxConcurrentTiles, (loadedKey) => {

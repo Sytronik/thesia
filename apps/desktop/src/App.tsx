@@ -39,6 +39,7 @@ export default function App({ userSettings }: AppProps) {
     tracks,
     bounds,
     revision,
+    analysisRevision,
     maxTrackSec,
     maxTrackHz,
     specSetting,
@@ -223,6 +224,8 @@ export default function App({ userSettings }: AppProps) {
               trackIdChMap={trackIdChMap}
               isLoading={isLoading}
               revision={revision}
+              tracks={tracks}
+              analysisRevision={analysisRevision}
               fetchData={fetchData}
               getAnalysisBounds={getBounds}
               maxTrackSec={maxTrackSec}

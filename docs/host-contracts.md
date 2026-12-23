@@ -22,7 +22,7 @@ return types, menu events and context menu commands, including rarely used ones.
 - Pair getters and setters for `dB_range`, `spec_setting`, `common_normalize` and
   `common_guard_clipping`. Read back effective values before persisting. The last
   two refresh player audio. Blend is a display setting. Preserve validation errors.
-- `get_audio_render_metadata`, `get_waveform_tile` and `get_spectrogram_tile` accept structured requests with numeric `trackId` and `channel`. Metadata can be absent. Tiles are binary IPC responses. Retain
+- `get_audio_render_metadata`, `get_waveform_tile` and `get_spectrogram_tile` accept structured requests with numeric `trackId` and `channel`. Metadata accepts a channels array and returns nullable entries in order. Both viewports share one batch and retry missing channels. Limiter envelopes preserve minima in up to 4096 bins. Tiles are binary IPC responses. Retain
   the path, file name, channel, duration, sample rate, format, statistics, limiter,
   clipping and analysis bounds getters, including tagged JSON numbers.
 - `set_volume_dB`, `set_track_player`, `seek_player`, `pause_player` and

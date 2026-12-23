@@ -1,4 +1,3 @@
-import type { AudioRenderMetadata } from "../api/host";
 import type { SpectrogramTile, WaveformTile } from "../api/tiles";
 
 type LoadTile = () => Promise<boolean>;
@@ -51,14 +50,4 @@ export function acceptTile<T extends WaveformTile | SpectrogramTile>(
   )
     return false;
   return !("width" in tile) || (tile.width !== 0 && tile.height !== 0);
-}
-
-export function hasMissingSpectrogram(
-  rows: { idChStr: string }[],
-  metadata: Map<string, AudioRenderMetadata>,
-) {
-  return rows.some(({ idChStr }) => {
-    const entry = metadata.get(idChStr);
-    return !entry || entry.spectrogramWidth === 0 || entry.spectrogramHeight === 0;
-  });
 }

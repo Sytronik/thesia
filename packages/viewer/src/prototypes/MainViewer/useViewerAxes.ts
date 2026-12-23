@@ -27,7 +27,7 @@ type AxisInputs = {
   hzRange: [number, number];
   freqScale: FreqScale;
   colorBarHeight: number;
-  needsRefresh: boolean;
+
   revision?: number;
   getAnalysisBounds: ViewerBindings["getAnalysisBounds"];
 };
@@ -44,7 +44,7 @@ export function useViewerAxes({
   hzRange,
   freqScale,
   colorBarHeight,
-  needsRefresh,
+
   revision,
   getAnalysisBounds,
 }: AxisInputs) {
@@ -107,12 +107,12 @@ export function useViewerAxes({
 
   const boundsRequest = useRef(0);
   useEffect(() => {
-    if (!trackIds.length || (revision === undefined ? !needsRefresh : !maxTrackSec)) return;
+    if (!trackIds.length || !maxTrackSec) return;
     const request = ++boundsRequest.current;
     void getAnalysisBounds().then((bounds) => {
       if (request === boundsRequest.current && bounds) setMinMaxdB(bounds);
     });
-  }, [getAnalysisBounds, needsRefresh, revision, maxTrackSec, trackIds.length]);
+  }, [getAnalysisBounds, revision, maxTrackSec, trackIds.length]);
 
   return {
     timeMarkersAndLength,

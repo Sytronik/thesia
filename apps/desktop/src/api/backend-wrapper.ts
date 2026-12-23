@@ -131,8 +131,8 @@ export async function setCommonGuardClipping(mode: GuardClippingMode): Promise<v
   return invoke<void>("set_common_guard_clipping", { mode });
 }
 
-export function getAudioRenderMetadata(request: TrackChannel) {
-  return invoke<AudioRenderMetadata | null>("get_audio_render_metadata", { request });
+export function getAudioRenderMetadata(channels: TrackChannel[]) {
+  return invoke<(AudioRenderMetadata | null)[]>("get_audio_render_metadata", { channels });
 }
 export async function getWaveformTile(request: WaveformTileRequest): Promise<WaveformTile> {
   return decodeWaveformTile(await invoke<ArrayBuffer>("get_waveform_tile", { request }));

@@ -44,7 +44,9 @@ enum Operation {
     GetTrackSummary {
         track_id: u32,
     },
-    GetAudioRenderMetadata(TrackChannel),
+    GetAudioRenderMetadata {
+        channels: Vec<TrackChannel>,
+    },
     GetPlaybackChunk {
         track_id: u32,
         start_frame: usize,
@@ -140,29 +142,14 @@ impl Task for SessionTask {
                 Ok(Either::A(Value::Null))
             }
             Operation::GetAnalysisBounds => Ok(Either::A(json!(session.analysis_bounds()))),
-            Operation::GetLimiterGainEnvelope { track_id } => {
-                let tracks = session.tracks.read();
-                let gain = tracks
-                    .get(*track_id as usize)
-                    .and_then(|track| track.guard_clipping_gain());
-                let Some(gain) = gain else {
-                    return Ok(Either::A(Value::Null));
-                };
-                let bins = gain.len().min(4096);
-                let mut envelope = vec![1.0_f32; bins];
-                for (index, value) in gain.iter().enumerate() {
-                    let bin = index * bins / gain.len();
-                    envelope[bin] = envelope[bin].min(*value);
-                }
-                Ok(Either::A(json!(envelope)))
-            }
+            Operation::GetLimiterGainEnvelope { track_id } => Ok(Either::A(json!(
+                session.get_limiter_gain_envelope(*track_id as usize)
+            ))),
             Operation::GetTrackSummary { track_id } => Ok(Either::A(json!(
                 session.get_track_summary(*track_id as usize)
             ))),
-            &Operation::GetAudioRenderMetadata(request) => Ok(Either::A(json!(
-                session
-                    .get_audio_render_metadata(request)
-                    .map_err(js_error)?
+            Operation::GetAudioRenderMetadata { channels } => Ok(Either::A(json!(
+                session.get_audio_render_metadata(channels)
             ))),
             &Operation::GetPlaybackChunk {
                 track_id,

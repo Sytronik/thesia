@@ -58,14 +58,6 @@ test("viewport draws clipped rows, stops idle frames and releases composite text
     if (props.ref) props.ref.current = { style: {}, appendChild: noop };
   };
   const host = {
-    getAudioRenderMetadata: async () => ({
-      sampleRate: 48000,
-      durationSec: 10,
-      waveformRevision: 1,
-      spectrogramWidth: 32,
-      spectrogramHeight: 32,
-      isClipped: true,
-    }),
     getWaveformTile: async () => ({ revision: 1 }),
   };
   const { default: Viewport } = await loadModule(
@@ -141,7 +133,19 @@ test("viewport draws clipped rows, stops idle frames and releases composite text
     maxTrackHz: 24000,
     blend: 0,
     selectedTrackIds: [0],
-    refreshToken: "",
+    metadata: new Map([
+      [
+        "0_0",
+        {
+          sampleRate: 48000,
+          durationSec: 10,
+          waveformRevision: 1,
+          spectrogramWidth: 32,
+          spectrogramHeight: 32,
+          isClipped: true,
+        },
+      ],
+    ]),
     registerRenderRequest: noop,
     onFirstRender: () => events.push("first"),
   };

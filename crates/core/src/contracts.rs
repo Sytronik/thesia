@@ -64,6 +64,7 @@ pub struct TrackInfo {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackListChange {
+    pub analysis_changed: bool,
     pub added: Vec<TrackInfo>,
     pub updated: Vec<TrackInfo>,
     pub removed_ids: Vec<usize>,

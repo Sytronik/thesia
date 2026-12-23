@@ -1,3 +1,4 @@
+import { channelKey } from "../../modules/renderMetadata";
 import type { AudioTrackViewportRow } from "@thesia/viewer/modules/AudioTrackViewport";
 import { TIME_CANVAS_HEIGHT, TINY_MARGIN } from "@thesia/viewer/prototypes/constants/tracks";
 
@@ -28,10 +29,10 @@ export function buildRows(
       top += FILE_DROP_INDICATOR_HEIGHT;
       return;
     }
-    displayRows(trackIdChMap.get(trackId))?.forEach((idChStr, channel) => {
+    displayRows(trackIdChMap.get(trackId))?.forEach((source) => {
       rows.push({
-        idChStr,
-        channel,
+        idChStr: source ? channelKey(source) : null,
+        channel: source?.channel ?? 0,
         trackId,
         top,
         hidden: trackId === draggingTrackId,

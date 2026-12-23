@@ -44,6 +44,15 @@ export class WaveformTileCache {
     this.evict();
   }
 
+  invalidate(channels: Set<string>) {
+    for (const [key, entry] of this.entries) {
+      if (!channels.has(key.split(":", 3)[1])) continue;
+      this._bytes -= entry.bytes;
+
+      this.entries.delete(key);
+    }
+  }
+
   clear() {
     this.entries.clear();
     this._bytes = 0;
@@ -110,6 +119,16 @@ export class GpuTextureCache {
     this._sourceBytes += bytes;
     this.evict();
     return entry;
+  }
+
+  invalidate(channels: Set<string>) {
+    for (const [key, entry] of this.entries) {
+      if (!channels.has(key.split(":", 3)[1])) continue;
+      this._bytes -= entry.bytes;
+      this._sourceBytes -= entry.sourceBytes;
+      this.retiredTextures.add(entry.texture);
+      this.entries.delete(key);
+    }
   }
 
   clear() {

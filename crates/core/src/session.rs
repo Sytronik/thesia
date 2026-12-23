@@ -72,21 +72,30 @@ impl MultiTrackSession {
         if !removed.is_empty() {
             analyzer.remove_tracks(tracks, &removed);
         }
-        if !added.is_empty() || !removed.is_empty() || !reload.changed_ids.is_empty() {
+        let removed_ids: Vec<_> = removed
+            .into_iter()
+            .filter_map(|(id, ch)| (ch == 0).then_some(id))
+            .collect();
+        let mut analysis_changed = false;
+        if !added.is_empty() || !removed_ids.is_empty() || !reload.changed_ids.is_empty() {
+            let before = (analyzer.min_dB, analyzer.max_dB, analyzer.max_sr);
             analyzer.apply_track_list_changes(tracks);
-            self.tiles.write().invalidate_all();
+            analysis_changed = before != (analyzer.min_dB, analyzer.max_dB, analyzer.max_sr);
+            let mut changed = added.clone();
+            changed.extend_from_slice(&reload.changed_ids);
+            self.tiles
+                .write()
+                .edit_tracks(&changed, &removed_ids, analysis_changed);
         }
         TrackListChange {
+            analysis_changed,
             added: added.into_iter().map(|id| tracks.info(id)).collect(),
             updated: reload
                 .changed_ids
                 .iter()
                 .map(|&id| tracks.info(id))
                 .collect(),
-            removed_ids: removed
-                .into_iter()
-                .filter_map(|(id, ch)| (ch == 0).then_some(id))
-                .collect(),
+            removed_ids,
             analysis_bounds: AnalysisBounds {
                 min_dB: analyzer.min_dB.into(),
                 max_dB: analyzer.max_dB.into(),
@@ -137,27 +146,38 @@ impl MultiTrackSession {
 
     pub fn get_audio_render_metadata(
         &self,
-        TrackChannel {
-            track_id: id,
-            channel: ch,
-        }: TrackChannel,
-    ) -> anyhow::Result<Option<AudioRenderMetadata>> {
-        let tracklist = self.tracks.read();
-        let Some(track) = tracklist.get(id).filter(|track| ch < track.n_ch()) else {
-            return Ok(None);
-        };
-        let (wav, is_clipped) = track.channel_for_drawing(ch);
+        channels: &[TrackChannel],
+    ) -> Vec<Option<AudioRenderMetadata>> {
+        let tracks = self.tracks.read();
         let analyzer = self.analyzer.read();
-        let spectrogram_shape = analyzer
-            .get_spectrogram((id, ch))
-            .map(|spectrogram| (spectrogram.shape()[0], spectrogram.shape()[1]));
-        Ok(Some(self.tiles.read().metadata(
-            wav.as_slice().unwrap(),
-            track.sr(),
-            track.sec(),
-            is_clipped,
-            spectrogram_shape,
-        )))
+        let tiles = self.tiles.read();
+        channels
+            .iter()
+            .map(
+                |&TrackChannel {
+                     track_id: id,
+                     channel: ch,
+                 }| {
+                    let track = tracks.get(id).filter(|t| ch < t.n_ch())?;
+                    let (wav, clipped) = track.channel_for_drawing(ch);
+                    let shape = analyzer.get_spectrogram((id, ch)).map(|spec| spec.dim());
+                    Some(tiles.metadata(
+                        id,
+                        wav.as_slice().unwrap(),
+                        track.sr(),
+                        track.sec(),
+                        clipped,
+                        shape,
+                    ))
+                },
+            )
+            .collect()
+    }
+
+    pub fn get_limiter_gain_envelope(&self, id: usize) -> Option<Vec<f32>> {
+        let tracks = self.tracks.read();
+        let gain = tracks.get(id)?.guard_clipping_gain()?;
+        Some(envelope(gain.iter().copied()))
     }
 
     /// Planar little-endian f32 for Web Audio. Bound both the lookahead and
@@ -240,13 +260,38 @@ impl MultiTrackSession {
         Ok(self
             .tiles
             .read()
-            .spectrogram_tile(spectrogram, level_x, level_y, tile_x, tile_y))
+            .spectrogram_tile(id, spectrogram, level_x, level_y, tile_x, tile_y))
     }
+}
+
+fn envelope(gain: impl ExactSizeIterator<Item = f32>) -> Vec<f32> {
+    let len = gain.len();
+    let bins = len.min(4096);
+    let mut output = vec![f32::INFINITY; bins];
+    for (index, value) in gain.enumerate() {
+        let bin = index * bins / len;
+        output[bin] = output[bin].min(value);
+    }
+    output
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limiter_preserves_minima_and_short_inputs() {
+        assert_eq!(MultiTrackSession::new().get_limiter_gain_envelope(0), None);
+        assert_eq!(envelope([0.2, 1.0, 0.4].into_iter()), [0.2, 1.0, 0.4]);
+        assert!(envelope(std::iter::empty()).is_empty());
+        let mut values = vec![1.; 8193];
+        values[2] = 0.1;
+        values[8192] = 0.3;
+        let result = envelope(values.into_iter());
+        assert_eq!(result.len(), 4096);
+        assert_eq!(result[0], 0.1);
+        assert_eq!(result[4095], 0.3);
+    }
 
     #[test]
     fn batch_import_reopens_only_prior_paths_and_reuses_ids() {

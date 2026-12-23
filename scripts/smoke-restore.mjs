@@ -89,7 +89,7 @@ try {
   await send({ kind: "reloadTrack", trackId: offlineId });
   await send({ kind: "ignoreReloadError", trackId: offlineId });
   assert.ok(snapshot.reloadErrors[offlineId]);
-  assert.equal(await send({ kind: "getAudioRenderMetadata", trackId: offlineId, channel: 0 }), null);
+  assert.equal((await send({ kind: "getAudioRenderMetadata", channels: [{ trackId: offlineId, channel: 0 }] }))[0], null);
   await send({ kind: "removeTrack", trackId: missingId });
   assert.deepEqual(state.get("thesia.session").uris, [uris[1], uris[0]]);
 
@@ -104,7 +104,7 @@ try {
       [presentId, 1],
     ],
   );
-  assert.equal((await send({ kind: "getAudioRenderMetadata", trackId: offlineId, channel: 1 })).sampleRate, 48000);
+  assert.equal((await send({ kind: "getAudioRenderMetadata", channels: [{ trackId: offlineId, channel: 1 }] }))[0].sampleRate, 48000);
 
   // Only a subsequent reload failure leaves decoded audio to fall back on.
   copyFileSync(resolve("samples/invalid_audio.wav"), offline);
@@ -112,7 +112,7 @@ try {
   assert.ok(snapshot.reloadErrors[offlineId]);
   await send({ kind: "ignoreReloadError", trackId: offlineId });
   assert.deepEqual(snapshot.reloadErrors, {});
-  assert.equal((await send({ kind: "getAudioRenderMetadata", trackId: offlineId, channel: 1 })).sampleRate, 48000);
+  assert.equal((await send({ kind: "getAudioRenderMetadata", channels: [{ trackId: offlineId, channel: 1 }] }))[0].sampleRate, 48000);
 } finally {
   disposers.forEach((dispose) => dispose());
   rmSync(directory, { recursive: true, force: true });

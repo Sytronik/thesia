@@ -22,6 +22,7 @@ function useTracks(userSettings: UserSettings) {
   const [hiddenTrackIds, setHiddenTrackIds] = useState<number[]>([]);
   const [erroredTrackIds, setErroredTrackIds] = useState<number[]>([]);
   const [pending, setPending] = useState(0);
+  const [analysisRevision, setAnalysisRevision] = useState(0);
   const [revision, setRevision] = useState(0);
   const [bounds, setBounds] = useState<DesktopChange["analysisBounds"]>();
   const dimensions = useMemo(() => {
@@ -33,7 +34,7 @@ function useTracks(userSettings: UserSettings) {
       maxTrackHz = Math.max(maxTrackHz, sampleRate / 2);
       trackIdChMap.set(
         trackId,
-        Array.from({ length: channels }, (_, channel) => trackId + "_" + channel),
+        Array.from({ length: channels }, (_, channel) => ({ trackId, channel })),
       );
     }
     return { maxTrackSec, maxTrackHz, trackIdChMap };
@@ -81,6 +82,7 @@ function useTracks(userSettings: UserSettings) {
         });
         setHiddenTrackIds((previous) => difference(previous, removedIds));
         setBounds(change.analysisBounds);
+        if (change.analysisChanged) setAnalysisRevision((v) => v + 1);
         setRevision((v) => v + 1);
       }
       return change.invalidPaths;
@@ -154,6 +156,7 @@ function useTracks(userSettings: UserSettings) {
             ]),
           ),
       );
+    setAnalysisRevision((v) => v + 1);
     setBounds(undefined);
     setRevision((v) => v + 1);
     setPending((n) => n - 1);
@@ -209,6 +212,7 @@ function useTracks(userSettings: UserSettings) {
     tracks,
     bounds,
     revision,
+    analysisRevision,
     specSetting: currentSpecSetting,
     blend,
     dBRange: currentdBRange,

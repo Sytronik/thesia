@@ -254,8 +254,8 @@ async fn set_common_normalize(target: NormalizeTarget) {
 }
 
 #[tauri::command]
-fn get_audio_render_metadata(request: TrackChannel) -> tauri::Result<Option<AudioRenderMetadata>> {
-    Ok(SESSION.get_audio_render_metadata(request)?)
+fn get_audio_render_metadata(channels: Vec<TrackChannel>) -> Vec<Option<AudioRenderMetadata>> {
+    SESSION.get_audio_render_metadata(&channels)
 }
 
 #[tauri::command]
@@ -269,12 +269,8 @@ fn get_spectrogram_tile(request: SpectrogramTileRequest) -> tauri::Result<Respon
 }
 
 #[tauri::command]
-async fn get_limiter_gain_envelope(track_id: u32) -> Option<Vec<f32>> {
-    let tracklist = SESSION.tracks.read();
-    tracklist
-        .get(track_id as usize)
-        .and_then(|track| track.guard_clipping_gain())
-        .map(|gain| gain.to_owned().into_raw_vec_and_offset().0)
+async fn get_limiter_gain_envelope(track_id: usize) -> tauri::Result<Option<Vec<f32>>> {
+    tauri::async_runtime::spawn_blocking(move || SESSION.get_limiter_gain_envelope(track_id)).await
 }
 
 #[tauri::command]

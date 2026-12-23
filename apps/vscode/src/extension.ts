@@ -51,6 +51,7 @@ class ThesiaPanel implements vscode.Disposable {
   #closed = false;
   #nextId = 0;
   #revision = 0;
+  #analysisRevision = 0;
   #opening = true;
   #position: TimelinePosition | undefined;
   readonly #scheduler = new RequestScheduler(
@@ -142,6 +143,7 @@ class ThesiaPanel implements vscode.Disposable {
         position: this.#position,
         userSettings: this.#userSettings,
         revision: this.#revision,
+        analysisRevision: this.#analysisRevision,
         busy: this.#scheduler.busy,
         isRemote: Boolean(vscode.env.remoteName),
       },
@@ -202,8 +204,10 @@ class ThesiaPanel implements vscode.Disposable {
     const trackId = this.#nextId++;
     const {
       added: [track],
+      analysisChanged,
     } = await this.#execute({ kind: "addTrack", trackId, path });
     if (this.#closed) return;
+    if (analysisChanged) this.#analysisRevision++;
     this.#tracks.set(key, { ...track, name, source });
     if (directory) this.#tempTracks.set(trackId, directory);
     this.#revision += 1;
@@ -223,6 +227,7 @@ class ThesiaPanel implements vscode.Disposable {
       delete this.#reloadErrors[trackId];
       const info = data.updated[0] ?? data.added[0];
       if (!info) return;
+      if (data.analysisChanged) this.#analysisRevision++;
       this.#tracks.set(key, { ...track, ...info });
       this.#revision += 1;
     } catch (error) {
@@ -291,7 +296,7 @@ class ThesiaPanel implements vscode.Disposable {
     await this.#scheduler.enqueue(async () => {
       const entry = [...this.#tracks].find(([, track]) => track.trackId === request.trackId);
       if (!entry) return;
-      if (entry[1].channels) await this.#execute(request);
+      if (entry[1].channels && (await this.#execute(request)).analysisChanged) this.#analysisRevision++;
       this.#tracks.delete(entry[0]);
       delete this.#reloadErrors[request.trackId];
       this.#revision += 1;
@@ -316,6 +321,7 @@ class ThesiaPanel implements vscode.Disposable {
         if (affectsAudio) {
           for (const track of this.#tracks.values()) track.audioRevision++;
         }
+        this.#analysisRevision++;
         this.#revision += 1;
       }
       this.#userSettings = config;
@@ -340,11 +346,7 @@ class ThesiaPanel implements vscode.Disposable {
     await this.#scheduler.barrier(request.kind === "getPlaybackChunk");
     if (this.#closed || !this.panel.visible || this.#client !== client) return null;
     // A read queued before a removal can resume after the track has gone.
-    if (
-      "trackId" in request &&
-      !this.#hasChannel(request.trackId, "channel" in request ? request.channel : 0)
-    )
-      return null;
+    if ("trackId" in request && !this.#hasChannel(request.trackId)) return null;
     return this.#execute(request);
   }
 

@@ -7,8 +7,7 @@ void send({ kind: "getWaveformTile", trackId: 0, channel: 0, level: 1 });
 // @ts-expect-error Metadata is not a binary tile.
 const tile: Promise<ArrayBuffer | null> = send({
   kind: "getAudioRenderMetadata",
-  trackId: 0,
-  channel: 0,
+  channels: [{ trackId: 0, channel: 0 }],
 });
 // @ts-expect-error Callers cannot select an unrelated response type.
 void send<string>({ kind: "getAnalysisBounds" });

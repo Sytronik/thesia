@@ -1,3 +1,5 @@
+import { channelKey } from "../../modules/renderMetadata";
+import { useRenderMetadata } from "../../hooks/useRenderMetadata";
 import { useViewerSubscription } from "./useViewerSubscription";
 import { useTimelinePosition } from "./useTimelinePosition";
 import { usePlaybackFollow } from "./usePlaybackFollow";
@@ -78,11 +80,13 @@ export type ViewerBindings = {
 };
 
 type MainViewerProps = ViewerBindings & {
+  tracks: ReadonlyMap<number, import("../../api/host").TrackInfo>;
+  analysisRevision: number;
   cursorSec?: number;
   initialPosition?: TimelinePosition;
   onPosition?: (position: Partial<TimelinePosition>) => void;
   onFirstRender?: () => void;
-  revision?: number;
+  revision: number;
   freqScale: FreqScale;
   reloadErrors?: Record<number, string>;
   trackIds: number[];
@@ -91,7 +95,7 @@ type MainViewerProps = ViewerBindings & {
   selectionIsAdded: boolean;
   trackIdChMap: IdChMap;
   isLoading: boolean;
-  needRefreshTrackIdChArr?: IdChArr;
+
   maxTrackSec: number;
   maxTrackHz: number;
   blend: number;
@@ -114,7 +118,6 @@ type MainViewerProps = ViewerBindings & {
   showHiddenTracks: (hoverIndex: number) => void;
   selectTrack: (e: MouseOrKeyboardEvent | null, id: number, trackIds: number[]) => number[];
   selectAllTracks: (trackIds: number[]) => void;
-  finishRefreshTracks?: () => void;
 };
 
 const OVERVIEW_TRACK_BORDER_WIDTH = 2;
@@ -133,7 +136,7 @@ function MainViewer(props: MainViewerProps) {
     selectionIsAdded,
     trackIdChMap,
     isLoading,
-    needRefreshTrackIdChArr = [],
+
     maxTrackSec,
     maxTrackHz,
     blend,
@@ -150,7 +153,6 @@ function MainViewer(props: MainViewerProps) {
     showHiddenTracks,
     selectTrack,
     selectAllTracks,
-    finishRefreshTracks,
   } = props;
 
   const mainViewerElem = useRef<HTMLDivElement | null>(null);
@@ -253,9 +255,9 @@ function MainViewer(props: MainViewerProps) {
     };
   });
   const getViewportScrollTop = useEvent(() => splitViewElem.current?.scrollTop() ?? 0);
-  const getChannelRect = useEvent((idChStr: string) => {
+  const getChannelRect = useEvent((source: IdChArr[number]) => {
     const viewportRect = getAudioViewportRect();
-    const row = audioViewportRows.find((value) => value.idChStr === idChStr);
+    const row = audioViewportRows.find((value) => value.idChStr === channelKey(source));
     if (!viewportRect || !row) return new DOMRect();
     return new DOMRect(
       viewportRect.left,
@@ -270,7 +272,7 @@ function MainViewer(props: MainViewerProps) {
     );
   });
 
-  const needsRefresh = needRefreshTrackIdChArr.length > 0;
+  const metadata = useRenderMetadata(props.tracks, props.analysisRevision);
   const {
     timeMarkersAndLength,
     timeUnitLabel,
@@ -291,7 +293,7 @@ function MainViewer(props: MainViewerProps) {
     hzRange,
     freqScale,
     colorBarHeight,
-    needsRefresh,
+
     revision,
     getAnalysisBounds,
   });
@@ -730,10 +732,6 @@ function MainViewer(props: MainViewerProps) {
     onPosition,
   });
 
-  useEffect(() => {
-    if (needsRefresh) finishRefreshTracks?.();
-  }, [needsRefresh, finishRefreshTracks]);
-
   const mainViewerElemCallback = useCallback(
     (node: HTMLDivElement | null) => {
       if (node === null) {
@@ -850,7 +848,7 @@ function MainViewer(props: MainViewerProps) {
         getPlayheadSec={getPlayheadSec}
         registerRenderRequest={registerAudioViewportRenderRequest}
         onFirstRender={props.onFirstRender}
-        refreshToken={revision === undefined ? needRefreshTrackIdChArr.join(",") : String(revision)}
+        metadata={metadata}
         layoutRevision={viewportLayoutRevision}
       />
       {trackIdsWithFileDropIndicator.map((id) => {
@@ -893,7 +891,7 @@ function MainViewer(props: MainViewerProps) {
           <div key={`${id}`} className={styles.trackRight}>
             {channels?.map((idChStr) => {
               return (
-                <div key={idChStr} className={styles.chCanvases} role="presentation">
+                <div key={channelKey(idChStr)} className={styles.chCanvases} role="presentation">
                   <div
                     className={styles.audioTrackPlaceholder}
                     style={{ width, height: imgHeight }}
@@ -945,7 +943,10 @@ function MainViewer(props: MainViewerProps) {
     <div className={`flex-container-column flex-item-auto ${styles.mainViewerWrapper}`}>
       {trackIds.length && maxTrackSec > 0 ? (
         <Overview
-          key={revision}
+          metadata={metadata}
+          audioRevision={
+            overviewTrackId === null ? 0 : (props.tracks.get(overviewTrackId)?.audioRevision ?? 0)
+          }
           trackId={overviewIdChArr.length ? overviewTrackId : null}
           idChArr={overviewIdChArr}
           maxTrackSec={maxTrackSec}
@@ -955,10 +956,6 @@ function MainViewer(props: MainViewerProps) {
           resizeLensLeft={resizeLensLeft}
           resizeLensRight={resizeLensRight}
           resetLens={resetTimeAxis}
-          needRefresh={
-            overviewTrackId !== null &&
-            needRefreshTrackIdChArr.some((idCh) => idCh.startsWith(`${overviewTrackId}_`))
-          }
         />
       ) : null}
       <div

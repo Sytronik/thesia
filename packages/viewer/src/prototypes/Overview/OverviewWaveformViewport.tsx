@@ -1,5 +1,7 @@
+import { channelKey } from "../../modules/renderMetadata";
+import { staleChannels } from "../../modules/renderMetadata";
 import { collectWaveformTiles, drawWaveformRow } from "../../modules/waveformRow";
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Application, Container, Graphics } from "pixi.js";
 import useEvent from "react-use-event-hook";
 
@@ -25,7 +27,8 @@ type Props = {
   trackId: number | null;
   idChArr: IdChArr;
   maxTrackSec: number;
-  needRefresh: boolean;
+  metadata: import("../../modules/renderMetadata").MetadataMap;
+  audioRevision: number;
   className: string;
 };
 
@@ -144,7 +147,8 @@ function OverviewWaveformViewport({
   trackId,
   idChArr,
   maxTrackSec,
-  needRefresh,
+  metadata,
+  audioRevision,
   className,
 }: Props) {
   const devicePixelRatio = useContext(DevicePixelRatioContext);
@@ -155,23 +159,14 @@ function OverviewWaveformViewport({
   const waveformTiles = useRef(new WaveformTileCache(WAVEFORM_TILE_BUDGET_BYTES));
   const pending = useRef(new Set<string>());
   const metadataRef = useRef(new Map<string, AudioRenderMetadata>());
-  const metadataRequestRevision = useRef(0);
   const tileRequestRevision = useRef(0);
-  const limiterRequestRevision = useRef(0);
   const limiterGainSeqRef = useRef<Float32Array | null>(null);
   const prevBounds = useRef<{ width: number; height: number } | null>(null);
-  const loadedMetadataKey = useRef<string | null>(null);
-  const pendingMetadataKey = useRef<string | null>(null);
-  const loadedLimiterKey = useRef<string | null>(null);
-  const pendingLimiterKey = useRef<string | null>(null);
   const lastRenderedTrackKey = useRef<string | null>(null);
   const lastRenderedBounds = useRef<{ width: number; height: number } | null>(null);
-  const [metadata, setMetadata] = useState(new Map<string, AudioRenderMetadata>());
   const [sceneRevision, setSceneRevision] = useState(0);
   const [layoutRevision, setLayoutRevision] = useState(0);
   const [limiterRevision, setLimiterRevision] = useState(0);
-
-  const idChKey = useMemo(() => idChArr.join(","), [idChArr]);
 
   const syncBounds = useEvent(() => {
     const node = host.current;
@@ -260,90 +255,33 @@ function OverviewWaveformViewport({
     return () => resizeObserver.disconnect();
   }, [syncBounds]);
 
-  useEffect(() => {
-    const ids = idChKey === "" ? [] : idChKey.split(",");
-    if (trackId === null || ids.length === 0) {
-      const requestRevision = ++metadataRequestRevision.current;
-      loadedMetadataKey.current = null;
-      pendingMetadataKey.current = null;
-      metadataRef.current = new Map();
-      waveformTiles.current.clear();
-      pending.current.clear();
-      void Promise.resolve().then(() => {
-        if (requestRevision === metadataRequestRevision.current) setMetadata(new Map());
-      });
-      return;
+  useLayoutEffect(() => {
+    const { waveform } = staleChannels(metadataRef.current, metadata);
+    if (waveform.size) waveformTiles.current.invalidate(waveform);
+    metadataRef.current = metadata;
+  }, [metadata]);
+
+  useLayoutEffect(() => {
+    let cancelled = false;
+    limiterGainSeqRef.current = null;
+    if (trackId !== null) {
+      void tileHost
+        .getLimiterGainEnvelope?.(trackId)
+        .then((value) => {
+          if (cancelled) return;
+          limiterGainSeqRef.current = value;
+          setLimiterRevision((v) => v + 1);
+        })
+        .catch((error) => console.error("Failed to fetch limiter envelope", error));
     }
-    const metadataKey = `${trackId}:${idChKey}`;
-    if (
-      !needRefresh &&
-      (loadedMetadataKey.current === metadataKey || pendingMetadataKey.current === metadataKey)
-    )
-      return;
+    return () => {
+      cancelled = true;
+    };
+  }, [tileHost, trackId, audioRevision]);
 
-    const requestRevision = ++metadataRequestRevision.current;
-    pendingMetadataKey.current = metadataKey;
-    void Promise.all(
-      ids.map(
-        async (idChStr, channel) =>
-          [idChStr, await tileHost.getAudioRenderMetadata({ trackId, channel })] as const,
-      ),
-    )
-      .then((entries) => {
-        if (requestRevision !== metadataRequestRevision.current) return;
-        const next = new Map<string, AudioRenderMetadata>();
-        entries.forEach(([idChStr, value]) => {
-          if (value) next.set(idChStr, value);
-        });
-        metadataRef.current = next;
-        setMetadata(next);
-        waveformTiles.current.clear();
-        pending.current.clear();
-        tileRequestRevision.current += 1;
-        loadedMetadataKey.current = metadataKey;
-        pendingMetadataKey.current = null;
-      })
-      .catch((error) => {
-        if (requestRevision === metadataRequestRevision.current) pendingMetadataKey.current = null;
-        console.error("Failed to fetch overview waveform metadata", error);
-      });
-  }, [idChKey, needRefresh, trackId, tileHost]);
-
-  useEffect(() => {
-    if (trackId === null) {
-      const requestRevision = ++limiterRequestRevision.current;
-      loadedLimiterKey.current = null;
-      pendingLimiterKey.current = null;
-      limiterGainSeqRef.current = null;
-      const requestId = requestAnimationFrame(() => {
-        if (requestRevision === limiterRequestRevision.current) {
-          setLimiterRevision((value) => value + 1);
-        }
-      });
-      return () => cancelAnimationFrame(requestId);
-    }
-    const limiterKey = `${trackId}`;
-    if (
-      !needRefresh &&
-      (loadedLimiterKey.current === limiterKey || pendingLimiterKey.current === limiterKey)
-    )
-      return;
-
-    const requestRevision = ++limiterRequestRevision.current;
-    pendingLimiterKey.current = limiterKey;
-    void (tileHost.getLimiterGainEnvelope?.(trackId) ?? Promise.resolve(null))
-      .then((value) => {
-        if (requestRevision !== limiterRequestRevision.current) return;
-        limiterGainSeqRef.current = value;
-        loadedLimiterKey.current = limiterKey;
-        pendingLimiterKey.current = null;
-        setLimiterRevision((revision) => revision + 1);
-      })
-      .catch((error) => {
-        if (requestRevision === limiterRequestRevision.current) pendingLimiterKey.current = null;
-        console.error("Failed to fetch overview limiter gain", error);
-      });
-  }, [needRefresh, trackId, tileHost]);
+  const onTileReady = useEvent((requestedTrackId: number) => {
+    if (requestedTrackId === trackId) setSceneRevision((revision) => revision + 1);
+  });
 
   const requestWaveformTile = useEvent(
     (
@@ -364,7 +302,7 @@ function OverviewWaveformViewport({
           if (!tile || requestRevision !== tileRequestRevision.current) return;
           if (metadataRef.current.get(idChStr)?.waveformRevision !== tile.revision) return;
           waveformTiles.current.set(key, tile);
-          setSceneRevision((revision) => revision + 1);
+          onTileReady(trackId);
         })
         .catch((error) => console.error("Failed to fetch overview waveform tile", error))
         .finally(() => pending.current.delete(key));
@@ -388,7 +326,7 @@ function OverviewWaveformViewport({
       return;
     }
 
-    const renderTrackKey = `${trackId}:${idChArr.join(",")}`;
+    const renderTrackKey = `${trackId}:${audioRevision}:${idChArr.length}`;
     const pxPerSec = width / Math.max(maxTrackSec, 1e-8);
     const gap = OVERVIEW_CH_GAP_HEIGHT;
     const chHeight = (height - gap * Math.max(idChArr.length - 1, 0)) / idChArr.length;
@@ -398,7 +336,8 @@ function OverviewWaveformViewport({
     const rows: OverviewRow[] = [];
     let hasMissingTiles = false;
 
-    idChArr.forEach((idChStr, index) => {
+    idChArr.forEach((source, index) => {
+      const idChStr = channelKey(source);
       const rowMetadata = metadata.get(idChStr);
       if (!rowMetadata) return;
       const level = waveformLevel(rowMetadata.sampleRate, pxPerSec, devicePixelRatio);
@@ -483,6 +422,7 @@ function OverviewWaveformViewport({
   useLayoutEffect(redraw, [
     devicePixelRatio,
     idChArr,
+    audioRevision,
     layoutRevision,
     limiterRevision,
     maxTrackSec,

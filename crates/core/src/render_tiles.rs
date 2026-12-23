@@ -50,6 +50,8 @@ pub struct RenderTileCache {
     bytes: usize,
     budget_bytes: usize,
     tick: AtomicU64,
+    clock: u64,
+    track_revisions: HashMap<usize, u64>,
     waveform_revision: u64,
     spectrogram_revision: u64,
     colormap_rgba: Vec<u8>,
@@ -68,6 +70,8 @@ impl RenderTileCache {
             bytes: 0,
             budget_bytes,
             tick: AtomicU64::new(0),
+            clock: 1,
+            track_revisions: Default::default(),
             waveform_revision: 1,
             spectrogram_revision: 1,
             colormap_rgba: vec![0, 0, 0, 255, 255, 255, 255, 255],
@@ -81,22 +85,58 @@ impl RenderTileCache {
         self.invalidate_spectrogram();
     }
 
+    fn tick_revision(&mut self) -> u64 {
+        self.clock = self.clock.wrapping_add(1).max(1);
+        self.clock
+    }
+
+    pub(crate) fn edit_tracks(&mut self, changed: &[usize], removed: &[usize], global: bool) {
+        let revision = self.tick_revision();
+        for id in removed {
+            self.track_revisions.remove(id);
+        }
+        for &id in changed {
+            self.track_revisions.insert(id, revision);
+        }
+        if global {
+            self.spectrogram_revision = revision;
+        }
+        self.entries
+            .retain(|RenderTileKey::Waveform { id, .. }, entry| {
+                if changed.contains(id) || removed.contains(id) {
+                    self.bytes -= entry.bytes.len();
+                    false
+                } else {
+                    true
+                }
+            });
+    }
+    fn revisions(&self, id: usize) -> (u64, u64) {
+        let local = self.track_revisions.get(&id).copied().unwrap_or(0);
+        (
+            local.max(self.waveform_revision),
+            local.max(self.spectrogram_revision),
+        )
+    }
+
     pub fn invalidate_waveform(&mut self) {
-        self.waveform_revision = self.waveform_revision.wrapping_add(1).max(1);
+        self.waveform_revision = self.tick_revision();
         self.clear_tiles();
     }
 
     pub fn invalidate_spectrogram(&mut self) {
-        self.spectrogram_revision = self.spectrogram_revision.wrapping_add(1).max(1);
+        self.spectrogram_revision = self.tick_revision();
     }
 
     pub fn invalidate_all(&mut self) {
+        self.track_revisions.clear();
         self.invalidate_waveform();
         self.invalidate_spectrogram();
     }
 
     pub fn metadata(
         &self,
+        id: usize,
         wav: &[f32],
         sample_rate: u32,
         duration_sec: f64,
@@ -105,8 +145,8 @@ impl RenderTileCache {
     ) -> AudioRenderMetadata {
         let (spectrogram_height, spectrogram_width) = spectrogram_shape.unwrap_or_default();
         AudioRenderMetadata {
-            waveform_revision: self.waveform_revision,
-            spectrogram_revision: self.spectrogram_revision,
+            waveform_revision: self.revisions(id).0,
+            spectrogram_revision: self.revisions(id).1,
             sample_rate,
             sample_count: wav.len(),
             duration_sec,
@@ -125,7 +165,7 @@ impl RenderTileCache {
         level: u32,
         tile_index: u32,
     ) -> (u64, Option<Vec<u8>>) {
-        let revision = self.waveform_revision;
+        let revision = self.revisions(id).0;
         let key = RenderTileKey::Waveform {
             id,
             ch,
@@ -149,7 +189,7 @@ impl RenderTileCache {
         tile_index: u32,
         bytes: Vec<u8>,
     ) {
-        if revision != self.waveform_revision {
+        if revision != self.revisions(id).0 {
             return;
         }
 
@@ -167,6 +207,7 @@ impl RenderTileCache {
 
     pub fn spectrogram_tile(
         &self,
+        id: usize,
         spectrogram: ArrayView2<'_, u16>,
         level_x: u32,
         level_y: u32,
@@ -176,7 +217,7 @@ impl RenderTileCache {
         encode_spectrogram_tile(
             spectrogram,
             &self.colormap_rgba,
-            self.spectrogram_revision,
+            self.revisions(id).1,
             level_x,
             level_y,
             tile_x,
@@ -391,7 +432,7 @@ mod tests {
     #[test]
     fn metadata_reports_clipped_waveform_and_dimensions() {
         let cache = RenderTileCache::default();
-        let metadata = cache.metadata(&[0.0, 1.0], 48_000, 2.0 / 48_000.0, true, Some((2, 3)));
+        let metadata = cache.metadata(0, &[0.0, 1.0], 48_000, 2.0 / 48_000.0, true, Some((2, 3)));
         assert!(metadata.is_clipped);
         assert_eq!(metadata.sample_count, 2);
         assert_eq!(metadata.spectrogram_height, 2);

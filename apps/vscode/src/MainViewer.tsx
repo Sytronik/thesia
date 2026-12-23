@@ -44,7 +44,7 @@ const jumpSec = 1;
 const bigJumpSec = 5;
 
 export default function MainViewer({
-  snapshot: { tracks, userSettings, busy, revision, reloadErrors },
+  snapshot: { tracks, userSettings, busy, revision, analysisRevision, reloadErrors },
   initialPosition,
   onPosition,
   dropTargetRef,
@@ -67,7 +67,7 @@ export default function MainViewer({
       new Map(
         tracks.map(({ trackId, channels }) => [
           trackId,
-          Array.from({ length: channels }, (_, channel) => `${trackId}_${channel}`),
+          Array.from({ length: channels }, (_, channel) => ({ trackId, channel })),
         ]),
       ),
     [tracks],
@@ -305,6 +305,8 @@ export default function MainViewer({
             onPosition={onPosition}
             onFirstRender={onFirstRender}
             revision={revision}
+            tracks={tracksById}
+            analysisRevision={analysisRevision}
             trackIds={trackIds}
             trackIdChMap={trackIdChMap}
             isLoading={busy}

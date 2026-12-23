@@ -139,7 +139,10 @@ test("panel forwards addon operations, copies binary slices and drops stale clie
     } else assert.deepEqual(result, JSON.parse(track));
     assert.deepEqual(calls.shift(), { kind, ...params });
   }
-  await assert.rejects(send({ kind: "getAudioRenderMetadata", trackId: 0, channel: 0 }), /missing/);
+  await assert.rejects(
+    send({ kind: "getAudioRenderMetadata", channels: [{ trackId: 0, channel: 0 }] }),
+    /missing/,
+  );
   assert.equal(calls.shift().kind, "getAudioRenderMetadata");
   await send({ kind: "reloadTrack", trackId: 0 });
   assert.equal(snapshot().tracks[0].audioRevision, 1);

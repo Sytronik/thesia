@@ -40,7 +40,7 @@ export interface SpectrogramTileRequest extends TrackChannel {
 }
 
 export interface TileHost {
-  getAudioRenderMetadata(request: TrackChannel): Promise<AudioRenderMetadata | null>;
+  getAudioRenderMetadata(channels: TrackChannel[]): Promise<(AudioRenderMetadata | null)[] | null>;
   getWaveformTile(request: WaveformTileRequest): Promise<WaveformTile | null>;
   getSpectrogramTile(request: SpectrogramTileRequest): Promise<SpectrogramTile | null>;
   showAxisContextMenu?(kind: AxisKind, trackId: number): Promise<void>;
@@ -77,6 +77,7 @@ export interface TrackListChange<T = number> {
   updated: TrackInfo[];
   removedIds: number[];
   analysisBounds: AnalysisBounds<T>;
+  analysisChanged: boolean;
   changedIds: number[];
   unchangedIds: number[];
   failedIds: number[];

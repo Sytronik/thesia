@@ -10,6 +10,10 @@ const source = resolve("samples/sample_48k.wav");
 const palette = Buffer.from([0, 0, 0, 255, 255, 255, 255, 255]);
 const session = new NapiSession(palette);
 const directory = mkdtempSync(join(tmpdir(), "thesia-addon-smoke-"));
+const metadataFor = async (host, trackId) =>
+  JSON.parse(
+    await host.execute({ kind: "getAudioRenderMetadata", channels: [{ trackId, channel: 0 }] }),
+  )[0];
 try {
   const result = JSON.parse(await session.execute({ kind: "addTrack", trackId: 0, path: source }))
     .added[0];
@@ -27,8 +31,18 @@ try {
     session.execute({ kind: "addTrack", trackId: 1, path: resolve("samples/invalid_audio.wav") }),
   );
 
-  const metadata = JSON.parse(
-    await session.execute({ kind: "getAudioRenderMetadata", trackId: 0, channel: 0 }),
+  const metadata = await metadataFor(session, 0);
+  assert.deepEqual(
+    JSON.parse(
+      await session.execute({
+        kind: "getAudioRenderMetadata",
+        channels: [
+          { trackId: 0, channel: 0 },
+          { trackId: 0, channel: 3 },
+        ],
+      }),
+    ),
+    [metadata, null],
   );
   const waveform = await session.execute({
     kind: "getWaveformTile",
@@ -59,9 +73,7 @@ try {
     specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Linear" },
     dBRange: 80,
   });
-  const updated = JSON.parse(
-    await session.execute({ kind: "getAudioRenderMetadata", trackId: 0, channel: 0 }),
-  );
+  const updated = await metadataFor(session, 0);
   assert.equal(updated.waveformRevision, metadata.waveformRevision);
   assert.ok(updated.spectrogramRevision > metadata.spectrogramRevision);
 
@@ -71,8 +83,7 @@ try {
     await session.execute({ kind: "addTrack", trackId: 2, path: reloadPath }),
   ).added[0];
   assert.equal(added.channels, 2);
-  const readMetadata = async () =>
-    JSON.parse(await session.execute({ kind: "getAudioRenderMetadata", trackId: 2, channel: 0 }));
+  const readMetadata = async () => await metadataFor(session, 2);
   const previous = await readMetadata();
   const playback = () => session.execute({ kind: "getPlaybackChunk", trackId: 2, startFrame: 0 });
   const first = await playback();
@@ -96,9 +107,7 @@ try {
       JSON.parse(await session.execute({ kind: "reloadTrack", trackId })).failedIds,
       [trackId],
     );
-  const retained = JSON.parse(
-    await session.execute({ kind: "getAudioRenderMetadata", trackId: 2, channel: 0 }),
-  );
+  const retained = await metadataFor(session, 2);
   assert.equal(retained.sampleRate, 24000);
   assert.equal(retained.durationSec, reloaded.durationSec);
   copyFileSync(resolve("samples/stereo/sample_48k.wav"), reloadPath);
@@ -107,13 +116,7 @@ try {
     { ...added, audioRevision: 2 },
   );
 
-  const beforeNormalization = JSON.parse(
-    await session.execute({
-      kind: "getAudioRenderMetadata",
-      trackId: 0,
-      channel: 0,
-    }),
-  );
+  const beforeNormalization = await metadataFor(session, 0);
   const audioSettings = {
     kind: "setUserSettings",
     specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Linear" },
@@ -125,14 +128,10 @@ try {
   const summary = JSON.parse(await session.execute({ kind: "getTrackSummary", trackId: 0 }));
   assert.equal(typeof summary.format, "string");
   assert.ok(Math.abs(summary.globalLUFS.value - -20) < 0.5);
-  const normalized = JSON.parse(
-    await session.execute({ kind: "getAudioRenderMetadata", trackId: 0, channel: 0 }),
-  );
+  const normalized = await metadataFor(session, 0);
   assert.ok(normalized.waveformRevision > beforeNormalization.waveformRevision);
   await session.execute({ ...audioSettings, dBRange: 70 });
-  const displayUpdate = JSON.parse(
-    await session.execute({ kind: "getAudioRenderMetadata", trackId: 0, channel: 0 }),
-  );
+  const displayUpdate = await metadataFor(session, 0);
   assert.equal(displayUpdate.waveformRevision, normalized.waveformRevision);
   assert.ok(displayUpdate.spectrogramRevision > normalized.spectrogramRevision);
   const limiterGain = JSON.parse(
@@ -157,23 +156,14 @@ try {
 
   const other = new NapiSession(palette);
   try {
-    assert.equal(
-      JSON.parse(await other.execute({ kind: "getAudioRenderMetadata", trackId: 0, channel: 0 })),
-      null,
-    );
+    assert.equal(await metadataFor(other, 0), null);
   } finally {
     other.close();
   }
   await session.execute({ kind: "removeTrack", trackId: 0 });
-  assert.equal(
-    JSON.parse(await session.execute({ kind: "getAudioRenderMetadata", trackId: 0, channel: 0 })),
-    null,
-  );
+  assert.equal(await metadataFor(session, 0), null);
 } finally {
   session.close();
   rmSync(directory, { recursive: true, force: true });
 }
-assert.throws(
-  () => session.execute({ kind: "getAudioRenderMetadata", trackId: 0, channel: 0 }),
-  /closed/i,
-);
+assert.throws(() => session.execute({ kind: "getAudioRenderMetadata", channels: [] }), /closed/i);

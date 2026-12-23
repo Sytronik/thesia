@@ -21,7 +21,8 @@ type OverviewProps = {
   resizeLensLeft: (sec: number) => void;
   resizeLensRight: (sec: number) => void;
   resetLens: () => void;
-  needRefresh: boolean;
+  metadata: import("../../modules/renderMetadata").MetadataMap;
+  audioRevision: number;
 };
 
 type OverviewCursorState = "left" | "right" | "inlens" | "outlens";
@@ -37,7 +38,8 @@ function Overview(props: OverviewProps) {
     resizeLensLeft,
     resizeLensRight,
     resetLens,
-    needRefresh,
+    metadata,
+    audioRevision,
   } = props;
   const idChArr = useMemo(() => _idChArr.slice(0, OVERVIEW_MAX_CH), [_idChArr]);
   const devicePixelRatio = useContext(DevicePixelRatioContext);
@@ -188,7 +190,8 @@ function Overview(props: OverviewProps) {
         trackId={trackId}
         idChArr={idChArr}
         maxTrackSec={maxTrackSec}
-        needRefresh={needRefresh}
+        metadata={metadata}
+        audioRevision={audioRevision}
         className={styles.OverviewBackground}
       />
       <Draggable

@@ -1,3 +1,4 @@
+import { channelKey } from "../../modules/renderMetadata";
 import React, {
   forwardRef,
   useEffect,
@@ -83,7 +84,7 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
     () =>
       trackIdCh.map((idChStr, ch) => {
         return (
-          <div key={idChStr} className={styles.ch} style={{ height: imgHeight }}>
+          <div key={channelKey(idChStr)} className={styles.ch} style={{ height: imgHeight }}>
             <span>{CHANNEL[trackIdCh.length]?.[ch] ?? ch + 1}</span>
           </div>
         );
