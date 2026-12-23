@@ -140,11 +140,14 @@ async fn remove_tracks(track_ids: Vec<u32>) {
 }
 
 #[tauri::command]
-async fn apply_track_list_changes() -> Vec<String> {
+async fn apply_track_list_changes() -> Vec<TrackChannel> {
     let (id_ch_tuples, sr) = spawn_write_lock_task(|| SESSION.apply_changes()).await;
     let id_ch_strs = id_ch_tuples
         .iter()
-        .map(|&(id, ch)| format_id_ch(id, ch))
+        .map(|&(id, ch)| TrackChannel {
+            track_id: id,
+            channel: ch,
+        })
         .collect();
     player::send(PlayerCommand::SetSr(sr)).await;
     id_ch_strs
@@ -229,34 +232,18 @@ async fn set_common_normalize(target: NormalizeTarget) {
 }
 
 #[tauri::command]
-fn get_audio_render_metadata(id_ch_str: String) -> tauri::Result<Option<AudioRenderMetadata>> {
-    Ok(SESSION.get_audio_render_metadata(parse_id_ch_str(&id_ch_str)?)?)
+fn get_audio_render_metadata(request: TrackChannel) -> tauri::Result<Option<AudioRenderMetadata>> {
+    Ok(SESSION.get_audio_render_metadata(request)?)
 }
 
 #[tauri::command]
-fn get_waveform_tile(id_ch_str: String, level: u32, tile_index: u32) -> tauri::Result<Response> {
-    Ok(Response::new(SESSION.get_waveform_tile(
-        parse_id_ch_str(&id_ch_str)?,
-        level,
-        tile_index,
-    )?))
+fn get_waveform_tile(request: WaveformTileRequest) -> tauri::Result<Response> {
+    Ok(Response::new(SESSION.get_waveform_tile(request)?))
 }
 
 #[tauri::command]
-fn get_spectrogram_tile(
-    id_ch_str: String,
-    level_x: u32,
-    level_y: u32,
-    tile_x: u32,
-    tile_y: u32,
-) -> tauri::Result<Response> {
-    Ok(Response::new(SESSION.get_spectrogram_tile(
-        parse_id_ch_str(&id_ch_str)?,
-        level_x,
-        level_y,
-        tile_x,
-        tile_y,
-    )?))
+fn get_spectrogram_tile(request: SpectrogramTileRequest) -> tauri::Result<Response> {
+    Ok(Response::new(SESSION.get_spectrogram_tile(request)?))
 }
 
 #[tauri::command]
@@ -269,7 +256,7 @@ fn find_id_by_path(path: String) -> i32 {
 }
 
 #[tauri::command]
-async fn get_limiter_gain(track_id: u32) -> Option<Vec<f32>> {
+async fn get_limiter_gain_envelope(track_id: u32) -> Option<Vec<f32>> {
     let tracklist = SESSION.tracks.read();
     tracklist
         .get(track_id as usize)
@@ -527,7 +514,7 @@ pub fn run() {
             get_waveform_tile,
             get_spectrogram_tile,
             find_id_by_path,
-            get_limiter_gain,
+            get_limiter_gain_envelope,
             get_max_dB,
             get_min_dB,
             get_max_track_hz,

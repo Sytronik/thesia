@@ -3,11 +3,7 @@ import * as backend from "./backend-wrapper";
 
 type DesktopTrackSource = { id: number; path: string };
 
-export const desktopViewerHost: ViewerHost<
-  DesktopTrackSource,
-  number[],
-  Partial<UserSettings>
-> = {
+export const desktopViewerHost: ViewerHost<DesktopTrackSource, number[], Partial<UserSettings>> = {
   addTracks: (sources) =>
     backend.addTracks(
       sources.map(({ id }) => id),
@@ -21,6 +17,6 @@ export const desktopViewerHost: ViewerHost<
   getAudioRenderMetadata: backend.getAudioRenderMetadata,
   getWaveformTile: backend.getWaveformTile,
   getSpectrogramTile: backend.getSpectrogramTile,
-  getLimiterGainSeq: backend.getLimiterGainSeq,
+  getLimiterGainEnvelope: backend.getLimiterGainEnvelope,
   showAxisContextMenu: backend.showAxisContextMenu,
 };

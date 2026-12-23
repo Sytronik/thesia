@@ -134,7 +134,10 @@ function useTracks(userSettings: UserSettings) {
   const refreshTracks = useEvent(async () => {
     try {
       const needRefreshIdChArr = await BackendAPI.applyTrackListChanges();
-      if (needRefreshIdChArr) setNeedRefreshTrackIdChArr(needRefreshIdChArr);
+      if (needRefreshIdChArr)
+        setNeedRefreshTrackIdChArr(
+          needRefreshIdChArr.map(({ trackId, channel }) => trackId + "_" + channel),
+        );
 
       setIsLoading(false);
     } catch (err) {

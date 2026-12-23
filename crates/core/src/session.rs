@@ -2,7 +2,8 @@ use parking_lot::{RwLock, RwLockUpgradableReadGuard};
 
 use crate::{
     AudioRenderMetadata, GuardClippingMode, IdCh, MultiTrackAnalyzer, NormalizeTarget,
-    RenderTileCache, SpecSetting, TrackList, encode_waveform_tile,
+    RenderTileCache, SpecSetting, SpectrogramTileRequest, TrackChannel, TrackList,
+    WaveformTileRequest, encode_waveform_tile,
 };
 
 pub struct MultiTrackSession {
@@ -115,7 +116,10 @@ impl MultiTrackSession {
 
     pub fn get_audio_render_metadata(
         &self,
-        (id, ch): IdCh,
+        TrackChannel {
+            track_id: id,
+            channel: ch,
+        }: TrackChannel,
     ) -> anyhow::Result<Option<AudioRenderMetadata>> {
         let tracklist = self.tracks.read();
         let Some(track) = tracklist.get(id).filter(|track| ch < track.n_ch()) else {
@@ -163,9 +167,15 @@ impl MultiTrackSession {
 
     pub fn get_waveform_tile(
         &self,
-        (id, ch): IdCh,
-        level: u32,
-        tile_index: u32,
+        WaveformTileRequest {
+            source:
+                TrackChannel {
+                    track_id: id,
+                    channel: ch,
+                },
+            level,
+            tile_index,
+        }: WaveformTileRequest,
     ) -> anyhow::Result<Vec<u8>> {
         let tracklist = self.tracks.read();
         let track = tracklist
@@ -190,11 +200,17 @@ impl MultiTrackSession {
 
     pub fn get_spectrogram_tile(
         &self,
-        (id, ch): IdCh,
-        level_x: u32,
-        level_y: u32,
-        tile_x: u32,
-        tile_y: u32,
+        SpectrogramTileRequest {
+            source:
+                TrackChannel {
+                    track_id: id,
+                    channel: ch,
+                },
+            level_x,
+            level_y,
+            tile_x,
+            tile_y,
+        }: SpectrogramTileRequest,
     ) -> anyhow::Result<Vec<u8>> {
         let analyzer = self.analyzer.read();
         let spectrogram = analyzer

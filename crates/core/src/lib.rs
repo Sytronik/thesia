@@ -4,6 +4,8 @@
 ))]
 extern crate blas_src;
 
+mod contracts;
+pub use contracts::*;
 mod analyzer;
 mod array;
 mod audio;

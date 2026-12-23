@@ -28,9 +28,10 @@ export function buildRows(
       top += FILE_DROP_INDICATOR_HEIGHT;
       return;
     }
-    displayRows(trackIdChMap.get(trackId))?.forEach((idChStr) => {
+    displayRows(trackIdChMap.get(trackId))?.forEach((idChStr, channel) => {
       rows.push({
         idChStr,
+        channel,
         trackId,
         top,
         hidden: trackId === draggingTrackId,

@@ -15,19 +15,19 @@ export function withDisplayNames(tracks: AudioTrack[], uploads: ReadonlyMap<numb
 
     const directories = new Map(
       group
-        .filter(({ id }) => !uploads.has(id))
-        .map(({ id, source }) => {
+        .filter(({ trackId }) => !uploads.has(trackId))
+        .map(({ trackId, source }) => {
           const directory = dirname(source);
           const root = parse(directory).root;
           const parts = directory.slice(root.length).split(sep).filter(Boolean);
-          return [id, { directory, parts }] as const;
+          return [trackId, { directory, parts }] as const;
         }),
     );
     let uploadIndex = 0;
-    for (const { id } of group) {
-      const path = directories.get(id);
+    for (const { trackId } of group) {
+      const path = directories.get(trackId);
       if (!path) {
-        labels.set(id, `${name} (${++uploadIndex})`);
+        labels.set(trackId, `${name} (${++uploadIndex})`);
         continue;
       }
 
@@ -42,8 +42,8 @@ export function withDisplayNames(tracks: AudioTrack[], uploads: ReadonlyMap<numb
           break;
         }
       }
-      labels.set(id, displayName);
+      labels.set(trackId, displayName);
     }
   }
-  return tracks.map((track) => ({ ...track, displayName: labels.get(track.id) }));
+  return tracks.map((track) => ({ ...track, displayName: labels.get(track.trackId) }));
 }

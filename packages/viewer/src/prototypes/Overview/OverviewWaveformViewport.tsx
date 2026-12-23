@@ -285,7 +285,8 @@ function OverviewWaveformViewport({
     pendingMetadataKey.current = metadataKey;
     void Promise.all(
       ids.map(
-        async (idChStr) => [idChStr, await tileHost.getAudioRenderMetadata(idChStr)] as const,
+        async (idChStr, channel) =>
+          [idChStr, await tileHost.getAudioRenderMetadata({ trackId, channel })] as const,
       ),
     )
       .then((entries) => {
@@ -330,7 +331,7 @@ function OverviewWaveformViewport({
 
     const requestRevision = ++limiterRequestRevision.current;
     pendingLimiterKey.current = limiterKey;
-    void (tileHost.getLimiterGainSeq?.(trackId) ?? Promise.resolve(null))
+    void (tileHost.getLimiterGainEnvelope?.(trackId) ?? Promise.resolve(null))
       .then((value) => {
         if (requestRevision !== limiterRequestRevision.current) return;
         limiterGainSeqRef.current = value;
@@ -345,13 +346,20 @@ function OverviewWaveformViewport({
   }, [needRefresh, trackId, tileHost]);
 
   const requestWaveformTile = useEvent(
-    (idChStr: string, rowMetadata: AudioRenderMetadata, level: number, tileIndex: number) => {
+    (
+      idChStr: string,
+      channel: number,
+      rowMetadata: AudioRenderMetadata,
+      level: number,
+      tileIndex: number,
+    ) => {
+      if (trackId === null) return;
       const key = waveformKey(idChStr, rowMetadata.waveformRevision, level, tileIndex);
       if (waveformTiles.current.get(key) || pending.current.has(key)) return;
       pending.current.add(key);
       const requestRevision = tileRequestRevision.current;
       void tileHost
-        .getWaveformTile(idChStr, level, tileIndex)
+        .getWaveformTile({ trackId, channel, level, tileIndex })
         .then((tile) => {
           if (!tile || requestRevision !== tileRequestRevision.current) return;
           if (metadataRef.current.get(idChStr)?.waveformRevision !== tile.revision) return;
@@ -402,7 +410,7 @@ function OverviewWaveformViewport({
         startSec: 0,
         endSec: maxTrackSec,
         requestMissing: (_key, tileIndex) => {
-          requestWaveformTile(idChStr, rowMetadata, level, tileIndex);
+          requestWaveformTile(idChStr, index, rowMetadata, level, tileIndex);
           hasMissingTiles = true;
         },
       });
@@ -412,7 +420,7 @@ function OverviewWaveformViewport({
         tiles,
         y: index * (chHeight + gap) + gainHeight,
         height: waveformHeight,
-        trackWidth: Math.min(rowMetadata.trackSec * pxPerSec, width),
+        trackWidth: Math.min(rowMetadata.durationSec * pxPerSec, width),
       });
     });
 

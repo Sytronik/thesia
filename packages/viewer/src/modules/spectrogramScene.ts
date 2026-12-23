@@ -65,7 +65,7 @@ type SpectrogramOptions = {
   textureCache: GpuTextureCache;
   requestSpectrogramTile: (
     key: string,
-    idChStr: string,
+    row: AudioTrackViewportRow,
     revision: number,
     levelX: number,
     levelY: number,
@@ -109,7 +109,7 @@ export function drawSpectrogram(
   if (!Number.isFinite(minHz) || !Number.isFinite(maxHz) || maxHz <= minHz) {
     return;
   }
-  const basePxPerSec = rowMetadata.spectrogramWidth / Math.max(rowMetadata.trackSec, 1e-8);
+  const basePxPerSec = rowMetadata.spectrogramWidth / Math.max(rowMetadata.durationSec, 1e-8);
   const levelX = log2Level(basePxPerSec / pxPerSec);
   const scaleX = 2 ** levelX;
   const tileSize = rowMetadata.spectrogramTileSize;
@@ -154,7 +154,7 @@ export function drawSpectrogram(
       if (!cachedTexture) {
         requestSpectrogramTile(
           key,
-          row.idChStr,
+          row,
           rowMetadata.spectrogramRevision,
           levelX,
           levelY,

@@ -1,3 +1,10 @@
+import {
+  jsonNumberToNumber,
+  type JsonNumber,
+  type TrackChannel,
+  type WaveformTileRequest,
+  type SpectrogramTileRequest,
+} from "@thesia/viewer/api/host";
 import type { GuardClippingMode, NormalizeTarget, UserSettings } from "@thesia/viewer/api/host";
 export type {
   GuardClippingMode,
@@ -63,12 +70,8 @@ export interface ConstsAndUserSettings {
   userSettings: UserSettings;
 }
 
-// IdChannel is form of id#_ch#
-export type IdChannel = string;
-export type IdChArr = IdChannel[];
-
-export async function getLimiterGainSeq(trackId: number): Promise<Float32Array | null> {
-  const gainSeq = await invoke<number[] | null>("get_limiter_gain", { trackId });
+export async function getLimiterGainEnvelope(trackId: number): Promise<Float32Array | null> {
+  const gainSeq = await invoke<number[] | null>("get_limiter_gain_envelope", { trackId });
   if (gainSeq === null) return null;
   return new Float32Array(gainSeq);
 }
@@ -118,8 +121,8 @@ export async function removeTracks(trackIds: number[]): Promise<void> {
   return invoke<void>("remove_tracks", { trackIds });
 }
 
-export async function applyTrackListChanges(): Promise<string[]> {
-  return invoke<string[]>("apply_track_list_changes");
+export async function applyTrackListChanges(): Promise<TrackChannel[]> {
+  return invoke<TrackChannel[]>("apply_track_list_changes");
 }
 
 export async function getdBRange(): Promise<number> {
@@ -146,54 +149,20 @@ export async function setCommonGuardClipping(mode: GuardClippingMode): Promise<v
   return invoke<void>("set_common_guard_clipping", { mode });
 }
 
-export async function getAudioRenderMetadata(idChStr: string): Promise<AudioRenderMetadata | null> {
-  return invoke<AudioRenderMetadata | null>("get_audio_render_metadata", { idChStr });
+export function getAudioRenderMetadata(request: TrackChannel) {
+  return invoke<AudioRenderMetadata | null>("get_audio_render_metadata", { request });
 }
-
-export async function getWaveformTile(
-  idChStr: string,
-  level: number,
-  tileIndex: number,
-): Promise<WaveformTile> {
-  const tile = await invoke<ArrayBuffer>("get_waveform_tile", { idChStr, level, tileIndex });
-  return decodeWaveformTile(tile);
+export async function getWaveformTile(request: WaveformTileRequest): Promise<WaveformTile> {
+  return decodeWaveformTile(await invoke<ArrayBuffer>("get_waveform_tile", { request }));
 }
-
 export async function getSpectrogramTile(
-  idChStr: string,
-  levelX: number,
-  levelY: number,
-  tileX: number,
-  tileY: number,
+  request: SpectrogramTileRequest,
 ): Promise<SpectrogramTile> {
-  const tile = await invoke<ArrayBuffer>("get_spectrogram_tile", {
-    idChStr,
-    levelX,
-    levelY,
-    tileX,
-    tileY,
-  });
-  return decodeSpectrogramTile(tile);
+  return decodeSpectrogramTile(await invoke<ArrayBuffer>("get_spectrogram_tile", { request }));
 }
 
 export async function findIdByPath(path: string): Promise<number> {
   return invoke<number>("find_id_by_path", { path });
-}
-
-export type NonFiniteFloatTypes = "Infinity" | "NegInfinity" | "NaN";
-export type JsonNumber = { type: "Finite"; value: number } | { type: NonFiniteFloatTypes };
-
-function jsonNumberToNumber(value: JsonNumber) {
-  switch (value.type) {
-    case "Finite":
-      return value.value;
-    case "Infinity":
-      return Number.POSITIVE_INFINITY;
-    case "NegInfinity":
-      return Number.NEGATIVE_INFINITY;
-    case "NaN":
-      return Number.NaN;
-  }
 }
 
 export async function getMaxdB(): Promise<number> {

@@ -8,7 +8,10 @@ use napi::bindgen_prelude::{AsyncTask, Buffer, Either, Env, Error, Result, Task}
 use napi_derive::napi;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use thesia_core::{GuardClippingMode, MultiTrackSession, NormalizeTarget, SpecSetting, TrackList};
+use thesia_core::{
+    GuardClippingMode, MultiTrackSession, NormalizeTarget, SpecSetting, SpectrogramTileRequest,
+    TrackChannel, TrackList, WaveformTileRequest,
+};
 
 #[derive(Deserialize)]
 #[serde(
@@ -18,14 +21,14 @@ use thesia_core::{GuardClippingMode, MultiTrackSession, NormalizeTarget, SpecSet
 )]
 enum Operation {
     AddTrack {
-        id: u32,
+        track_id: u32,
         path: String,
     },
     RemoveTrack {
-        id: u32,
+        track_id: u32,
     },
     ReloadTrack {
-        id: u32,
+        track_id: u32,
     },
     SetUserSettings {
         spec_setting: SpecSetting,
@@ -35,34 +38,19 @@ enum Operation {
         common_guard_clipping: Option<GuardClippingMode>,
     },
     GetAnalysisBounds,
-    GetLimiterGain {
-        id: u32,
+    GetLimiterGainEnvelope {
+        track_id: u32,
     },
     GetTrackSummary {
-        id: u32,
+        track_id: u32,
     },
-    GetMetadata {
-        id: u32,
-        channel: u32,
-    },
+    GetAudioRenderMetadata(TrackChannel),
     GetPlaybackChunk {
-        id: u32,
+        track_id: u32,
         start_frame: usize,
     },
-    GetWaveform {
-        id: u32,
-        channel: u32,
-        level: u32,
-        tile_index: u32,
-    },
-    GetSpectrogram {
-        id: u32,
-        channel: u32,
-        level_x: u32,
-        level_y: u32,
-        tile_x: u32,
-        tile_y: u32,
-    },
+    GetWaveformTile(WaveformTileRequest),
+    GetSpectrogramTile(SpectrogramTileRequest),
 }
 
 #[napi]
@@ -116,11 +104,11 @@ fn js_error(error: impl std::fmt::Display) -> Error {
     Error::from_reason(error.to_string())
 }
 
-fn track_response(tracks: &TrackList, id: usize) -> Value {
-    let track = &tracks[id];
+fn track_response(tracks: &TrackList, track_id: usize) -> Value {
+    let track = &tracks[track_id];
     json!({
         "channels": track.n_ch(),
-        "duration": track.sec(),
+        "durationSec": track.sec(),
         "sampleRate": track.sr(),
     })
 }
@@ -135,29 +123,31 @@ impl Task for SessionTask {
         }
         let session = &self.session;
         match &self.operation {
-            Operation::AddTrack { id, path } => {
-                let id = *id as usize;
+            Operation::AddTrack { track_id, path } => {
+                let track_id = *track_id as usize;
                 session
-                    .add_track(id, path.clone(), || self.closed.load(Ordering::Acquire))
+                    .add_track(track_id, path.clone(), || {
+                        self.closed.load(Ordering::Acquire)
+                    })
                     .map_err(js_error)?;
                 if self.closed.load(Ordering::Acquire) {
                     return Err(Error::from_reason("Session closed"));
                 }
                 session.apply_changes();
                 let tracks = session.tracks.read();
-                Ok(Either::A(track_response(&tracks, id)))
+                Ok(Either::A(track_response(&tracks, track_id)))
             }
-            Operation::RemoveTrack { id } => {
-                session.remove_tracks(&[*id as usize]);
+            Operation::RemoveTrack { track_id } => {
+                session.remove_tracks(&[*track_id as usize]);
                 session.apply_changes();
                 Ok(Either::A(Value::Null))
             }
-            Operation::ReloadTrack { id } => {
-                let id = *id as usize;
-                if !session.tracks.read().has(id) {
+            Operation::ReloadTrack { track_id } => {
+                let track_id = *track_id as usize;
+                if !session.tracks.read().has(track_id) {
                     return Err(js_error("Track does not exist"));
                 }
-                let batch = session.reload_tracks(&[id]);
+                let batch = session.reload_tracks(&[track_id]);
                 if !batch.failed_ids.is_empty() {
                     return Err(js_error("Could not reload audio"));
                 }
@@ -166,7 +156,7 @@ impl Task for SessionTask {
                 }
                 session.apply_changes();
                 let tracks = session.tracks.read();
-                Ok(Either::A(track_response(&tracks, id)))
+                Ok(Either::A(track_response(&tracks, track_id)))
             }
             Operation::SetUserSettings {
                 spec_setting,
@@ -180,17 +170,11 @@ impl Task for SessionTask {
                 session.set_common_audio_settings(*common_normalize, *common_guard_clipping);
                 Ok(Either::A(Value::Null))
             }
-            Operation::GetAnalysisBounds => {
-                let analyzer = session.analyzer.read();
-                Ok(Either::A(json!({
-                    "min": analyzer.min_dB.is_finite().then_some(analyzer.min_dB),
-                    "max": analyzer.max_dB.is_finite().then_some(analyzer.max_dB),
-                })))
-            }
-            Operation::GetLimiterGain { id } => {
+            Operation::GetAnalysisBounds => Ok(Either::A(json!(session.analysis_bounds()))),
+            Operation::GetLimiterGainEnvelope { track_id } => {
                 let tracks = session.tracks.read();
                 let gain = tracks
-                    .get(*id as usize)
+                    .get(*track_id as usize)
                     .and_then(|track| track.guard_clipping_gain());
                 let Some(gain) = gain else {
                     return Ok(Either::A(Value::Null));
@@ -203,59 +187,27 @@ impl Task for SessionTask {
                 }
                 Ok(Either::A(json!(envelope)))
             }
-            Operation::GetTrackSummary { id } => {
-                let tracks = session.tracks.read();
-                let track = tracks
-                    .get(*id as usize)
-                    .ok_or_else(|| js_error("Track does not exist"))?;
-                let mode = tracks.common_guard_clipping;
-                let clipping = track.format_guard_clip_stats(mode, |(channel, stat)| {
-                    let text = stat.to_string();
-                    (!text.is_empty()).then_some((channel, text))
-                });
-                let loudness = track.stats().global_lufs;
-                Ok(Either::A(json!({
-                    "format": track.format_info.name,
-                    "bitDepth": track.format_info.bit_depth,
-                    "bitrate": track.format_info.bitrate,
-                    "loudness": loudness.is_finite().then_some(loudness),
-                    "clipping": clipping,
-                })))
-            }
-            &Operation::GetMetadata { id, channel } => {
-                let metadata = session
-                    .get_audio_render_metadata((id as usize, channel as usize))
-                    .map_err(js_error)?;
-                Ok(Either::A(json!(metadata)))
-            }
-            &Operation::GetPlaybackChunk { id, start_frame } => session
-                .get_playback_chunk(id as usize, start_frame)
+            Operation::GetTrackSummary { track_id } => Ok(Either::A(json!(
+                session.get_track_summary(*track_id as usize)
+            ))),
+            &Operation::GetAudioRenderMetadata(request) => Ok(Either::A(json!(
+                session
+                    .get_audio_render_metadata(request)
+                    .map_err(js_error)?
+            ))),
+            &Operation::GetPlaybackChunk {
+                track_id,
+                start_frame,
+            } => session
+                .get_playback_chunk(track_id as usize, start_frame)
                 .map(Either::B)
                 .map_err(js_error),
-            &Operation::GetWaveform {
-                id,
-                channel,
-                level,
-                tile_index,
-            } => session
-                .get_waveform_tile((id as usize, channel as usize), level, tile_index)
+            &Operation::GetWaveformTile(request) => session
+                .get_waveform_tile(request)
                 .map(Either::B)
                 .map_err(js_error),
-            &Operation::GetSpectrogram {
-                id,
-                channel,
-                level_x,
-                level_y,
-                tile_x,
-                tile_y,
-            } => session
-                .get_spectrogram_tile(
-                    (id as usize, channel as usize),
-                    level_x,
-                    level_y,
-                    tile_x,
-                    tile_y,
-                )
+            &Operation::GetSpectrogramTile(request) => session
+                .get_spectrogram_tile(request)
                 .map(Either::B)
                 .map_err(js_error),
         }

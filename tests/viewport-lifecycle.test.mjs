@@ -60,7 +60,7 @@ test("viewport draws clipped rows, stops idle frames and releases composite text
   const host = {
     getAudioRenderMetadata: async () => ({
       sampleRate: 48000,
-      trackSec: 10,
+      durationSec: 10,
       waveformRevision: 1,
       spectrogramWidth: 32,
       spectrogramHeight: 32,

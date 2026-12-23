@@ -80,9 +80,9 @@ export class UploadManager {
       await upload.file.close();
       if (upload.received !== upload.size) throw new Error("Upload is incomplete.");
       // Only a track with an assigned ID takes ownership of the directory.
-      const id = await add(upload);
-      imported = id !== undefined;
-      return id;
+      const trackId = await add(upload);
+      imported = trackId !== undefined;
+      return trackId;
     } finally {
       if (!imported) await rm(upload.directory, { recursive: true, force: true });
     }

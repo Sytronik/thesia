@@ -3,28 +3,29 @@ import type { UserSettings, AudioTrack, TimelinePosition } from "@thesia/viewer/
 export const UPLOAD_CHUNK_BYTES = 256 * 1024;
 export const MAX_TILE_REQUESTS = 4;
 
+import type {
+  TrackChannel,
+  AudioRenderMetadata,
+  WaveformTileRequest,
+  SpectrogramTileRequest,
+  AnalysisBounds,
+  JsonNumber,
+  WireSummary,
+} from "@thesia/viewer/api/host";
 export type TileOperation =
-  | { kind: "getWaveform"; id: number; channel: number; level: number; tileIndex: number }
-  | {
-      kind: "getSpectrogram";
-      id: number;
-      channel: number;
-      levelX: number;
-      levelY: number;
-      tileX: number;
-      tileY: number;
-    };
+  | ({ kind: "getWaveformTile" } & WaveformTileRequest)
+  | ({ kind: "getSpectrogramTile" } & SpectrogramTileRequest);
 
 export type NapiOperation =
   | TileOperation
-  | { kind: "getPlaybackChunk"; id: number; startFrame: number }
-  | { kind: "getMetadata"; id: number; channel: number }
-  | { kind: "addTrack"; id: number; path: string }
+  | { kind: "getPlaybackChunk"; trackId: number; startFrame: number }
+  | ({ kind: "getAudioRenderMetadata" } & TrackChannel)
+  | { kind: "addTrack"; trackId: number; path: string }
   | { kind: "getAnalysisBounds" }
-  | { kind: "getLimiterGain"; id: number }
-  | { kind: "getTrackSummary"; id: number }
-  | { kind: "reloadTrack"; id: number }
-  | { kind: "removeTrack"; id: number }
+  | { kind: "getLimiterGainEnvelope"; trackId: number }
+  | { kind: "getTrackSummary"; trackId: number }
+  | { kind: "reloadTrack"; trackId: number }
+  | { kind: "removeTrack"; trackId: number }
   | ({ kind: "setUserSettings" } & UserSettings);
 
 export type UserSettingsPatch = Partial<Omit<UserSettings, "specSetting">> & {
@@ -36,7 +37,7 @@ export type Request =
   | { kind: "viewerError"; message: string }
   | { kind: "importUris"; uris: string[] }
   | { kind: "pickFiles" }
-  | { kind: "ignoreReloadError"; id: number }
+  | { kind: "ignoreReloadError"; trackId: number }
   | { kind: "confirmUpload"; count: number }
   | { kind: "uploadStart"; upload: string; name: string; size: number }
   | { kind: "uploadChunk"; upload: string; base64: string }
@@ -92,3 +93,30 @@ export type HostMessage =
   | { client: string; action: ViewerAction }
   | { client: string; snapshot: Snapshot }
   | { client: string; errors: ImportError[] };
+
+type TrackResponse = Pick<AudioTrack, "channels" | "durationSec" | "sampleRate">;
+export interface AddonResponses {
+  getAudioRenderMetadata: AudioRenderMetadata | null;
+  getWaveformTile: ArrayBuffer;
+  getSpectrogramTile: ArrayBuffer;
+  getPlaybackChunk: ArrayBuffer;
+  getAnalysisBounds: AnalysisBounds<JsonNumber>;
+  getTrackSummary: WireSummary | null;
+  getLimiterGainEnvelope: number[] | null;
+  addTrack: TrackResponse;
+  reloadTrack: TrackResponse | null;
+  removeTrack: null;
+  setUserSettings: null;
+}
+export type Responses = {
+  [K in Request["kind"]]: K extends "reloadTrack" | "removeTrack" | "setUserSettings"
+    ? void
+    : K extends keyof AddonResponses
+      ? AddonResponses[K] | null
+      : K extends "importUris"
+        ? number[] | undefined
+        : K extends "uploadFinish"
+          ? number | undefined
+          : K extends "confirmUpload" ? boolean : void;
+};
+export type Send = <R extends Request>(request: R) => Promise<Responses[R["kind"]]>;

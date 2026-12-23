@@ -9,8 +9,8 @@ test("batch import shares pending summaries even when duplicate names change the
     calls.push(id);
     return pending.promise;
   };
-  const a = { id: 0, name: "mix.wav", audioRevision: 0 };
-  const b = { ...a, id: 1, displayName: "right/mix.wav" };
+  const a = { trackId: 0, name: "mix.wav", audioRevision: 0 };
+  const b = { ...a, trackId: 1, displayName: "right/mix.wav" };
   const first = reconcileTracks([], [a], read);
   const before = first[0].getSummary();
   const both = reconcileTracks(first, [{ ...a, displayName: "left/mix.wav" }, b], read);
@@ -32,8 +32,8 @@ test("only a changed audio revision reloads its summary", async () => {
     calls.push(id);
     return { loudness: calls.length };
   };
-  const a = { id: 0, audioRevision: 0 };
-  const b = { id: 1, audioRevision: 0 };
+  const a = { trackId: 0, audioRevision: 0 };
+  const b = { trackId: 1, audioRevision: 0 };
   const first = reconcileTracks([], [a, b], read);
   await Promise.all(first.map((track) => track.getSummary()));
   const next = reconcileTracks(first, [{ ...a }, { ...b, audioRevision: 1 }], read);
@@ -45,7 +45,7 @@ test("only a changed audio revision reloads its summary", async () => {
 
 test("a missing summary can be retried", async () => {
   let result = null;
-  const [track] = reconcileTracks([], [{ id: 0, audioRevision: 0 }], async () => result);
+  const [track] = reconcileTracks([], [{ trackId: 0, audioRevision: 0 }], async () => result);
   assert.equal(await track.getSummary(), null);
   result = { format: "WAV" };
   assert.equal(await track.getSummary(), result);

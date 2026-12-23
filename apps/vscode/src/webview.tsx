@@ -2,11 +2,11 @@ import Control from "@thesia/viewer/prototypes/Control/Control";
 import "pixi.js/unsafe-eval";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { createRoot } from "react-dom/client";
-import type {
-  AudioRenderMetadata,
-  ViewerHost,
-  TimelinePosition,
-  TrackSummary,
+import {
+  decodeBounds,
+  decodeSummary,
+  type ViewerHost,
+  type TimelinePosition,
 } from "@thesia/viewer/api/host";
 import { decodeSpectrogramTile, decodeWaveformTile } from "@thesia/viewer/api/tiles";
 import { initWasm } from "@thesia/viewer/api/wasm-wrapper";
@@ -18,6 +18,7 @@ import {
   type HostMessage,
   type ImportError,
   type Request,
+  type Responses,
   type UserSettingsPatch,
   type WebviewMessage,
   type ViewerAction,
@@ -48,14 +49,14 @@ const pending = new Map<
 let roundTrips = 0;
 let roundTripMs = 0;
 
-function send<T = void>(request: Request): Promise<T> {
+function send<R extends Request>(request: R): Promise<Responses[R["kind"]]> {
   const id = ++requestId;
   return new Promise((resolve, reject) => {
     pending.set(id, {
-      resolve: (value) => resolve(value as T),
+      resolve: (value) => resolve(value as Responses[R["kind"]]),
       reject,
       tileStarted:
-        request.kind === "getWaveform" || request.kind === "getSpectrogram"
+        request.kind === "getWaveformTile" || request.kind === "getSpectrogramTile"
           ? performance.now()
           : undefined,
     });
@@ -63,45 +64,27 @@ function send<T = void>(request: Request): Promise<T> {
   });
 }
 
-const readPlaybackChunk = (id: number, startFrame: number) =>
-  send<ArrayBuffer | null>({ kind: "getPlaybackChunk", id, startFrame });
-
-const channelIds = (idChannel: string) => {
-  const [, id, channel] = /^(\d+)_(\d+)$/.exec(idChannel) ?? [];
-  return { id: Number(id), channel: Number(channel) };
-};
+const readPlaybackChunk = (trackId: number, startFrame: number) =>
+  send({ kind: "getPlaybackChunk", trackId, startFrame });
 
 const host: ViewerHost<string, number[] | undefined, UserSettingsPatch> = {
-  getLimiterGainSeq: async (id) => {
-    const values = await send<number[] | null>({ kind: "getLimiterGain", id });
+  getLimiterGainEnvelope: async (trackId) => {
+    const values = await send({ kind: "getLimiterGainEnvelope", trackId });
     return values ? Float32Array.from(values) : null;
   },
   maxConcurrentTiles: MAX_TILE_REQUESTS,
   addTracks: (uris) => send({ kind: "importUris", uris }),
   removeTracks: async (ids) => {
-    for (const id of ids) await send({ kind: "removeTrack", id });
+    for (const trackId of ids) await send({ kind: "removeTrack", trackId });
   },
   updateUserSettings: (config) => send({ kind: "setUserSettings", ...config }),
-  getAudioRenderMetadata: (idChannel) =>
-    send<AudioRenderMetadata | null>({ kind: "getMetadata", ...channelIds(idChannel) }),
-  getWaveformTile: async (idChannel, level, tileIndex) => {
-    const tile = await send<ArrayBuffer | null>({
-      kind: "getWaveform",
-      ...channelIds(idChannel),
-      level,
-      tileIndex,
-    });
+  getAudioRenderMetadata: (request) => send({ kind: "getAudioRenderMetadata", ...request }),
+  getWaveformTile: async (request) => {
+    const tile = await send({ kind: "getWaveformTile", ...request });
     return tile && decodeWaveformTile(tile);
   },
-  getSpectrogramTile: async (idChannel, levelX, levelY, tileX, tileY) => {
-    const tile = await send<ArrayBuffer | null>({
-      kind: "getSpectrogram",
-      ...channelIds(idChannel),
-      levelX,
-      levelY,
-      tileX,
-      tileY,
-    });
+  getSpectrogramTile: async (request) => {
+    const tile = await send({ kind: "getSpectrogramTile", ...request });
     return tile && decodeSpectrogramTile(tile);
   },
 };
@@ -148,7 +131,7 @@ async function uploadFile(file: File, signal: AbortSignal, progress: (bytes: num
       progress(offset + bytes.length);
     }
     signal.throwIfAborted();
-    return await send<number | undefined>({ kind: "uploadFinish", upload });
+    return await send({ kind: "uploadFinish", upload });
   } catch (error) {
     await send({ kind: "uploadCancel", upload });
     throw error;
@@ -176,11 +159,13 @@ export function Webview() {
   );
 
   useEffect(() => {
-    const readSummary = (id: number) =>
-      send<TrackSummary | null>({ kind: "getTrackSummary", id }).catch((error: unknown) => {
-        report(error);
-        return null;
-      });
+    const readSummary = (trackId: number) =>
+      send({ kind: "getTrackSummary", trackId })
+        .then((value) => value && decodeSummary(value))
+        .catch((error: unknown) => {
+          report(error);
+          return null;
+        });
     const receive = (event: MessageEvent<HostMessage>) => {
       const message = event.data;
       if (message.client !== client) return;
@@ -249,10 +234,8 @@ export function Webview() {
   );
   const getAnalysisBounds = useCallback(
     () =>
-      send<{ min: number | null; max: number | null } | null>({ kind: "getAnalysisBounds" })
-        .then(
-          (bounds) => bounds && { mindB: bounds.min ?? -Infinity, maxdB: bounds.max ?? -Infinity },
-        )
+      send({ kind: "getAnalysisBounds" })
+        .then((bounds) => bounds && decodeBounds(bounds))
         .catch((error: unknown) => {
           report(error);
           return null;
@@ -264,7 +247,7 @@ export function Webview() {
   }, [report]);
 
   const reloadTracks = (ids: number[]) => {
-    for (const id of ids) void send({ kind: "reloadTrack", id }).catch(report);
+    for (const trackId of ids) void send({ kind: "reloadTrack", trackId }).catch(report);
   };
 
   function acceptFileDrag(event: DragEvent<HTMLElement>) {
@@ -311,17 +294,17 @@ export function Webview() {
     try {
       // Confirm the whole drop before sending even the first filename to the host.
       if (snapshot?.isRemote) {
-        const confirmed = await send<boolean>({ kind: "confirmUpload", count: files.length });
+        const confirmed = await send({ kind: "confirmUpload", count: files.length });
         if (!confirmed) return;
       }
       for (const file of files) {
         if (controller.signal.aborted) break;
         setUploadProgress({ name: file.name, done: 0, total: file.size });
         try {
-          const id = await uploadFile(file, controller.signal, (done) =>
+          const trackId = await uploadFile(file, controller.signal, (done) =>
             setUploadProgress({ name: file.name, done, total: file.size }),
           );
-          if (id !== undefined) insert([id]);
+          if (trackId !== undefined) insert([trackId]);
         } catch (error) {
           if (!controller.signal.aborted)
             errors.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -389,7 +372,9 @@ export function Webview() {
             onOpenFiles={() => void send({ kind: "pickFiles" }).catch(report)}
             onRemove={(ids) => void host.removeTracks(ids).catch(report)}
             onReload={reloadTracks}
-            onIgnoreReloadError={(id) => void send({ kind: "ignoreReloadError", id }).catch(report)}
+            onIgnoreReloadError={(trackId) =>
+              void send({ kind: "ignoreReloadError", trackId }).catch(report)
+            }
             getAnalysisBounds={getAnalysisBounds}
             readPlaybackChunk={readPlaybackChunk}
             onPlaybackError={report}

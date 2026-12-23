@@ -12,12 +12,12 @@ import {
 } from "../apps/vscode/src/userSettings.ts";
 
 test("collisions use shortest unique directories and number only uploads", () => {
-  const tracks = ["a/shared", "b/shared", "c", "d", "e"].map((dir, id) => ({
-    id,
+  const tracks = ["a/shared", "b/shared", "c", "d", "e"].map((dir, trackId) => ({
+    trackId,
     name: "song.wav",
     source: join(dir, "song.wav"),
   }));
-  tracks.push({ id: 5, name: "unique.wav", source: "unique.wav" });
+  tracks.push({ trackId: 5, name: "unique.wav", source: "unique.wav" });
   const named = withDisplayNames(
     tracks,
     new Map([
@@ -42,10 +42,10 @@ test("collisions use shortest unique directories and number only uploads", () =>
 
 test("save permanent URIs once in display order and discard transient IDs", () => {
   const tracks = new Map([
-    ["a", { id: 8 }],
-    ["temporary", { id: 1 }],
-    ["b", { id: 2 }],
-    ["c", { id: 5 }],
+    ["a", { trackId: 8 }],
+    ["temporary", { trackId: 1 }],
+    ["b", { trackId: 2 }],
+    ["c", { trackId: 5 }],
   ]);
   const position = Object.freeze({
     trackOrder: [1, 2, 2, 42, 8],
@@ -62,7 +62,10 @@ test("save permanent URIs once in display order and discard transient IDs", () =
   });
   assert.deepEqual(restoreUris(saved, ["c", "new", "new"]), ["b", "a", "c", "new"]);
   assert.deepEqual(restoreUris(undefined, ["a", "a"]), ["a"]);
-  assert.equal(serializeSession(new Map([["tmp", { id: 1 }]]), new Map([[1, "tmp"]])), undefined);
+  assert.equal(
+    serializeSession(new Map([["tmp", { trackId: 1 }]]), new Map([[1, "tmp"]])),
+    undefined,
+  );
 });
 
 test("partial STFT patches leave other settings and zero values intact", () => {

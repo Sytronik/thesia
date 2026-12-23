@@ -32,6 +32,7 @@ symphonia = { version = "0.6.0", features = [
 thesia-common = { path = "../common" }
 
 [dev-dependencies]
+serde_json.workspace = true
 approx.workspace = true
 hound = "3.5.1"
 ndarray-rand = "0.16.0"

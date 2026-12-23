@@ -18,13 +18,13 @@ export function serializeSession(
 ): WorkspaceSession | undefined {
   const files = new Map<number, string>();
   for (const [uri, track] of tracks) {
-    if (!uploads.has(track.id)) files.set(track.id, uri);
+    if (!uploads.has(track.trackId)) files.set(track.trackId, uri);
   }
   // Track IDs are local to the N-API session. Persist display order as URIs.
   const uris: string[] = [];
-  for (const id of current?.trackOrder ?? []) {
-    const uri = files.get(id);
-    if (uri && files.delete(id)) uris.push(uri);
+  for (const trackId of current?.trackOrder ?? []) {
+    const uri = files.get(trackId);
+    if (uri && files.delete(trackId)) uris.push(uri);
   }
   uris.push(...files.values());
   const position = current && { ...current };

@@ -30,7 +30,7 @@ type Props = {
   dropTargetRef: RefObject<DropTarget | null>;
   onOpenFiles: () => void;
   onRemove: (ids: number[]) => void;
-  onIgnoreReloadError: (id: number) => void;
+  onIgnoreReloadError: (trackId: number) => void;
   onReload: (ids: number[]) => void;
   getAnalysisBounds: () => Promise<{ mindB: number; maxdB: number } | null>;
   readPlaybackChunk: ReadPlaybackChunk;
@@ -60,14 +60,14 @@ export default function MainViewer({
 }: Props) {
   useOverlayScrollbars();
   const dpr = useDevicePixelRatio({ round: false });
-  const maxTrackSec = Math.max(0, ...tracks.map((track) => track.duration));
+  const maxTrackSec = Math.max(0, ...tracks.map((track) => track.durationSec));
   const maxTrackHz = Math.max(1, ...tracks.map((track) => track.sampleRate / 2));
   const trackIdChMap = useMemo(
     () =>
       new Map(
-        tracks.map(({ id, channels }) => [
-          id,
-          Array.from({ length: channels }, (_, channel) => `${id}_${channel}`),
+        tracks.map(({ trackId, channels }) => [
+          trackId,
+          Array.from({ length: channels }, (_, channel) => `${trackId}_${channel}`),
         ]),
       ),
     [tracks],
@@ -76,12 +76,12 @@ export default function MainViewer({
   const [order, setOrder] = useState(initialPosition.trackOrder ?? []);
   const orderedIds = useMemo(() => {
     const remaining = new Set(trackIdChMap.keys());
-    return [...order.filter((id) => remaining.delete(id)), ...remaining];
+    return [...order.filter((trackId) => remaining.delete(trackId)), ...remaining];
   }, [order, trackIdChMap]);
   const [hidden, setHidden] = useState<number[]>([]);
   const dragGroup = useRef<number[]>([]);
   const trackIds = useMemo(
-    () => orderedIds.filter((id) => !hidden.includes(id)),
+    () => orderedIds.filter((trackId) => !hidden.includes(trackId)),
     [orderedIds, hidden],
   );
   const {
@@ -99,10 +99,10 @@ export default function MainViewer({
     if (busy) return;
     const previous = previousIds.current;
     previousIds.current = orderedIds;
-    if (orderedIds.some((id) => !previous.includes(id)))
+    if (orderedIds.some((trackId) => !previous.includes(trackId)))
       selectTrackAfterAddTracks(previous, orderedIds);
     else if (
-      previous.some((id) => !orderedIds.includes(id)) ||
+      previous.some((trackId) => !orderedIds.includes(trackId)) ||
       (!selectedTrackIds.length && orderedIds.length)
     )
       selectTrackAfterRemoveTracks(previous, orderedIds);
@@ -120,16 +120,16 @@ export default function MainViewer({
   }, [onPosition, selectedTrackIds, pivotId]);
 
   const insert = useEvent((ids: number[], index: number) => {
-    const reordered = orderedIds.filter((id) => !ids.includes(id));
+    const reordered = orderedIds.filter((trackId) => !ids.includes(trackId));
     reordered.splice(index, 0, ...ids);
     setOrder(reordered);
   });
   const hideTracks = useEvent((dragId: number, ids: number[]) => {
     // Selection order can differ from the displayed order, including the grabbed row.
     const selected = new Set([dragId, ...ids]);
-    dragGroup.current = orderedIds.filter((id) => selected.has(id));
+    dragGroup.current = orderedIds.filter((trackId) => selected.has(trackId));
     setHidden(ids);
-    return orderedIds.filter((id) => !ids.includes(id)).indexOf(dragId);
+    return orderedIds.filter((trackId) => !ids.includes(trackId)).indexOf(dragId);
   });
   const changeTrackOrder = useEvent((from: number, to: number) => {
     const next = trackIds.slice();
@@ -143,7 +143,9 @@ export default function MainViewer({
   });
   const moveSelection = useEvent((offset: number) => {
     const next = orderedIds.slice();
-    const indices = next.flatMap((id, index) => (selectedTrackIds.includes(id) ? [index] : []));
+    const indices = next.flatMap((trackId, index) =>
+      selectedTrackIds.includes(trackId) ? [index] : [],
+    );
     if (offset > 0) indices.reverse();
     for (const index of indices) {
       const target = index + offset;
@@ -168,7 +170,7 @@ export default function MainViewer({
     if (busy || allTracksOffline) return;
     if (cursorSec > maxTrackSec) setSelectSec(maxTrackSec);
   }, [allTracksOffline, busy, cursorSec, maxTrackSec, setSelectSec]);
-  const tracksById = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks]);
+  const tracksById = useMemo(() => new Map(tracks.map((track) => [track.trackId, track])), [tracks]);
   const selectedId = selectedTrackIds.at(-1);
   const playbackTrack =
     selectedId !== undefined && !(selectedId in reloadErrors)
@@ -266,15 +268,15 @@ export default function MainViewer({
       const summary = track.channels ? await track.getSummary() : null;
       return {
         fileName: (track.displayName ?? track.name).replaceAll("\\", "/"),
-        time: track.channels ? new Date(track.duration * 1000).toISOString().substring(11, 23) : "",
+        time: track.channels ? new Date(track.durationSec * 1000).toISOString().substring(11, 23) : "",
         formatName: summary?.format ?? "",
         bitDepth: summary?.bitDepth ?? "",
         bitrate: summary?.bitrate ?? "",
         sampleRate: track.channels ? `${track.sampleRate / 1000} kHz` : "",
         globalLUFS: summary
-          ? `${WasmAPI.formatNumberLabel(summary.loudness ?? -Infinity, 2)} LUFS`
+          ? `${WasmAPI.formatNumberLabel(summary.globalLUFS ?? -Infinity, 2)} LUFS`
           : "",
-        guardClipStats: summary?.clipping ?? [],
+        guardClipStats: summary?.guardClipStats ?? [],
       };
     },
     [tracksById],

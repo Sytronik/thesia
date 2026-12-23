@@ -24,8 +24,7 @@ return types, menu events and context menu commands, including rarely used ones.
 - Pair getters and setters for `dB_range`, `spec_setting`, `common_normalize` and
   `common_guard_clipping`. Read back effective values before persisting. The last
   two refresh player audio. Blend is a display setting. Preserve validation errors.
-- `get_audio_render_metadata`, `get_waveform_tile` and `get_spectrogram_tile` use
-  `id_channel`. Metadata can be absent. Tiles are binary IPC responses. Retain
+- `get_audio_render_metadata`, `get_waveform_tile` and `get_spectrogram_tile` accept structured requests with numeric `trackId` and `channel`. Metadata can be absent. Tiles are binary IPC responses. Retain
   the path, file name, channel, duration, sample rate, format, statistics, limiter,
   clipping and analysis bounds getters, including tagged JSON numbers.
 - `set_volume_dB`, `set_track_player`, `seek_player`, `pause_player` and
@@ -36,12 +35,12 @@ return types, menu events and context menu commands, including rarely used ones.
 
 Each panel owns one `NapiSession` constructed with RGBA bytes. `execute` accepts
 a camelCase discriminated operation and resolves to a JSON string or binary Buffer.
-`addTrack` and `reloadTrack` return null for unchanged audio, otherwise exactly `channels`, `duration` (seconds) and
+`addTrack` and `reloadTrack` return null for unchanged audio, otherwise exactly `channels`, `durationSec` (seconds) and
 `sampleRate` (Hz). Invalid audio rejects. Failed reload retains the previous track.
 `removeTrack` and `setUserSettings` return JSON null. `getAnalysisBounds`,
-`getTrackSummary`, `getLimiterGain` and `getMetadata` provide analysis and channel
+`getTrackSummary`, `getLimiterGainEnvelope` and `getAudioRenderMetadata` provide analysis and channel
 data. Missing metadata and absent gain return null. Gain has at most 4096 bins.
-`getWaveform`, `getSpectrogram` and `getPlaybackChunk` return bytes. Playback
+`getWaveformTile`, `getSpectrogramTile` and `getPlaybackChunk` return bytes. Playback
 uses planar little-endian processed f32 from startFrame, up to one second and
 1 MiB, empty at EOF. Closing terminates the session and rejects further work.
 

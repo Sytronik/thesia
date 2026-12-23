@@ -1,9 +1,5 @@
 import { createRequire } from "node:module";
-import type { AudioTrack } from "@thesia/viewer/api/host";
-import type { NapiOperation } from "@thesia/vscode-protocol";
-
-export type TrackResponse = Pick<AudioTrack, "channels" | "duration" | "sampleRate">;
-
+import type { NapiOperation, AddonResponses } from "@thesia/vscode-protocol";
 interface NapiSession {
   execute(operation: NapiOperation): Promise<string | Buffer>;
   close(): void;
@@ -17,9 +13,13 @@ export function openSession(colormap: number[]) {
   return new addon.NapiSession(Buffer.from(colormap));
 }
 
-export async function execute(session: NapiSession | undefined, operation: NapiOperation) {
+export async function execute<R extends NapiOperation>(
+  session: NapiSession | undefined,
+  operation: R,
+): Promise<AddonResponses[R["kind"]]> {
   if (!session) throw new Error("The thesia session is still starting.");
   const result = await session.execute(operation);
-  if (typeof result === "string") return JSON.parse(result) as unknown;
-  return Uint8Array.from(result).buffer;
+  return (
+    typeof result === "string" ? JSON.parse(result) : Uint8Array.from(result).buffer
+  ) as AddonResponses[R["kind"]];
 }

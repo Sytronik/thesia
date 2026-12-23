@@ -98,44 +98,44 @@ async function openPanel(t, execute) {
   };
 }
 
-const track = JSON.stringify({ channels: 1, sampleRate: 48000, duration: 2 });
+const track = JSON.stringify({ channels: 1, sampleRate: 48000, durationSec: 2 });
 test("panel forwards addon operations, copies binary slices and drops stale clients", async (t) => {
   const calls = [];
   const bytes = Buffer.from([99, 1, 2, 99]);
   const { send, posts, snapshot, dispose, closeCount } = await openPanel(t, async (op) => {
     calls.push(op);
-    if (["getWaveform", "getSpectrogram", "getPlaybackChunk"].includes(op.kind))
+    if (["getWaveformTile", "getSpectrogramTile", "getPlaybackChunk"].includes(op.kind))
       return bytes.subarray(1, 3);
-    if (op.kind === "getMetadata") throw Error("missing");
+    if (op.kind === "getAudioRenderMetadata") throw Error("missing");
     return track;
   });
-  assert.deepEqual(calls.shift(), { kind: "addTrack", path: "/a.wav", id: 0 });
+  assert.deepEqual(calls.shift(), { kind: "addTrack", path: "/a.wav", trackId: 0 });
   assert.equal(snapshot().tracks[0].audioRevision, 0);
   for (const [kind, params] of [
-    ["getTrackSummary", { id: 0 }],
+    ["getTrackSummary", { trackId: 0 }],
     ["getAnalysisBounds", {}],
-    ["getLimiterGain", { id: 0 }],
-    ["getWaveform", { id: 0, channel: 0, level: 1, tileIndex: 3 }],
-    ["getSpectrogram", { id: 0, channel: 0, levelX: 1, levelY: 2, tileX: 0, tileY: 1 }],
-    ["getPlaybackChunk", { id: 0, startFrame: 8 }],
+    ["getLimiterGainEnvelope", { trackId: 0 }],
+    ["getWaveformTile", { trackId: 0, channel: 0, level: 1, tileIndex: 3 }],
+    ["getSpectrogramTile", { trackId: 0, channel: 0, levelX: 1, levelY: 2, tileX: 0, tileY: 1 }],
+    ["getPlaybackChunk", { trackId: 0, startFrame: 8 }],
   ]) {
     const result = await send({ kind, ...params });
-    if (["getWaveform", "getSpectrogram", "getPlaybackChunk"].includes(kind)) {
+    if (["getWaveformTile", "getSpectrogramTile", "getPlaybackChunk"].includes(kind)) {
       assert.ok(result instanceof ArrayBuffer);
       assert.deepEqual([...new Uint8Array(result)], [1, 2]);
     } else assert.deepEqual(result, JSON.parse(track));
     assert.deepEqual(calls.shift(), { kind, ...params });
   }
-  await assert.rejects(send({ kind: "getMetadata", id: 0, channel: 0 }), /missing/);
-  assert.equal(calls.shift().kind, "getMetadata");
-  await send({ kind: "reloadTrack", id: 0 });
+  await assert.rejects(send({ kind: "getAudioRenderMetadata", trackId: 0, channel: 0 }), /missing/);
+  assert.equal(calls.shift().kind, "getAudioRenderMetadata");
+  await send({ kind: "reloadTrack", trackId: 0 });
   assert.equal(snapshot().tracks[0].audioRevision, 1);
-  await send({ kind: "removeTrack", id: 0 });
+  await send({ kind: "removeTrack", trackId: 0 });
   assert.deepEqual(calls.splice(0), [
-    { kind: "reloadTrack", id: 0 },
-    { kind: "removeTrack", id: 0 },
+    { kind: "reloadTrack", trackId: 0 },
+    { kind: "removeTrack", trackId: 0 },
   ]);
-  assert.equal(await send({ kind: "getTrackSummary", id: 0 }), null);
+  assert.equal(await send({ kind: "getTrackSummary", trackId: 0 }), null);
   await send({ kind: "ready", colormap: [] }, "second");
   const count = posts.length;
   void send({ kind: "getAnalysisBounds" });
@@ -156,7 +156,7 @@ test("four tiles may execute concurrently and a rejection releases a slot", asyn
     return job.promise;
   });
   const requests = Array.from({ length: 5 }, (_, tileIndex) =>
-    send({ kind: "getWaveform", id: 0, channel: 0, level: 0, tileIndex }),
+    send({ kind: "getWaveformTile", trackId: 0, channel: 0, level: 0, tileIndex }),
   );
   await tick();
   assert.equal(jobs.length, 4);
@@ -185,7 +185,7 @@ test("display updates serialize, allow playback and recover after rejection", as
   assert.equal(calls[0].kind, "setUserSettings");
   assert.deepEqual(calls[0].commonNormalize, { type: "Off" });
   assert.equal(calls[0].commonGuardClipping, "ReduceGlobalLevel");
-  await send({ kind: "getPlaybackChunk", id: 0, startFrame: 0 });
+  await send({ kind: "getPlaybackChunk", trackId: 0, startFrame: 0 });
   first.reject(Error("update failed"));
   await assert.rejects(failed, /update failed/);
   await next;
@@ -234,9 +234,9 @@ test("uploads clean up failures and keep imported files until removal", async (t
   fail = false;
   await start();
   await chunk();
-  const id = await finish();
+  const trackId = await finish();
   assert.ok(existsSync(path));
-  await send({ kind: "removeTrack", id });
+  await send({ kind: "removeTrack", trackId });
   assert.deepEqual(files(), []);
   await start();
   hide();
@@ -256,7 +256,7 @@ test("audio updates block playback and failed reloads keep the previous track", 
     return track;
   });
   const update = send({ kind: "setUserSettings", commonGuardClipping: "Limiter" });
-  const read = send({ kind: "getPlaybackChunk", id: 0, startFrame: 0 });
+  const read = send({ kind: "getPlaybackChunk", trackId: 0, startFrame: 0 });
   await tick();
   assert.deepEqual(calls, ["addTrack", "setUserSettings"]);
   barrier.resolve("null");
@@ -264,12 +264,12 @@ test("audio updates block playback and failed reloads keep the previous track", 
   assert.equal(calls.at(-1), "getPlaybackChunk");
   const before = snapshot();
   assert.equal(before.tracks[0].audioRevision, 1);
-  await send({ kind: "reloadTrack", id: 0 });
+  await send({ kind: "reloadTrack", trackId: 0 });
   assert.equal(snapshot().reloadErrors[0], "invalid replacement");
   assert.deepEqual(snapshot().tracks, before.tracks);
   assert.equal(snapshot().revision, before.revision);
   failed = false;
-  await send({ kind: "reloadTrack", id: 0 });
+  await send({ kind: "reloadTrack", trackId: 0 });
   assert.deepEqual(snapshot().reloadErrors, {});
   assert.equal(snapshot().tracks[0].audioRevision, 2);
   assert.equal(snapshot().revision, before.revision + 1);

@@ -4,7 +4,7 @@ import { setImmediate } from "node:timers/promises";
 import test from "node:test";
 import { streamTrack } from "../src/playback.ts";
 
-const track = { id: 7, channels: 2, duration: 4, sampleRate: 2 };
+const track = { trackId: 7, channels: 2, durationSec: 4, sampleRate: 2 };
 const chunk = new Float32Array([0.1, 0.2, -0.1, -0.2]);
 
 function audioOutput() {

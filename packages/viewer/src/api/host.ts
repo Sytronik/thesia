@@ -16,7 +16,7 @@ export type AudioRenderMetadata = {
   spectrogramRevision: number;
   sampleRate: number;
   sampleCount: number;
-  trackSec: number;
+  durationSec: number;
   isClipped: boolean;
   spectrogramWidth: number;
   spectrogramHeight: number;
@@ -24,22 +24,27 @@ export type AudioRenderMetadata = {
   spectrogramTileSize: number;
 };
 
+export interface TrackChannel {
+  trackId: number;
+  channel: number;
+}
+export interface WaveformTileRequest extends TrackChannel {
+  level: number;
+  tileIndex: number;
+}
+export interface SpectrogramTileRequest extends TrackChannel {
+  levelX: number;
+  levelY: number;
+  tileX: number;
+  tileY: number;
+}
+
 export interface TileHost {
-  getAudioRenderMetadata(idChannel: string): Promise<AudioRenderMetadata | null>;
-  getWaveformTile(
-    idChannel: string,
-    level: number,
-    tileIndex: number,
-  ): Promise<WaveformTile | null>;
-  getSpectrogramTile(
-    idChannel: string,
-    levelX: number,
-    levelY: number,
-    tileX: number,
-    tileY: number,
-  ): Promise<SpectrogramTile | null>;
-  showAxisContextMenu?(kind: AxisKind, id: number): Promise<void>;
-  getLimiterGainSeq?(id: number): Promise<Float32Array | null>;
+  getAudioRenderMetadata(request: TrackChannel): Promise<AudioRenderMetadata | null>;
+  getWaveformTile(request: WaveformTileRequest): Promise<WaveformTile | null>;
+  getSpectrogramTile(request: SpectrogramTileRequest): Promise<SpectrogramTile | null>;
+  showAxisContextMenu?(kind: AxisKind, trackId: number): Promise<void>;
+  getLimiterGainEnvelope?(trackId: number): Promise<Float32Array | null>;
   maxConcurrentTiles?: number;
 }
 
@@ -59,14 +64,14 @@ export interface TimelinePosition {
 }
 
 export interface AudioTrack {
-  id: number;
+  trackId: number;
   audioRevision: number;
   name: string;
   source: string;
   displayName?: string;
   /** Zero reserves a saved track row until its audio can be loaded. */
   channels: number;
-  duration: number;
+  durationSec: number;
   sampleRate: number;
 }
 
@@ -99,6 +104,31 @@ export interface TrackSummary {
   format: string;
   bitDepth: string;
   bitrate: string;
-  loudness: number | null;
-  clipping: [number, string][];
+  globalLUFS: number;
+  guardClipStats: [number, string][];
+}
+
+export type NonFiniteFloatTypes = "Infinity" | "NegInfinity" | "NaN";
+export type JsonNumber = { type: "Finite"; value: number } | { type: NonFiniteFloatTypes };
+
+export function jsonNumberToNumber(value: JsonNumber) {
+  switch (value.type) {
+    case "Finite":
+      return value.value;
+    case "Infinity":
+      return Number.POSITIVE_INFINITY;
+    case "NegInfinity":
+      return Number.NEGATIVE_INFINITY;
+    case "NaN":
+      return Number.NaN;
+  }
+}
+
+export type AnalysisBounds<T = number> = { mindB: T; maxdB: T };
+export type WireSummary = Omit<TrackSummary, "globalLUFS"> & { globalLUFS: JsonNumber };
+export function decodeSummary(summary: WireSummary): TrackSummary {
+  return { ...summary, globalLUFS: jsonNumberToNumber(summary.globalLUFS) };
+}
+export function decodeBounds(bounds: AnalysisBounds<JsonNumber>): AnalysisBounds {
+  return { mindB: jsonNumberToNumber(bounds.mindB), maxdB: jsonNumberToNumber(bounds.maxdB) };
 }

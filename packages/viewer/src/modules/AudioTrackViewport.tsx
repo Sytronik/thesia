@@ -23,6 +23,7 @@ const LOADING_INDICATOR_DELAY_MS = 500;
 export type AudioTrackViewportRow = {
   idChStr: string;
   trackId: number;
+  channel: number;
   top: number;
   hidden: boolean;
 };
@@ -221,11 +222,11 @@ function AudioTrackViewport(props: Props) {
   const rowIdsKey = useMemo(() => rows.map(({ idChStr }) => idChStr).join(","), [rows]);
   const prevRowIdsKey = useRef<string | null>(null);
   const refreshMetadata = useEvent(() => {
-    const rowIds = rowIdsKey === "" ? [] : rowIdsKey.split(",");
     const requestRevision = ++metadataRequestRevision.current;
     void Promise.all(
-      rowIds.map(
-        async (idChStr) => [idChStr, await backend.getAudioRenderMetadata(idChStr)] as const,
+      rows.map(
+        async ({ idChStr, trackId, channel }) =>
+          [idChStr, await backend.getAudioRenderMetadata({ trackId, channel })] as const,
       ),
     )
       .then((entries) => {
@@ -283,10 +284,16 @@ function AudioTrackViewport(props: Props) {
   });
 
   const requestWaveformTile = useEvent(
-    (key: string, idChStr: string, revision: number, level: number, tileIndex: number) => {
+    (
+      key: string,
+      { trackId, channel, idChStr }: AudioTrackViewportRow,
+      revision: number,
+      level: number,
+      tileIndex: number,
+    ) => {
       queueTile(key, async () => {
         const requestRevision = tileRequestRevision.current;
-        const tile = await backend.getWaveformTile(idChStr, level, tileIndex);
+        const tile = await backend.getWaveformTile({ trackId, channel, level, tileIndex });
         if (
           !acceptTile(
             tile,
@@ -306,7 +313,7 @@ function AudioTrackViewport(props: Props) {
   const requestSpectrogramTile = useEvent(
     (
       key: string,
-      idChStr: string,
+      { trackId, channel, idChStr }: AudioTrackViewportRow,
       revision: number,
       levelX: number,
       levelY: number,
@@ -315,7 +322,14 @@ function AudioTrackViewport(props: Props) {
     ) => {
       queueTile(key, async () => {
         const requestRevision = tileRequestRevision.current;
-        const tile = await backend.getSpectrogramTile(idChStr, levelX, levelY, tileX, tileY);
+        const tile = await backend.getSpectrogramTile({
+          trackId,
+          channel,
+          levelX,
+          levelY,
+          tileX,
+          tileY,
+        });
         if (
           !acceptTile(
             tile,
@@ -378,7 +392,7 @@ function AudioTrackViewport(props: Props) {
       const rowMetadata = metadata.get(row.idChStr);
       if (!rowMetadata) return;
       const trackStartX = clamp(-startSec * pxPerSec, 0, width);
-      const trackEndX = clamp((rowMetadata.trackSec - startSec) * pxPerSec, 0, width);
+      const trackEndX = clamp((rowMetadata.durationSec - startSec) * pxPerSec, 0, width);
       const trackVisibleWidth = Math.max(trackEndX - trackStartX, 0);
       if (trackVisibleWidth <= 0) return;
       const rowContainer = createRowLayer(layer, trackStartX, rowY, trackVisibleWidth, imageHeight);
@@ -415,7 +429,7 @@ function AudioTrackViewport(props: Props) {
           visibleKeys: visibleTileKeys.current,
           requestMissing: requestMissingTiles
             ? (key, index) =>
-                requestWaveformTile(key, row.idChStr, rowMetadata.waveformRevision, level, index)
+                requestWaveformTile(key, row, rowMetadata.waveformRevision, level, index)
             : undefined,
         });
         if (loadedTiles.length === 0) return null;

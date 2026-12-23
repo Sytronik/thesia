@@ -5295,6 +5295,7 @@ dependencies = [
  "readonly",
  "realfft",
  "serde",
+ "serde_json",
  "symphonia",
  "thesia-common",
 ]

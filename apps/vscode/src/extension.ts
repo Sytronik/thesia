@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { UploadManager } from "./uploads";
 import { hostname, tmpdir } from "node:os";
 import { basename } from "node:path";
-import { execute, openSession, type TrackResponse } from "./addon";
+import { execute, openSession } from "./addon";
 import { performance } from "node:perf_hooks";
 import type { AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
 import {
@@ -132,7 +132,7 @@ class ThesiaPanel implements vscode.Disposable {
   }
 
   #publish() {
-    // Apply the initial zoom only once the full timeline duration is known.
+    // Apply the initial zoom only once the full timeline durationSec is known.
     if (this.#opening) return;
     this.#post({
       client: this.#client,
@@ -163,11 +163,11 @@ class ThesiaPanel implements vscode.Disposable {
           if (restoring?.has(source)) {
             // Reserve the saved row and its position even if the file is currently offline.
             this.#tracks.set(source, {
-              id: this.#nextId++,
+              trackId: this.#nextId++,
               name: basename(uri.fsPath),
               source: uri.fsPath,
               channels: 0,
-              duration: 0,
+              durationSec: 0,
               sampleRate: 0,
               audioRevision: 0,
             });
@@ -199,34 +199,34 @@ class ThesiaPanel implements vscode.Disposable {
 
   async #add(key: string, path: string, name: string, source: string, directory?: string) {
     if (this.#tracks.has(key)) return;
-    const id = this.#nextId++;
-    const track = (await this.#execute({ kind: "addTrack", id, path })) as TrackResponse;
+    const trackId = this.#nextId++;
+    const track = await this.#execute({ kind: "addTrack", trackId, path });
     if (this.#closed) return;
-    this.#tracks.set(key, { ...track, id, name, source, audioRevision: 0 });
-    if (directory) this.#tempTracks.set(id, directory);
+    this.#tracks.set(key, { ...track, trackId, name, source, audioRevision: 0 });
+    if (directory) this.#tempTracks.set(trackId, directory);
     this.#revision += 1;
     this.#publish();
-    return id;
+    return trackId;
   }
 
   async #reload(key: string, track: AudioTrack) {
-    const { id } = track;
+    const { trackId } = track;
     try {
       // A failed restore has no native track to reload. Reuse its ID on retry.
-      const data = (await this.#execute(
-        track.channels ? { kind: "reloadTrack", id } : { kind: "addTrack", id, path: track.source },
-      )) as TrackResponse | null;
+      const data = await this.#execute(
+        track.channels ? { kind: "reloadTrack", trackId } : { kind: "addTrack", trackId, path: track.source },
+      );
       if (this.#closed) return;
-      delete this.#reloadErrors[id];
+      delete this.#reloadErrors[trackId];
       if (!data) return;
       this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
       this.#revision += 1;
     } catch (error) {
-      this.#reloadErrors[id] = errorText(error);
+      this.#reloadErrors[trackId] = errorText(error);
     }
   }
 
-  #execute(operation: NapiOperation) {
+  #execute<R extends NapiOperation>(operation: R) {
     return execute(this.#napi, operation);
   }
 
@@ -264,37 +264,37 @@ class ThesiaPanel implements vscode.Disposable {
     }
   }
 
-  #hasChannel(id: number, channel = 0) {
+  #hasChannel(trackId: number, channel = 0) {
     for (const track of this.#tracks.values()) {
-      if (track.id === id) return channel < track.channels;
+      if (track.trackId === trackId) return channel < track.channels;
     }
     return false;
   }
 
   async #reloadTrack(request: Extract<Request, { kind: "reloadTrack" }>) {
     await this.#scheduler.enqueue(async () => {
-      const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
+      const entry = [...this.#tracks].find(([, track]) => track.trackId === request.trackId);
       if (!entry) return;
       try {
         await this.#reload(...entry);
       } catch (error) {
-        this.#reloadErrors[request.id] = errorText(error);
+        this.#reloadErrors[request.trackId] = errorText(error);
       }
     });
   }
 
   async #removeTrack(request: Extract<Request, { kind: "removeTrack" }>) {
     await this.#scheduler.enqueue(async () => {
-      const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
+      const entry = [...this.#tracks].find(([, track]) => track.trackId === request.trackId);
       if (!entry) return;
       if (entry[1].channels) await this.#execute(request);
       this.#tracks.delete(entry[0]);
-      delete this.#reloadErrors[request.id];
+      delete this.#reloadErrors[request.trackId];
       this.#revision += 1;
-      const directory = this.#tempTracks.get(request.id);
+      const directory = this.#tempTracks.get(request.trackId);
       if (directory) {
         await rm(directory, { recursive: true, force: true });
-        this.#tempTracks.delete(request.id);
+        this.#tempTracks.delete(request.trackId);
       } else {
         await this.#saveSession();
       }
@@ -326,9 +326,9 @@ class ThesiaPanel implements vscode.Disposable {
         kind:
           | "getAnalysisBounds"
           | "getPlaybackChunk"
-          | "getLimiterGain"
+          | "getLimiterGainEnvelope"
           | "getTrackSummary"
-          | "getMetadata";
+          | "getAudioRenderMetadata";
       }
     >,
     client: string,
@@ -337,8 +337,8 @@ class ThesiaPanel implements vscode.Disposable {
     if (this.#closed || !this.panel.visible || this.#client !== client) return null;
     // A read queued before a removal can resume after the track has gone.
     if (
-      "id" in request &&
-      !this.#hasChannel(request.id, "channel" in request ? request.channel : 0)
+      "trackId" in request &&
+      !this.#hasChannel(request.trackId, "channel" in request ? request.channel : 0)
     )
       return null;
     return this.#execute(request);
@@ -347,7 +347,7 @@ class ThesiaPanel implements vscode.Disposable {
   async #tile(request: TileOperation, client: string) {
     return this.#scheduler.tile(async (start) => {
       if (this.#closed || !this.panel.visible || this.#client !== client) return null;
-      if (!this.#hasChannel(request.id, request.channel)) return null;
+      if (!this.#hasChannel(request.trackId, request.channel)) return null;
       const tile = await this.#execute(request);
       if (tile instanceof ArrayBuffer && this.panel.visible && this.#client === client) {
         this.#tileBytes += tile.byteLength;
@@ -416,8 +416,8 @@ class ThesiaPanel implements vscode.Disposable {
         await this.#uploads.cancel(request.upload);
         return;
       case "ignoreReloadError":
-        if (!this.#hasChannel(request.id)) return;
-        delete this.#reloadErrors[request.id];
+        if (!this.#hasChannel(request.trackId)) return;
+        delete this.#reloadErrors[request.trackId];
         this.#publish();
         return;
       case "reloadTrack":
@@ -428,12 +428,12 @@ class ThesiaPanel implements vscode.Disposable {
         return this.#configure(request);
       case "getAnalysisBounds":
       case "getPlaybackChunk":
-      case "getLimiterGain":
+      case "getLimiterGainEnvelope":
       case "getTrackSummary":
-      case "getMetadata":
+      case "getAudioRenderMetadata":
         return this.#read(request, client);
-      case "getWaveform":
-      case "getSpectrogram":
+      case "getWaveformTile":
+      case "getSpectrogramTile":
         return this.#tile(request, client);
       case "tileTiming":
         this.output.appendLine(

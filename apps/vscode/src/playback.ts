@@ -1,6 +1,9 @@
 import type { AudioTrack } from "@thesia/viewer/api/host";
 
-export type ReadPlaybackChunk = (id: number, startFrame: number) => Promise<ArrayBuffer | null>;
+export type ReadPlaybackChunk = (
+  trackId: number,
+  startFrame: number,
+) => Promise<ArrayBuffer | null>;
 
 // Keep one read in flight and a small queue on the Web Audio clock. A late
 // chunk resumes at the next sample, without advancing the playhead in silence.
@@ -12,8 +15,8 @@ export function streamTrack(
   onFinish: (error?: unknown) => void,
 ) {
   const { context } = output;
-  const { id, sampleRate, channels, duration } = track;
-  const endFrame = Math.round(duration * sampleRate);
+  const { trackId, sampleRate, channels, durationSec } = track;
+  const endFrame = Math.round(durationSec * sampleRate);
   let nextFrame = Math.round(Math.max(0, startSec) * sampleRate);
   let nextTime = 0;
   let stopped = false;
@@ -35,7 +38,7 @@ export function streamTrack(
     reading = true;
     try {
       while (sources.size < 3 && nextFrame < endFrame) {
-        const bytes = await read(id, nextFrame);
+        const bytes = await read(trackId, nextFrame);
         if (stopped) return;
         if (!bytes) {
           stop();
