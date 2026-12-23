@@ -19,9 +19,7 @@ return types, menu events and context menu commands, including rarely used ones.
   macOS converts deep-link file URLs. The frontend consumes startup files once.
 - `add_tracks` accepts ordered `{ path }` inputs. Compare canonical paths with the pre-import list, reload matches once and allocate free IDs for new entries. Repeated new paths remain distinct. Each edit returns added and updated TrackInfo records, removedIds, analysisBounds, invalidPaths and the changedIds, unchangedIds and failedIds of reloads. Desktop also returns displayNames when membership changes. A single write worker finalizes each batch and queues the sample rate.
 - `get_track_summary` returns format, bitDepth, bitrate, globalLUFS and guardClipStats. Share pending and completed reads per trackId and audioRevision.
-- Pair getters and setters for `dB_range`, `spec_setting`, `common_normalize` and
-  `common_guard_clipping`. Read back effective values before persisting. The last
-  two refresh player audio. Blend is a display setting. Preserve validation errors.
+- `update_user_settings` merges a partial patch, validates and saves effective settings on the write worker, and returns settings and bounds. Save failure leaves the previous session intact. Blend is immediate in the viewer and saved after 150 ms of inactivity or at edit end or hide.
 - `get_audio_render_metadata`, `get_waveform_tile` and `get_spectrogram_tile` accept structured requests with numeric `trackId` and `channel`. Metadata accepts a channels array and returns nullable entries in order. Both viewports share one batch and retry missing channels. Limiter envelopes preserve minima in up to 4096 bins. Tiles are binary IPC responses. Retain
   the path, file name, channel, duration, sample rate, format, statistics, limiter,
   clipping and analysis bounds getters, including tagged JSON numbers.

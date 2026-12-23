@@ -1,17 +1,15 @@
-use parking_lot::{RwLock, RwLockUpgradableReadGuard};
+use parking_lot::RwLock;
 
 use crate::{
-    AnalysisBounds, AudioRenderMetadata, GuardClippingMode, IdCh, MultiTrackAnalyzer,
-    NormalizeTarget, ReloadResult, RenderTileCache, SpecSetting, SpectrogramTileRequest,
-    TrackChannel, TrackInput, TrackList, TrackListChange, WaveformTileRequest,
-    encode_waveform_tile,
+    AnalysisBounds, AudioRenderMetadata, IdCh, MultiTrackAnalyzer, ReloadResult, RenderTileCache,
+    SpectrogramTileRequest, TrackChannel, TrackInput, TrackList, TrackListChange,
+    WaveformTileRequest, encode_waveform_tile,
 };
 
 pub struct MultiTrackSession {
     pub tracks: RwLock<TrackList>,
     pub analyzer: RwLock<MultiTrackAnalyzer>,
     pub tiles: RwLock<RenderTileCache>,
-    pub spec_setting: RwLock<SpecSetting>,
 }
 
 impl MultiTrackSession {
@@ -20,7 +18,6 @@ impl MultiTrackSession {
             tracks: RwLock::new(TrackList::new()),
             analyzer: RwLock::new(MultiTrackAnalyzer::new()),
             tiles: RwLock::new(RenderTileCache::default()),
-            spec_setting: RwLock::new(SpecSetting::new()),
         }
     }
 
@@ -103,45 +100,6 @@ impl MultiTrackSession {
             reload,
             invalid_paths,
         }
-    }
-
-    #[allow(non_snake_case)]
-    pub fn set_config(&self, spec_setting: &SpecSetting, dB_range: f32) -> anyhow::Result<()> {
-        MultiTrackAnalyzer::validate_dB_range(dB_range)?;
-        let tracks = self.tracks.read();
-        let mut analyzer = self.analyzer.write();
-        if analyzer.setting != *spec_setting {
-            analyzer.set_setting(&tracks, spec_setting)?;
-        }
-        if analyzer.dB_range != dB_range {
-            analyzer.set_dB_range(&tracks, dB_range)?;
-        }
-        self.spec_setting.write().clone_from(spec_setting);
-        self.tiles.write().invalidate_spectrogram();
-        Ok(())
-    }
-
-    pub fn set_common_audio_settings(
-        &self,
-        normalize: Option<NormalizeTarget>,
-        guard_clipping: Option<GuardClippingMode>,
-    ) {
-        if normalize.is_none() && guard_clipping.is_none() {
-            return;
-        }
-
-        // A queued writer would block playback reads behind long waveform tile computations.
-        let tracks = self.tracks.upgradable_read();
-        let target = normalize.unwrap_or(tracks.common_normalize);
-        let mode = guard_clipping.unwrap_or(tracks.common_guard_clipping);
-        if target == tracks.common_normalize && mode == tracks.common_guard_clipping {
-            return;
-        }
-
-        let mut tracks = RwLockUpgradableReadGuard::upgrade(tracks);
-        tracks.set_common_audio_settings(target, mode);
-        self.analyzer.write().update_all_specs_imgs(&tracks);
-        self.tiles.write().invalidate_all();
     }
 
     pub fn get_audio_render_metadata(
@@ -325,13 +283,13 @@ mod tests {
         let (done, finished) = std::sync::mpsc::channel();
         std::thread::scope(|scope| {
             let reader = session.tracks.read();
-            let target = reader.common_normalize;
-            let mode = reader.common_guard_clipping;
+            let _reader = reader;
             let session = &session;
             scope.spawn(move || {
-                session.set_config(&SpecSetting::new(), 80.0).unwrap();
-                session.set_common_audio_settings(None, None);
-                session.set_common_audio_settings(Some(target), Some(mode));
+                let mut settings = session.analysis_settings();
+                session.apply_settings(&settings).unwrap();
+                settings.dB_range = 80.;
+                session.apply_settings(&settings).unwrap();
                 done.send(()).unwrap();
             });
             finished.recv_timeout(std::time::Duration::from_secs(5))
@@ -376,23 +334,37 @@ mod tests {
     #[test]
     fn invalid_dB_range_leaves_analysis_config_unchanged() {
         let session = MultiTrackSession::new();
-        let initial = SpecSetting::new();
+        let initial = crate::SpecSetting::new();
         let initial_dB_range = session.analyzer.read().dB_range;
-        let requested = SpecSetting {
+        let requested = crate::SpecSetting {
             win_ms: initial.win_ms + 10.0,
             ..initial.clone()
         };
 
         for dB_range in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-            assert!(session.set_config(&requested, dB_range).is_err());
-            assert_eq!(*session.spec_setting.read(), initial);
+            assert!(
+                session
+                    .apply_settings(&crate::AnalysisSettings {
+                        spec_setting: requested.clone(),
+                        dB_range,
+                        ..session.analysis_settings()
+                    })
+                    .is_err()
+            );
+            assert_eq!(session.analysis_settings().spec_setting, initial);
             let analyzer = session.analyzer.read();
             assert_eq!(analyzer.setting, initial);
             assert_eq!(analyzer.dB_range, initial_dB_range);
         }
 
-        session.set_config(&requested, 80.0).unwrap();
-        assert_eq!(*session.spec_setting.read(), requested);
+        session
+            .apply_settings(&crate::AnalysisSettings {
+                spec_setting: requested.clone(),
+                dB_range: 80.,
+                ..session.analysis_settings()
+            })
+            .unwrap();
+        assert_eq!(session.analysis_settings().spec_setting, requested);
         assert_eq!(session.analyzer.read().dB_range, 80.0);
     }
 }

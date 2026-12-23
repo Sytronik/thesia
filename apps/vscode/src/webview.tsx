@@ -1,3 +1,5 @@
+import { useBlend } from "@thesia/viewer/hooks/useBlend";
+import type { UserSettingsPatch } from "@thesia/viewer/api/host";
 import Control from "@thesia/viewer/prototypes/Control/Control";
 import "pixi.js/unsafe-eval";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
@@ -19,7 +21,6 @@ import {
   type ImportError,
   type Request,
   type Responses,
-  type UserSettingsPatch,
   type WebviewMessage,
   type ViewerAction,
 } from "@thesia/vscode-protocol";
@@ -67,7 +68,7 @@ function send<R extends Request>(request: R): Promise<Responses[R["kind"]]> {
 const readPlaybackChunk = (trackId: number, startFrame: number) =>
   send({ kind: "getPlaybackChunk", trackId, startFrame });
 
-const host: ViewerHost<string, number[] | undefined, UserSettingsPatch> = {
+const host: ViewerHost<string, number[] | undefined> = {
   getLimiterGainEnvelope: async (trackId) => {
     const values = await send({ kind: "getLimiterGainEnvelope", trackId });
     return values ? Float32Array.from(values) : null;
@@ -77,7 +78,7 @@ const host: ViewerHost<string, number[] | undefined, UserSettingsPatch> = {
   removeTracks: async (ids) => {
     for (const trackId of ids) await send({ kind: "removeTrack", trackId });
   },
-  updateUserSettings: (config) => send({ kind: "setUserSettings", ...config }),
+  updateUserSettings: (config) => send({ kind: "updateUserSettings", ...config }),
   getAudioRenderMetadata: (channels) => send({ kind: "getAudioRenderMetadata", channels }),
   getWaveformTile: async (request) => {
     const tile = await send({ kind: "getWaveformTile", ...request });
@@ -139,6 +140,7 @@ async function uploadFile(file: File, signal: AbortSignal, progress: (bytes: num
 }
 
 export function Webview() {
+  const [controlRevision, resetControls] = useState(0);
   const [snapshot, setSnapshot] = useState<ViewerSnapshot>();
   const [hostErrors, setHostErrors] = useState<ImportError[]>([]);
   const [notice, setNotice] = useState("");
@@ -158,6 +160,20 @@ export function Webview() {
     [],
   );
 
+  const update = useCallback(
+    async (patch: UserSettingsPatch) => {
+      try {
+        await host.updateUserSettings(patch);
+      } catch (error) {
+        report(error);
+        resetControls((n) => n + 1);
+      }
+    },
+    [report],
+  );
+  const { blend, setBlend, flushBlend } = useBlend(snapshot?.userSettings.blend ?? 0.5, (value) =>
+    update({ blend: value }),
+  );
   useEffect(() => {
     const readSummary = (trackId: number) =>
       send({ kind: "getTrackSummary", trackId })
@@ -365,7 +381,7 @@ export function Webview() {
       {snapshot && (
         <TileHostContext.Provider value={host}>
           <MainViewer
-            snapshot={snapshot}
+            snapshot={{ ...snapshot, userSettings: { ...snapshot.userSettings, blend } }}
             initialPosition={initialPosition}
             dropTargetRef={dropTargetRef}
             onPosition={onPosition}
@@ -381,19 +397,16 @@ export function Webview() {
             onFirstRender={onFirstRender}
           >
             <Control
+              key={controlRevision}
               {...snapshot.userSettings}
+              blend={blend}
               isLoading={snapshot.busy}
-              setSpecSetting={(specSetting) =>
-                host.updateUserSettings({ specSetting }).catch(report)
-              }
-              setBlend={(blend) => void host.updateUserSettings({ blend }).catch(report)}
-              setdBRange={(dBRange) => void host.updateUserSettings({ dBRange }).catch(report)}
-              setCommonNormalize={(commonNormalize) =>
-                host.updateUserSettings({ commonNormalize }).catch(report)
-              }
-              setCommonGuardClipping={(commonGuardClipping) =>
-                host.updateUserSettings({ commonGuardClipping }).catch(report)
-              }
+              setBlend={setBlend}
+              flushBlend={flushBlend}
+              setSpecSetting={(specSetting) => update({ specSetting })}
+              setdBRange={(dBRange) => update({ dBRange })}
+              setCommonNormalize={(commonNormalize) => update({ commonNormalize })}
+              setCommonGuardClipping={(commonGuardClipping) => update({ commonGuardClipping })}
             />
           </MainViewer>
         </TileHostContext.Provider>

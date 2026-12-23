@@ -4,7 +4,7 @@ use serde_json::json;
 use tauri::AppHandle;
 use tauri_plugin_store::StoreExt;
 
-use crate::interface::UserSettingsOptionals;
+use crate::interface::UserSettingsPatch;
 
 const OPEN_FILES_DIALOG_PATH_KEY: &str = "openFilesDialogPath";
 
@@ -20,15 +20,15 @@ pub(super) fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-pub(super) fn read(app: &AppHandle) -> tauri::Result<UserSettingsOptionals> {
+pub(super) fn read(app: &AppHandle) -> tauri::Result<UserSettingsPatch> {
     let store = app.store("settings.json").unwrap();
     decode(store.entries())
 }
 
 fn decode(
     user_settings_entries: Vec<(String, serde_json::Value)>,
-) -> tauri::Result<UserSettingsOptionals> {
-    let default_json = json!(UserSettingsOptionals::default());
+) -> tauri::Result<UserSettingsPatch> {
+    let default_json = json!(UserSettingsPatch::default());
     let keys = default_json
         .as_object()
         .unwrap()
@@ -45,7 +45,7 @@ fn decode(
             }
         })
         .collect::<HashMap<_, _>>();
-    let user_settings: UserSettingsOptionals = serde_json::from_value(json!(user_settings))?;
+    let user_settings: UserSettingsPatch = serde_json::from_value(json!(user_settings))?;
 
     Ok(user_settings)
 }
@@ -56,6 +56,7 @@ pub(super) fn write(
     validate_keys: bool,
 ) -> tauri::Result<()> {
     let store = app.store("settings.json").unwrap();
+    let previous = store.entries();
     for (key, value) in settings.as_object().unwrap() {
         if value.is_null() {
             continue;
@@ -66,7 +67,17 @@ pub(super) fn write(
                 key
             )));
         }
-        store.set(key, value.clone());
+    }
+    for (key, value) in settings.as_object().unwrap() {
+        if !value.is_null() {
+            store.set(key, value.clone());
+        }
+    }
+    if let Err(error) = store.save() {
+        for (key, value) in previous {
+            store.set(key, value);
+        }
+        return Err(tauri::Error::Anyhow(anyhow::anyhow!("{error}")));
     }
     Ok(())
 }

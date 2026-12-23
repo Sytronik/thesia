@@ -69,7 +69,7 @@ try {
   );
 
   await session.execute({
-    kind: "setUserSettings",
+    kind: "updateUserSettings",
     specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Linear" },
     dBRange: 80,
   });
@@ -118,7 +118,7 @@ try {
 
   const beforeNormalization = await metadataFor(session, 0);
   const audioSettings = {
-    kind: "setUserSettings",
+    kind: "updateUserSettings",
     specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Linear" },
     dBRange: 80,
     commonNormalize: { type: "LUFS", target: -20 },
@@ -131,6 +131,17 @@ try {
   const normalized = await metadataFor(session, 0);
   assert.ok(normalized.waveformRevision > beforeNormalization.waveformRevision);
   await session.execute({ ...audioSettings, dBRange: 70 });
+  const effective = JSON.parse(
+    await session.execute({ kind: "updateUserSettings", specSetting: { tOverlap: 4 } }),
+  );
+  assert.equal(effective.specSetting.winMillisec, 40);
+  assert.equal(effective.dBRange, 70);
+  assert.equal("blend" in effective, false);
+  const unchanged = await metadataFor(session, 0);
+  await session.execute({ kind: "updateUserSettings", dBRange: 70 });
+  assert.deepEqual(await metadataFor(session, 0), unchanged);
+  await assert.rejects(session.execute({ kind: "updateUserSettings", dBRange: 0 }));
+  assert.deepEqual(await metadataFor(session, 0), unchanged);
   const displayUpdate = await metadataFor(session, 0);
   assert.equal(displayUpdate.waveformRevision, normalized.waveformRevision);
   assert.ok(displayUpdate.spectrogramRevision > normalized.spectrogramRevision);
@@ -140,7 +151,7 @@ try {
   assert.ok(limiterGain === null || limiterGain.length <= 4096);
 
   await session.execute({
-    kind: "setUserSettings",
+    kind: "updateUserSettings",
     specSetting: { winMillisec: 1, tOverlap: 32, fOverlap: 1, freqScale: "Linear" },
     dBRange: 80,
   });

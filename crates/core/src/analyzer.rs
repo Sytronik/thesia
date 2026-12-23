@@ -94,25 +94,22 @@ impl MultiTrackAnalyzer {
         (set, self.max_sr)
     }
 
-    pub fn set_setting(
+    pub(crate) fn configure(
         &mut self,
-        tracklist: &TrackList,
-        setting: &SpecSetting,
-    ) -> anyhow::Result<()> {
-        setting.validate()?;
-        let sr_win_nfft_set = tracklist.construct_sr_win_nfft_set(&tracklist.all_ids(), setting);
-
-        self.setting.clone_from(setting);
-        self.spec_analyzer
-            .retain(&sr_win_nfft_set, self.setting.freq_scale);
-        self.update_specs(tracklist, tracklist.id_ch_tuples(), &sr_win_nfft_set);
-        self.update_spec_imgs(tracklist, true);
-        Ok(())
-    }
-
-    pub fn update_all_specs_imgs(&mut self, tracklist: &TrackList) {
-        self.update_specs(tracklist, tracklist.id_ch_tuples(), None);
-        self.update_spec_imgs(tracklist, true);
+        tracks: &TrackList,
+        next: &crate::AnalysisSettings,
+        audio_changed: bool,
+    ) {
+        self.dB_range = next.dB_range;
+        if self.setting != next.spec_setting {
+            self.setting.clone_from(&next.spec_setting);
+            let params = tracks.construct_all_sr_win_nfft_set(&self.setting);
+            self.spec_analyzer.retain(&params, self.setting.freq_scale);
+            self.update_specs(tracks, tracks.id_ch_tuples(), &params);
+        } else if audio_changed {
+            self.update_specs(tracks, tracks.id_ch_tuples(), None);
+        }
+        self.update_spec_imgs(tracks, true);
     }
 
     #[allow(non_snake_case)]
@@ -121,14 +118,6 @@ impl MultiTrackAnalyzer {
             dB_range.is_finite() && dB_range > 0.0,
             "Analysis dB range must be finite and positive"
         );
-        Ok(())
-    }
-
-    #[allow(non_snake_case)]
-    pub fn set_dB_range(&mut self, tracklist: &TrackList, dB_range: f32) -> anyhow::Result<()> {
-        Self::validate_dB_range(dB_range)?;
-        self.dB_range = dB_range;
-        self.update_spec_imgs(tracklist, true);
         Ok(())
     }
 

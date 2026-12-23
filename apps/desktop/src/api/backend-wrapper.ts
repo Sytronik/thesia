@@ -1,5 +1,6 @@
 import {
-  jsonNumberToNumber,
+  type AnalysisBounds,
+  type UserSettingsPatch,
   decodeBounds,
   decodeSummary,
   type WireSummary,
@@ -9,7 +10,7 @@ import {
   type WaveformTileRequest,
   type SpectrogramTileRequest,
 } from "@thesia/viewer/api/host";
-import type { GuardClippingMode, NormalizeTarget, UserSettings } from "@thesia/viewer/api/host";
+import type { UserSettings } from "@thesia/viewer/api/host";
 export type {
   GuardClippingMode,
   NormalizeTarget,
@@ -25,7 +26,7 @@ import {
   type WaveformTile,
   type SpectrogramTile,
 } from "@thesia/viewer/api/tiles";
-import type { AudioRenderMetadata, AxisKind, SpecSetting } from "@thesia/viewer/api/host";
+import type { AudioRenderMetadata, AxisKind } from "@thesia/viewer/api/host";
 export type {
   AudioRenderMetadata,
   AxisKind,
@@ -40,14 +41,6 @@ export interface PlayerState {
   eventTimeMs: number;
   trackId: number | null;
   err: string;
-}
-
-export interface UserSettingsOptionals {
-  specSetting?: SpecSetting;
-  blend?: number;
-  dBRange?: number;
-  commonGuardClipping?: GuardClippingMode;
-  commonNormalize?: NormalizeTarget;
 }
 
 export interface BackendConstants {
@@ -66,21 +59,16 @@ export async function getLimiterGainEnvelope(trackId: number): Promise<Float32Ar
   return new Float32Array(gainSeq);
 }
 
-export async function getCommonNormalize(): Promise<NormalizeTarget> {
-  const commonNormalize = await invoke<NormalizeTarget>("get_common_normalize");
-  return commonNormalize;
-}
-
-export async function setCommonNormalize(target: NormalizeTarget): Promise<void> {
-  return invoke<void>("set_common_normalize", { target });
-}
-
 export async function init(colormapRgba: Uint8Array): Promise<ConstsAndUserSettings> {
   return invoke<ConstsAndUserSettings>("init", { colormapRgba: Array.from(colormapRgba) });
 }
 
-export async function setUserSettings(settings: UserSettingsOptionals): Promise<void> {
-  return invoke<void>("set_user_settings", { settings });
+export async function updateUserSettings(patch: UserSettingsPatch) {
+  const { settings, analysisBounds } = await invoke<{
+    settings: UserSettings;
+    analysisBounds: AnalysisBounds<JsonNumber>;
+  }>("update_user_settings", { patch });
+  return { ...settings, analysisBounds: decodeBounds(analysisBounds) };
 }
 
 export async function getOpenFilesDialogPath(): Promise<string> {
@@ -107,30 +95,6 @@ export async function getTrackSummary(trackId: number) {
   return summary && decodeSummary(summary);
 }
 
-export async function getdBRange(): Promise<number> {
-  return invoke<number>("get_dB_range");
-}
-
-export async function setdBRange(dBRange: number): Promise<void> {
-  return invoke<void>("set_dB_range", { dBRange });
-}
-
-export async function getSpecSetting(): Promise<SpecSetting> {
-  return invoke<SpecSetting>("get_spec_setting");
-}
-
-export async function setSpecSetting(specSetting: SpecSetting): Promise<void> {
-  return invoke<void>("set_spec_setting", { specSetting });
-}
-
-export async function getCommonGuardClipping(): Promise<GuardClippingMode> {
-  return invoke<GuardClippingMode>("get_common_guard_clipping");
-}
-
-export async function setCommonGuardClipping(mode: GuardClippingMode): Promise<void> {
-  return invoke<void>("set_common_guard_clipping", { mode });
-}
-
 export function getAudioRenderMetadata(channels: TrackChannel[]) {
   return invoke<(AudioRenderMetadata | null)[]>("get_audio_render_metadata", { channels });
 }
@@ -141,16 +105,6 @@ export async function getSpectrogramTile(
   request: SpectrogramTileRequest,
 ): Promise<SpectrogramTile> {
   return decodeSpectrogramTile(await invoke<ArrayBuffer>("get_spectrogram_tile", { request }));
-}
-
-export async function getMaxdB(): Promise<number> {
-  const value = await invoke<JsonNumber>("get_max_dB");
-  return jsonNumberToNumber(value);
-}
-
-export async function getMindB(): Promise<number> {
-  const value = await invoke<JsonNumber>("get_min_dB");
-  return jsonNumberToNumber(value);
 }
 
 export async function setVolumedB(volumedB: number): Promise<void> {

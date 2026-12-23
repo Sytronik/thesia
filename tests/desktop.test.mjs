@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { defaultUserSettings } from "../apps/vscode/src/userSettings.ts";
+import { blendWriter } from "../packages/viewer/src/api/settings.ts";
 import * as arrays from "../packages/viewer/src/utils/arrayUtils.ts";
 import { loadModule } from "./load-module.mjs";
 
@@ -37,7 +39,7 @@ async function trackHook(backend, host) {
   });
   return () => {
     cursor = 0;
-    return useTracks({});
+    return useTracks(defaultUserSettings);
   };
 }
 
@@ -133,43 +135,65 @@ test("moves use post-removal indices and reinsert hidden IDs in supplied order",
   assert.deepEqual(render().hiddenTrackIds, []);
 });
 
-test("analysis saves effective values in order, blend bypasses analysis, rejection leaves loading set", async () => {
+test("ten open tracks use one desktop settings IPC, recover after failed persistence and accept partial updates", async () => {
   const calls = [];
-  const backend = { setUserSettings: (patch) => calls.push(["save", patch]) };
-  const render = await trackHook(backend, {
-    updateUserSettings: (patch) => calls.push(["update", patch]),
+  const backend = await loadModule("apps/desktop/src/api/backend-wrapper.ts", {
+    "@tauri-apps/api/core": {
+      invoke(command, { patch }) {
+        calls.push([command, patch]);
+        if (patch.dBRange === 50) throw Error("save failed");
+        return {
+          settings: {
+            ...defaultUserSettings,
+            dBRange: 120,
+            specSetting: { ...defaultUserSettings.specSetting, ...patch.specSetting },
+          },
+          analysisBounds: {
+            mindB: { type: "Finite", value: -120 },
+            maxdB: { type: "Finite", value: 0 },
+          },
+        };
+      },
+    },
   });
-  for (const [key, suffix, input, effective] of [
-    ["dBRange", "dBRange", 200, 120],
-    ["specSetting", "SpecSetting", { tOverlap: 3 }, { tOverlap: 4 }],
-    ["commonNormalize", "CommonNormalize", { type: "Off" }, { type: "Off" }],
-    ["commonGuardClipping", "CommonGuardClipping", "Limiter", "ReduceGlobalLevel"],
-  ]) {
-    backend["set" + suffix] = (value) => calls.push(["update", { [key]: value }]);
-    backend["get" + suffix] = () => {
-      calls.push("read");
-      return effective;
-    };
-    const pending = render()["set" + suffix](input);
-    assert.equal(render().isLoading, true);
-    await pending;
-    assert.deepEqual(calls.splice(0), [
-      ["update", { [key]: input }],
-      "read",
-      ["save", { [key]: effective }],
-    ]);
-    assert.deepEqual(render()[key], effective);
-    assert.equal(render().isLoading, false);
-  }
-  render().setBlend(0);
-  assert.deepEqual(calls.splice(0), [["save", { blend: 0 }]]);
-  assert.equal(render().blend, 0);
-  backend.getdBRange = () => {
-    throw Error("read failed");
-  };
-  await assert.rejects(render().setdBRange(50), /read failed/);
+  const render = await trackHook(backend, {
+    ...backend,
+    addTracks: () => change(Array.from({ length: 10 }, (_, i) => info(i))),
+  });
+  await render().addTracks(Array(10).fill("file"));
+  const tracks = render().tracks;
+  const pending = render().setdBRange(200);
   assert.equal(render().isLoading, true);
-  assert.deepEqual(calls, [["update", { dBRange: 50 }]]);
+  await pending;
+  assert.deepEqual(calls, [["update_user_settings", { dBRange: 200 }]]);
+  assert.equal(render().dBRange, 120);
+  assert.equal(render().tracks, tracks);
+  assert.equal(render().isLoading, false);
+  await render().setdBRange(50);
+  assert.equal(render().isLoading, false);
+  assert.match(render().settingsError, /save failed/);
+  assert.equal(render().dBRange, 120);
+  await render().setSpecSetting({ tOverlap: 8 });
+  assert.equal(render().settingsError, "");
+  assert.equal(render().specSetting.tOverlap, 8);
+  assert.deepEqual(calls.at(-1)[1], { specSetting: { tOverlap: 8 } });
+});
+
+test("blend is saved after 150 ms and flushes on edit completion", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const calls = [];
+  const writer = blendWriter((v) => calls.push(v));
+  writer.edit(1);
+  writer.edit(0);
+  t.mock.timers.tick(149);
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(calls, [0]);
+  writer.edit(0.2);
+  writer.flush();
+  writer.flush();
+  t.mock.timers.tick(200);
+  assert.deepEqual(calls, [0, 0.2]);
 });
 
 test("startup is consumed once, delayed listeners detach and only drops filter and insert", async () => {
@@ -211,6 +235,7 @@ test("startup is consumed once, delayed listeners detach and only drops filter a
         listenMenuOpenAudioTracks: listen,
         listenMenuRemoveSelectedTracks: listen,
       },
+      "@thesia/viewer/hooks/useBlend": { useBlend: () => ({}) },
       "./api/viewer-bindings": { desktopBindings: {} },
       "./utils/osSpecifics": { isApple: noop },
       "./contexts": {},

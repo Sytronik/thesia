@@ -27,6 +27,7 @@ type ControlProps = {
   setSpecSetting: (specSetting: Partial<SpecSetting>) => Promise<void>;
   blend: number;
   setBlend: (blend: number) => void;
+  flushBlend: () => void;
   dBRange: number;
   setdBRange: (dBRange: number) => void;
   commonGuardClipping: GuardClippingMode;
@@ -80,6 +81,7 @@ function Control(props: ControlProps) {
     if (e.detail === 2 || (e.detail === 1 && e.altKey)) {
       e.preventDefault();
       setBlend(0.5);
+      props.flushBlend();
       (e.target as HTMLInputElement).value = "0.5";
     }
   };
@@ -253,7 +255,11 @@ function Control(props: ControlProps) {
                 min="0"
                 max="1"
                 step="0.01"
-                defaultValue={blend}
+                value={blend}
+                onPointerUp={props.flushBlend}
+                onPointerCancel={props.flushBlend}
+                onKeyUp={props.flushBlend}
+                onBlur={props.flushBlend}
                 onChange={onBlendChange}
                 onClick={onBlendClick}
                 list="blend-detents"
@@ -325,7 +331,7 @@ function Control(props: ControlProps) {
             <select
               name="tOverlap"
               id="tOverlap"
-              defaultValue={specSetting.tOverlap}
+              value={specSetting.tOverlap}
               onChange={onTOverlapChange}
             >
               {T_OVERLAP_VALUES.map((v) => (
@@ -344,7 +350,7 @@ function Control(props: ControlProps) {
               role="switch"
               className={styles.changeFreqScaleBtn}
               onClick={onFreqScaleBtnClick}
-              defaultChecked={freqScaleToChecked(specSetting.freqScale)}
+              checked={freqScaleToChecked(specSetting.freqScale)}
               id="freqScale"
             />
             <div className={styles.freqScaleSwitchBox}>

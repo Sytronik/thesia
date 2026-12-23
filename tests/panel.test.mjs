@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setImmediate as tick, setTimeout as delay } from "node:timers/promises";
+import { defaultUserSettings, mergeUserSettings } from "../apps/vscode/src/userSettings.ts";
+import * as settings from "../packages/viewer/src/api/settings.ts";
 import * as protocol from "../packages/vscode-protocol/src/index.ts";
 import { loadModule } from "./load-module.mjs";
 
@@ -41,6 +43,7 @@ async function openPanel(t, execute) {
     rmSync(directory, { recursive: true, force: true });
   });
   const { activate } = await loadModule("apps/vscode/src/extension.ts", {
+    "@thesia/viewer/api/settings": settings,
     "@thesia/vscode-protocol": protocol,
     vscode: {
       commands: {
@@ -66,9 +69,14 @@ async function openPanel(t, execute) {
     "node:module": {
       createRequire: () => () => ({
         NapiSession: class {
+          settings = defaultUserSettings;
           async execute(op) {
             const result = await execute(op);
             if (op.commonNormalize || op.commonGuardClipping) revision++;
+            if (op.kind === "updateUserSettings") {
+              this.settings = mergeUserSettings(this.settings, op);
+              return JSON.stringify(this.settings);
+            }
             if (result !== track) return result;
             const info = { ...JSON.parse(track), trackId: op.trackId, audioRevision: 0 };
             if (op.kind === "addTrack") return JSON.stringify({ added: [info] });
@@ -193,21 +201,20 @@ test("display updates serialize, allow playback and recover after rejection", as
     if (op.kind === "getPlaybackChunk") return Buffer.alloc(0);
     return calls.length === 1 ? first.promise : "null";
   });
-  const failed = send({ kind: "setUserSettings", dBRange: 60 });
-  const next = send({ kind: "setUserSettings", dBRange: 80 });
+  const failed = send({ kind: "updateUserSettings", dBRange: 60 });
+  const next = send({ kind: "updateUserSettings", dBRange: 80 });
   await tick();
   assert.equal(snapshot().busy, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].kind, "setUserSettings");
-  assert.deepEqual(calls[0].commonNormalize, { type: "Off" });
-  assert.equal(calls[0].commonGuardClipping, "ReduceGlobalLevel");
+  assert.equal(calls[0].kind, "updateUserSettings");
+  assert.deepEqual(calls[0], { kind: "updateUserSettings", dBRange: 60 });
   await send({ kind: "getPlaybackChunk", trackId: 0, startFrame: 0 });
   first.reject(Error("update failed"));
   await assert.rejects(failed, /update failed/);
   await next;
   assert.deepEqual(
     calls.map((op) => op.kind),
-    ["setUserSettings", "getPlaybackChunk", "setUserSettings"],
+    ["updateUserSettings", "getPlaybackChunk", "updateUserSettings"],
   );
   assert.equal(snapshot().busy, false);
   assert.equal(snapshot().userSettings.dBRange, 80);
@@ -266,15 +273,15 @@ test("audio updates block playback and failed reloads keep the previous track", 
   let failed = true;
   const { send, snapshot } = await openPanel(t, (op) => {
     calls.push(op.kind);
-    if (op.kind === "setUserSettings") return barrier.promise;
+    if (op.kind === "updateUserSettings") return barrier.promise;
     if (op.kind === "reloadTrack" && failed) throw Error("invalid replacement");
     if (op.kind === "getPlaybackChunk") return Buffer.alloc(0);
     return track;
   });
-  const update = send({ kind: "setUserSettings", commonGuardClipping: "Limiter" });
+  const update = send({ kind: "updateUserSettings", commonGuardClipping: "Limiter" });
   const read = send({ kind: "getPlaybackChunk", trackId: 0, startFrame: 0 });
   await tick();
-  assert.deepEqual(calls, ["addTrack", "setUserSettings"]);
+  assert.deepEqual(calls, ["addTrack", "updateUserSettings"]);
   barrier.resolve("null");
   await Promise.all([update, read]);
   assert.equal(calls.at(-1), "getPlaybackChunk");
@@ -306,6 +313,7 @@ test("panel disposal removes both partial and imported uploads", async (t) => {
 
 test("scheduler skips queued work after close and releases both barriers", async () => {
   const { RequestScheduler } = await loadModule("apps/vscode/src/requestScheduler.ts", {
+    "@thesia/viewer/api/settings": settings,
     "@thesia/vscode-protocol": protocol,
   });
   const events = [];

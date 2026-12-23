@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use crate::player::{PLAY_BIG_JUMP_SEC, PLAY_JUMP_SEC};
-use crate::{GuardClippingMode, NormalizeTarget, SpecSetting};
+use thesia_core::{AnalysisPatch, AnalysisSettings};
 
 static WRITE_LOCK_WORKER: LazyLock<WriteLockWorker> = LazyLock::new(WriteLockWorker::new);
 
@@ -56,25 +56,17 @@ where
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
-#[allow(non_snake_case)]
-#[serde(rename_all = "camelCase")]
-pub struct UserSettingsOptionals {
-    pub spec_setting: Option<SpecSetting>,
+#[serde(deny_unknown_fields)]
+pub struct UserSettingsPatch {
+    #[serde(flatten)]
+    pub analysis: AnalysisPatch,
     pub blend: Option<f64>,
-    pub dB_range: Option<f64>,
-    pub common_guard_clipping: Option<GuardClippingMode>,
-    pub common_normalize: Option<NormalizeTarget>,
 }
-
-#[derive(Clone, Serialize, Deserialize)]
-#[allow(non_snake_case)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserSettings {
-    pub spec_setting: SpecSetting,
+    #[serde(flatten)]
+    pub analysis: AnalysisSettings,
     pub blend: f64,
-    pub dB_range: f64,
-    pub common_guard_clipping: GuardClippingMode,
-    pub common_normalize: serde_json::Value,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -103,6 +95,14 @@ pub struct ConstsAndUserSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn settings_requests_reject_unknown_keys_before_merging() {
+        let parse = serde_json::from_value::<UserSettingsPatch>;
+        assert!(parse(serde_json::json!({"blend": 0.2, "dBRange": 80})).is_ok());
+        assert!(parse(serde_json::json!({"blend": 0.2, "dbRange": 80})).is_err());
+        assert!(parse(serde_json::json!({"specSetting": {"unknown": 1}})).is_err());
+    }
+
     #[test]
     fn queued_track_edits_run_in_submission_order() {
         let session = std::sync::Arc::new(thesia_core::MultiTrackSession::new());

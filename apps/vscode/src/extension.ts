@@ -1,3 +1,4 @@
+import { settingsDiff } from "@thesia/viewer/api/settings";
 import { RequestScheduler } from "./requestScheduler";
 import * as vscode from "vscode";
 import { rm } from "node:fs/promises";
@@ -63,6 +64,7 @@ class ThesiaPanel implements vscode.Disposable {
   #tileLatency = 0;
   #firstRendered = false;
   #userSettings = defaultUserSettings;
+  #persisted = defaultUserSettings;
 
   constructor(
     readonly panel: vscode.WebviewPanel,
@@ -248,8 +250,10 @@ class ThesiaPanel implements vscode.Disposable {
           const saved = this.settingsStore.read();
           if (saved) {
             try {
-              await this.#execute({ kind: "setUserSettings", ...saved });
-              this.#userSettings = saved;
+              const config = mergeUserSettings(defaultUserSettings, saved);
+              validateUserSettings(config);
+              this.#userSettings = await this.#applySettings(config);
+              this.#persisted = this.#userSettings;
             } catch (error) {
               this.#report({ source: "Saved settings", message: errorText(error) });
             }
@@ -310,22 +314,41 @@ class ThesiaPanel implements vscode.Disposable {
     });
   }
 
-  async #configure(request: Extract<Request, { kind: "setUserSettings" }>) {
+  async #applySettings(config: typeof defaultUserSettings) {
+    const { blend, ...analysis } = settingsDiff(this.#userSettings, config);
+    if (!Object.keys(analysis).length) return blend === undefined ? this.#userSettings : config;
+    const effective = await this.#execute({ kind: "updateUserSettings", ...analysis });
+    return { ...effective, blend: config.blend };
+  }
+
+  async #configure(request: Extract<Request, { kind: "updateUserSettings" }>) {
     const affectsAudio =
       request.commonNormalize !== undefined || request.commonGuardClipping !== undefined;
-    await this.#scheduler.enqueue(async () => {
+    return this.#scheduler.enqueue(async () => {
       const config = mergeUserSettings(this.#userSettings, request);
       validateUserSettings(config);
-      if (request.specSetting || request.dBRange !== undefined || affectsAudio) {
-        await this.#execute({ kind: "setUserSettings", ...config });
-        if (affectsAudio) {
-          for (const track of this.#tracks.values()) track.audioRevision++;
-        }
-        this.#analysisRevision++;
-        this.#revision += 1;
+      const effective = await this.#applySettings(config);
+      const diff = settingsDiff(this.#userSettings, effective);
+      if (diff.commonNormalize || diff.commonGuardClipping) {
+        for (const [key, track] of this.#tracks)
+          this.#tracks.set(key, { ...track, audioRevision: track.audioRevision + 1 });
       }
-      this.#userSettings = config;
-      await this.settingsStore.update(request);
+      if (
+        diff.commonNormalize ||
+        diff.commonGuardClipping ||
+        diff.dBRange !== undefined ||
+        diff.specSetting
+      ) {
+        this.#analysisRevision++;
+        this.#revision++;
+      }
+      this.#userSettings = effective;
+      const dirty = settingsDiff(this.#persisted, effective);
+      if (Object.keys(dirty).length) {
+        await this.settingsStore.update(dirty);
+        this.#persisted = effective;
+      }
+      return effective;
     }, affectsAudio);
   }
 
@@ -430,7 +453,7 @@ class ThesiaPanel implements vscode.Disposable {
         return this.#reloadTrack(request);
       case "removeTrack":
         return this.#removeTrack(request);
-      case "setUserSettings":
+      case "updateUserSettings":
         return this.#configure(request);
       case "getAnalysisBounds":
       case "getPlaybackChunk":

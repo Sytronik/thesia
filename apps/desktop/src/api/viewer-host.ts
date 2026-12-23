@@ -1,21 +1,13 @@
-import type { ViewerHost, UserSettings } from "@thesia/viewer/api/host";
+import type { ViewerHost } from "@thesia/viewer/api/host";
 import * as backend from "./backend-wrapper";
 
-export const desktopViewerHost: ViewerHost<
-  { path: string },
-  backend.DesktopChange,
-  Partial<UserSettings>,
-  backend.DesktopChange
-> = {
+export const desktopViewerHost = {
   addTracks: backend.addTracks,
   removeTracks: backend.removeTracks,
-  updateUserSettings: async ({ specSetting, dBRange }) => {
-    if (specSetting) await backend.setSpecSetting(specSetting);
-    if (dBRange !== undefined) await backend.setdBRange(dBRange);
-  },
+  updateUserSettings: backend.updateUserSettings,
   getAudioRenderMetadata: backend.getAudioRenderMetadata,
   getWaveformTile: backend.getWaveformTile,
   getSpectrogramTile: backend.getSpectrogramTile,
   getLimiterGainEnvelope: backend.getLimiterGainEnvelope,
   showAxisContextMenu: backend.showAxisContextMenu,
-};
+} satisfies ViewerHost<{ path: string }, backend.DesktopChange, backend.DesktopChange>;

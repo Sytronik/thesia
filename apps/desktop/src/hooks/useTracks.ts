@@ -1,8 +1,9 @@
+import { settingsDiff } from "@thesia/viewer/api/settings";
 import { desktopViewerHost } from "src/api/viewer-host";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import { difference } from "@thesia/viewer/utils/arrayUtils";
 import { summaryReader } from "@thesia/viewer/api/summary";
-import type { TrackInfo } from "@thesia/viewer/api/host";
+import type { TrackInfo, UserSettingsPatch } from "@thesia/viewer/api/host";
 import useEvent from "react-use-event-hook";
 import type { DesktopChange, UserSettings } from "src/api/backend-wrapper";
 import BackendAPI from "../api";
@@ -39,17 +40,10 @@ function useTracks(userSettings: UserSettings) {
     }
     return { maxTrackSec, maxTrackHz, trackIdChMap };
   }, [tracks]);
-  const [currentSpecSetting, setCurrentSpecSetting] = useState<SpecSetting>(
-    userSettings.specSetting,
-  );
-  const [blend, setBlend] = useState<number>(userSettings.blend);
-  const [currentdBRange, setCurrentdBRange] = useState<number>(userSettings.dBRange);
-  const [currentCommonGuardClipping, setCurrentCommonGuardClipping] = useState<GuardClippingMode>(
-    userSettings.commonGuardClipping,
-  );
-  const [currentCommonNormalize, setCurrentCommonNormalize] = useState<NormalizeTarget>(
-    userSettings.commonNormalize,
-  );
+  const [settings, setSettings] = useState(userSettings);
+  const latest = useRef(userSettings);
+  const [settingsError, setSettingsError] = useState("");
+  const [controlRevision, resetControls] = useState(0);
 
   const mutate = useEvent(async (work: () => Promise<DesktopChange>, index?: number) => {
     setPending((n) => n + 1);
@@ -135,74 +129,40 @@ function useTracks(userSettings: UserSettings) {
     setHiddenTrackIds([]);
   });
 
-  async function updateAnalysis<K extends Exclude<keyof UserSettings, "blend">>(
-    key: K,
-    update: () => Promise<void>,
-    read: () => Promise<UserSettings[K]>,
-    apply: (value: UserSettings[K]) => void,
-  ) {
-    setPending((n) => n + 1);
-    await update();
-    const effective = await read();
-    apply(effective);
-    await BackendAPI.setUserSettings({ [key]: effective });
-    if (key === "commonNormalize" || key === "commonGuardClipping")
-      setTracks(
-        (prev) =>
-          new Map(
-            [...prev].map(([id, track]) => [
-              id,
-              localTrack({ ...track, audioRevision: track.audioRevision + 1 }, track.displayName),
-            ]),
-          ),
-      );
-    setAnalysisRevision((v) => v + 1);
-    setBounds(undefined);
-    setRevision((v) => v + 1);
-    setPending((n) => n - 1);
-  }
-
-  const setBlendAndSetUserSetting = useEvent((v: number) => {
-    setBlend(v);
-    BackendAPI.setUserSettings({ blend: v });
+  const update = useEvent(async (patch: UserSettingsPatch) => {
+    const loading = patch.blend === undefined;
+    if (loading) setPending((n) => n + 1);
+    try {
+      const { analysisBounds, ...effective } = await desktopViewerHost.updateUserSettings(patch);
+      const { blend, ...analysis } = settingsDiff(latest.current, effective);
+      if (blend !== undefined || Object.keys(analysis).length) {
+        latest.current = effective;
+        setSettings(effective);
+      }
+      if (analysis.commonNormalize || analysis.commonGuardClipping) {
+        setTracks(
+          (prev) =>
+            new Map(
+              [...prev].map(([id, track]) => [
+                id,
+                localTrack({ ...track, audioRevision: track.audioRevision + 1 }, track.displayName),
+              ]),
+            ),
+        );
+      }
+      if (Object.keys(analysis).length) {
+        setAnalysisRevision((v) => v + 1);
+        setBounds(analysisBounds);
+        setRevision((v) => v + 1);
+      }
+      setSettingsError("");
+    } catch (error) {
+      setSettingsError(String(error));
+      resetControls((n) => n + 1);
+    } finally {
+      if (loading) setPending((n) => n - 1);
+    }
   });
-
-  const setSpecSetting = useEvent((value: SpecSetting) =>
-    updateAnalysis(
-      "specSetting",
-      () => desktopViewerHost.updateUserSettings({ specSetting: value }),
-      BackendAPI.getSpecSetting,
-      setCurrentSpecSetting,
-    ),
-  );
-
-  const setdBRange = useEvent((value: number) =>
-    updateAnalysis(
-      "dBRange",
-      () => desktopViewerHost.updateUserSettings({ dBRange: value }),
-      BackendAPI.getdBRange,
-      setCurrentdBRange,
-    ),
-  );
-
-  const setCommonGuardClipping = useEvent((value: GuardClippingMode) =>
-    updateAnalysis(
-      "commonGuardClipping",
-      () => BackendAPI.setCommonGuardClipping(value),
-      BackendAPI.getCommonGuardClipping,
-      setCurrentCommonGuardClipping,
-    ),
-  );
-
-  const setCommonNormalize = useEvent((value: NormalizeTarget) =>
-    updateAnalysis(
-      "commonNormalize",
-      () => BackendAPI.setCommonNormalize(value),
-      BackendAPI.getCommonNormalize,
-      setCurrentCommonNormalize,
-    ),
-  );
-
   return {
     trackIds,
     hiddenTrackIds,
@@ -213,11 +173,9 @@ function useTracks(userSettings: UserSettings) {
     bounds,
     revision,
     analysisRevision,
-    specSetting: currentSpecSetting,
-    blend,
-    dBRange: currentdBRange,
-    commonNormalize: currentCommonNormalize,
-    commonGuardClipping: currentCommonGuardClipping,
+    ...settings,
+    settingsError,
+    controlRevision,
     reloadTracks,
 
     addTracks,
@@ -226,11 +184,13 @@ function useTracks(userSettings: UserSettings) {
     changeTrackOrder,
     showHiddenTracks,
     ignoreError,
-    setSpecSetting,
-    setBlend: setBlendAndSetUserSetting,
-    setdBRange,
-    setCommonNormalize,
-    setCommonGuardClipping,
+    setSpecSetting: useEvent((specSetting: Partial<SpecSetting>) => update({ specSetting })),
+    setBlend: useEvent((blend: number) => update({ blend })),
+    setdBRange: useEvent((dBRange: number) => update({ dBRange })),
+    setCommonNormalize: useEvent((commonNormalize: NormalizeTarget) => update({ commonNormalize })),
+    setCommonGuardClipping: useEvent((commonGuardClipping: GuardClippingMode) =>
+      update({ commonGuardClipping }),
+    ),
   };
 }
 

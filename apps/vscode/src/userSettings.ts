@@ -1,6 +1,6 @@
 import type { Memento } from "vscode";
 import type { UserSettings } from "@thesia/viewer/api/host";
-import type { UserSettingsPatch } from "@thesia/vscode-protocol";
+import type { UserSettingsPatch } from "@thesia/viewer/api/host";
 
 const settingsKey = "thesia.userSettings";
 

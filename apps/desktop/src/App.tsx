@@ -1,3 +1,4 @@
+import { useBlend } from "@thesia/viewer/hooks/useBlend";
 import { cleanupListener } from "./lib/listener";
 import { useContext, useEffect, useMemo, useRef } from "react";
 import useEvent from "react-use-event-hook";
@@ -43,7 +44,9 @@ export default function App({ userSettings }: AppProps) {
     maxTrackSec,
     maxTrackHz,
     specSetting,
-    blend,
+    blend: effectiveBlend,
+    settingsError,
+    controlRevision,
     dBRange,
     commonNormalize,
     commonGuardClipping,
@@ -55,11 +58,12 @@ export default function App({ userSettings }: AppProps) {
     showHiddenTracks,
     ignoreError,
     setSpecSetting,
-    setBlend,
+    setBlend: saveBlend,
     setdBRange,
     setCommonNormalize,
     setCommonGuardClipping,
   } = useTracks(userSettings);
+  const { blend, setBlend, flushBlend } = useBlend(effectiveBlend, saveBlend);
 
   const {
     selectedTrackIds,
@@ -160,10 +164,7 @@ export default function App({ userSettings }: AppProps) {
     prevTrackIds.current = trackIds.concat(hiddenTrackIds);
   }, [trackIds, hiddenTrackIds, selectTrackAfterAddTracks, selectTrackAfterRemoveTracks]);
 
-  const getBounds = useMemo(
-    () => (bounds ? async () => bounds : desktopBindings.getAnalysisBounds),
-    [bounds],
-  );
+  const getBounds = useMemo(() => async () => bounds ?? null, [bounds]);
   const fetchData = useMemo(
     () => async (trackId: number) => {
       const track = tracks.get(trackId)!;
@@ -200,9 +201,12 @@ export default function App({ userSettings }: AppProps) {
           onVolumeChange={BackendAPI.setVolumedB}
         />
         <div className="flex-container-row flex-item-auto">
+          {settingsError && <div role="alert">{settingsError}</div>}
           <Control
+            key={controlRevision}
+            flushBlend={flushBlend}
             specSetting={specSetting}
-            setSpecSetting={(patch) => setSpecSetting({ ...specSetting, ...patch })}
+            setSpecSetting={setSpecSetting}
             blend={blend}
             setBlend={setBlend}
             dBRange={dBRange}

@@ -397,14 +397,6 @@ impl TrackList {
         self.max_sec = max_sec;
     }
 
-    pub fn set_common_normalize(&mut self, target: NormalizeTarget) {
-        self.set_common_audio_settings(target, self.common_guard_clipping);
-    }
-
-    pub fn set_common_guard_clipping(&mut self, mode: GuardClippingMode) {
-        self.set_common_audio_settings(self.common_normalize, mode);
-    }
-
     /// Returns whether the tracks were reprocessed.
     pub fn set_common_audio_settings(
         &mut self,

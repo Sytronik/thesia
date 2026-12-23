@@ -13,16 +13,12 @@ import BackendAPI, {
   listenMenuEditFreqUpperLimit,
 } from "./index";
 
-export const desktopBindings: Omit<ViewerBindings, "fetchData"> = {
+export const desktopBindings: Omit<ViewerBindings, "fetchData" | "getAnalysisBounds"> = {
   isApple: isApple(),
   showTrackContextMenu: BackendAPI.showTrackContextMenu,
   listenEdit: listenMenuEditAmpRange,
   listenEditLower: listenMenuEditFreqLowerLimit,
   listenEditUpper: listenMenuEditFreqUpperLimit,
-  async getAnalysisBounds() {
-    const [mindB, maxdB] = await Promise.all([BackendAPI.getMindB(), BackendAPI.getMaxdB()]);
-    return { mindB, maxdB };
-  },
   subscribe(actions) {
     const subscriptions = [
       listenFreqZoomIn(actions.freqZoomIn),

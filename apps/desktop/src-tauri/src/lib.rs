@@ -35,62 +35,30 @@ fn is_dev() -> bool {
 
 #[tauri::command]
 fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSettings> {
-    let user_settings = settings::read(&app)?;
-
-    #[allow(non_snake_case)]
-    let dB_range = user_settings.dB_range.map(|value| value as f32);
-
-    #[allow(non_snake_case)]
-    if let Some(dB_range) = dB_range {
-        MultiTrackAnalyzer::validate_dB_range(dB_range).map_err(tauri::Error::Anyhow)?;
-    }
-    let user_settings = {
-        let mut tracklist = SESSION.tracks.write();
-        let mut analyzer = SESSION.analyzer.write();
-        if !tracklist.is_empty() {
-            *tracklist = TrackList::new();
-            *analyzer = MultiTrackAnalyzer::new();
-        }
-        analyzer.set_colormap_length(&tracklist, (colormap_rgba.len() / 4) as u32);
-        if let Some(setting) = &user_settings.spec_setting {
-            analyzer
-                .set_setting(&tracklist, setting)
-                .map_err(tauri::Error::Anyhow)?;
-        }
-
-        #[allow(non_snake_case)]
-        if let Some(dB_range) = dB_range {
-            analyzer
-                .set_dB_range(&tracklist, dB_range)
-                .map_err(tauri::Error::Anyhow)?;
-        }
-
-        if let Some(mode) = &user_settings.common_guard_clipping {
-            tracklist.set_common_guard_clipping(*mode);
-        }
-        if let Some(target) = &user_settings.common_normalize {
-            tracklist.set_common_normalize(*target);
-        }
-        UserSettings {
-            spec_setting: analyzer.setting.clone(),
-            blend: user_settings.blend.unwrap_or(0.5),
-            dB_range: analyzer.dB_range as f64,
-            common_guard_clipping: tracklist.common_guard_clipping,
-            common_normalize: serde_json::to_value(tracklist.common_normalize).unwrap(),
-        }
-    };
+    let patch = settings::read(&app)?;
     {
+        let mut tracks = SESSION.tracks.write();
+        let mut analyzer = SESSION.analyzer.write();
+        *tracks = TrackList::new();
+        *analyzer = MultiTrackAnalyzer::new();
+        analyzer.set_colormap_length(&tracks, (colormap_rgba.len() / 4) as u32);
         let mut cache = SESSION.tiles.write();
         cache.invalidate_all();
         cache.set_colormap(colormap_rgba);
     }
+    let user_settings = merged_settings(
+        &UserSettings {
+            analysis: SESSION.analysis_settings(),
+            blend: 0.5,
+        },
+        patch,
+    )?;
     SESSION
-        .spec_setting
-        .write()
-        .clone_from(&user_settings.spec_setting);
-
-    let settings_json = json!(user_settings);
-    settings::write(&app, settings_json, false)?;
+        .apply_settings(&user_settings.analysis)
+        .map_err(tauri::Error::Anyhow)?;
+    if let Err(error) = settings::write(&app, json!(user_settings), false) {
+        log::warn!("Could not save startup settings: {error}");
+    }
 
     player::spawn_task(app);
     Ok(ConstsAndUserSettings {
@@ -99,9 +67,61 @@ fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSe
     })
 }
 
+fn merged_settings(
+    current: &UserSettings,
+    patch: UserSettingsPatch,
+) -> tauri::Result<UserSettings> {
+    let blend = patch.blend.unwrap_or(current.blend);
+    if !(0.0..=1.0).contains(&blend) {
+        return Err(tauri::Error::Anyhow(anyhow::anyhow!(
+            "Blend must be between 0 and 1"
+        )));
+    }
+    Ok(UserSettings {
+        blend,
+        analysis: current
+            .analysis
+            .merged(patch.analysis)
+            .map_err(tauri::Error::Anyhow)?,
+    })
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsResult {
+    settings: UserSettings,
+    analysis_bounds: AnalysisBounds,
+}
+
 #[tauri::command]
-async fn set_user_settings(app: AppHandle, settings: serde_json::Value) -> tauri::Result<()> {
-    settings::write(&app, settings, true)
+async fn update_user_settings(
+    app: AppHandle,
+    patch: UserSettingsPatch,
+) -> tauri::Result<SettingsResult> {
+    spawn_write_lock_task(move || {
+        let current = UserSettings {
+            analysis: SESSION.analysis_settings(),
+            blend: settings::read(&app)?.blend.unwrap_or(0.5),
+        };
+        let settings = merged_settings(&current, patch)?;
+        if current != settings {
+            // Persist validated effective values first. A failed save leaves the session unchanged.
+            settings::write(&app, json!(settings), true)?;
+            if current.analysis != settings.analysis {
+                SESSION
+                    .apply_settings(&settings.analysis)
+                    .map_err(tauri::Error::Anyhow)?;
+                if current.analysis.audio_changed(&settings.analysis) {
+                    player::send_from_worker(PlayerCommand::SetTrack((None, None)));
+                }
+            }
+        }
+        Ok(SettingsResult {
+            settings,
+            analysis_bounds: SESSION.analysis_bounds(),
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -176,84 +196,6 @@ async fn remove_tracks(track_ids: Vec<usize>) -> DesktopChange {
 }
 
 #[tauri::command]
-#[allow(non_snake_case)]
-fn get_dB_range() -> f64 {
-    SESSION.analyzer.read().dB_range as f64
-}
-
-#[tauri::command]
-#[allow(non_snake_case)]
-async fn set_dB_range(dB_range: f64) -> tauri::Result<()> {
-    spawn_write_lock_task(move || {
-        let tracklist = SESSION.tracks.read();
-        SESSION
-            .analyzer
-            .write()
-            .set_dB_range(&tracklist, dB_range as f32)
-    })
-    .await
-    .map_err(tauri::Error::Anyhow)?;
-    SESSION.tiles.write().invalidate_spectrogram();
-    Ok(())
-}
-
-#[tauri::command]
-fn get_spec_setting() -> SpecSetting {
-    SESSION.spec_setting.read().clone()
-}
-
-#[tauri::command]
-async fn set_spec_setting(spec_setting: SpecSetting) -> tauri::Result<()> {
-    spec_setting.validate().map_err(tauri::Error::Anyhow)?;
-    SESSION.spec_setting.write().clone_from(&spec_setting);
-    spawn_write_lock_task(move || {
-        let tracklist = SESSION.tracks.read();
-        SESSION
-            .analyzer
-            .write()
-            .set_setting(&tracklist, &spec_setting)
-    })
-    .await
-    .map_err(tauri::Error::Anyhow)?;
-    SESSION.tiles.write().invalidate_spectrogram();
-    Ok(())
-}
-
-#[tauri::command]
-fn get_common_guard_clipping() -> GuardClippingMode {
-    SESSION.tracks.read().common_guard_clipping
-}
-
-#[tauri::command]
-async fn set_common_guard_clipping(mode: GuardClippingMode) {
-    spawn_write_lock_task(move || {
-        SESSION.tracks.write().set_common_guard_clipping(mode);
-        let tracklist = SESSION.tracks.read();
-        SESSION.analyzer.write().update_all_specs_imgs(&tracklist);
-    })
-    .await;
-    SESSION.tiles.write().invalidate_all();
-    _refresh_track_player().await;
-}
-
-#[tauri::command]
-fn get_common_normalize() -> NormalizeTarget {
-    SESSION.tracks.read().common_normalize
-}
-
-#[tauri::command]
-async fn set_common_normalize(target: NormalizeTarget) {
-    spawn_write_lock_task(move || {
-        SESSION.tracks.write().set_common_normalize(target);
-        let tracklist = SESSION.tracks.read();
-        SESSION.analyzer.write().update_all_specs_imgs(&tracklist);
-    })
-    .await;
-    SESSION.tiles.write().invalidate_all();
-    _refresh_track_player().await;
-}
-
-#[tauri::command]
 fn get_audio_render_metadata(channels: Vec<TrackChannel>) -> Vec<Option<AudioRenderMetadata>> {
     SESSION.get_audio_render_metadata(&channels)
 }
@@ -271,18 +213,6 @@ fn get_spectrogram_tile(request: SpectrogramTileRequest) -> tauri::Result<Respon
 #[tauri::command]
 async fn get_limiter_gain_envelope(track_id: usize) -> tauri::Result<Option<Vec<f32>>> {
     tauri::async_runtime::spawn_blocking(move || SESSION.get_limiter_gain_envelope(track_id)).await
-}
-
-#[tauri::command]
-#[allow(non_snake_case)]
-fn get_max_dB() -> JsonNumber {
-    SESSION.analyzer.read().max_dB.into()
-}
-
-#[tauri::command]
-#[allow(non_snake_case)]
-fn get_min_dB() -> JsonNumber {
-    SESSION.analyzer.read().min_dB.into()
 }
 
 #[tauri::command]
@@ -317,11 +247,6 @@ async fn pause_player() {
 #[tauri::command]
 async fn resume_player() {
     player::send(PlayerCommand::Resume).await;
-}
-
-#[inline]
-async fn _refresh_track_player() {
-    player::send(PlayerCommand::SetTrack((None, None))).await;
 }
 
 fn project_root() -> PathBuf {
@@ -399,26 +324,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             is_dev,
             init,
-            set_user_settings,
+            update_user_settings,
             get_open_files_dialog_path,
             set_open_files_dialog_path,
             add_tracks,
             reload_tracks,
             remove_tracks,
-            get_dB_range,
-            set_dB_range,
-            get_spec_setting,
-            set_spec_setting,
-            get_common_guard_clipping,
-            set_common_guard_clipping,
-            get_common_normalize,
-            set_common_normalize,
             get_audio_render_metadata,
             get_waveform_tile,
             get_spectrogram_tile,
             get_limiter_gain_envelope,
-            get_max_dB,
-            get_min_dB,
             get_track_summary,
             set_volume_dB,
             set_track_player,

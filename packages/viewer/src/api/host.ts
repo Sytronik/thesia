@@ -109,15 +109,13 @@ export interface UserSettings {
   commonNormalize: NormalizeTarget;
 }
 
-export interface ViewerHost<
-  Source,
-  AddResult = void,
-  Config = UserSettings,
-  RemoveResult = void,
-> extends TileHost {
+export type UserSettingsPatch = Partial<Omit<UserSettings, "specSetting">> & {
+  specSetting?: Partial<SpecSetting>;
+};
+export interface ViewerHost<Source, AddResult = void, RemoveResult = void> extends TileHost {
   addTracks(sources: Source[]): Promise<AddResult>;
   removeTracks(ids: number[]): Promise<RemoveResult>;
-  updateUserSettings(config: Config): Promise<void>;
+  updateUserSettings(patch: UserSettingsPatch): Promise<UserSettings>;
 }
 
 export interface TrackSummary {

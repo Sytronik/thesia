@@ -9,8 +9,7 @@ use napi_derive::napi;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use thesia_core::{
-    GuardClippingMode, MultiTrackSession, NormalizeTarget, SpecSetting, SpectrogramTileRequest,
-    TrackChannel, WaveformTileRequest,
+    AnalysisPatch, MultiTrackSession, SpectrogramTileRequest, TrackChannel, WaveformTileRequest,
 };
 
 #[derive(Deserialize)]
@@ -20,37 +19,15 @@ use thesia_core::{
     rename_all_fields = "camelCase"
 )]
 enum Operation {
-    AddTrack {
-        track_id: u32,
-        path: String,
-    },
-    RemoveTrack {
-        track_id: u32,
-    },
-    ReloadTrack {
-        track_id: u32,
-    },
-    SetUserSettings {
-        spec_setting: SpecSetting,
-        #[allow(non_snake_case)]
-        dB_range: f32,
-        common_normalize: Option<NormalizeTarget>,
-        common_guard_clipping: Option<GuardClippingMode>,
-    },
+    AddTrack { track_id: u32, path: String },
+    RemoveTrack { track_id: u32 },
+    ReloadTrack { track_id: u32 },
+    UpdateUserSettings(AnalysisPatch),
     GetAnalysisBounds,
-    GetLimiterGainEnvelope {
-        track_id: u32,
-    },
-    GetTrackSummary {
-        track_id: u32,
-    },
-    GetAudioRenderMetadata {
-        channels: Vec<TrackChannel>,
-    },
-    GetPlaybackChunk {
-        track_id: u32,
-        start_frame: usize,
-    },
+    GetLimiterGainEnvelope { track_id: u32 },
+    GetTrackSummary { track_id: u32 },
+    GetAudioRenderMetadata { channels: Vec<TrackChannel> },
+    GetPlaybackChunk { track_id: u32, start_frame: usize },
     GetWaveformTile(WaveformTileRequest),
     GetSpectrogramTile(SpectrogramTileRequest),
 }
@@ -129,17 +106,13 @@ impl Task for SessionTask {
             Operation::ReloadTrack { track_id } => Ok(Either::A(json!(
                 session.reload_tracks(&[*track_id as usize])
             ))),
-            Operation::SetUserSettings {
-                spec_setting,
-                dB_range,
-                common_normalize,
-                common_guard_clipping,
-            } => {
-                session
-                    .set_config(spec_setting, *dB_range)
+            Operation::UpdateUserSettings(patch) => {
+                let effective = session
+                    .analysis_settings()
+                    .merged(patch.clone())
                     .map_err(js_error)?;
-                session.set_common_audio_settings(*common_normalize, *common_guard_clipping);
-                Ok(Either::A(Value::Null))
+                session.apply_settings(&effective).map_err(js_error)?;
+                Ok(Either::A(json!(effective)))
             }
             Operation::GetAnalysisBounds => Ok(Either::A(json!(session.analysis_bounds()))),
             Operation::GetLimiterGainEnvelope { track_id } => Ok(Either::A(json!(

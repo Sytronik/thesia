@@ -1,4 +1,9 @@
-import type { UserSettings, AudioTrack, TimelinePosition } from "@thesia/viewer/api/host";
+import type {
+  UserSettingsPatch,
+  UserSettings,
+  AudioTrack,
+  TimelinePosition,
+} from "@thesia/viewer/api/host";
 
 export const UPLOAD_CHUNK_BYTES = 256 * 1024;
 export const MAX_TILE_REQUESTS = 4;
@@ -26,11 +31,7 @@ export type NapiOperation =
   | { kind: "getTrackSummary"; trackId: number }
   | { kind: "reloadTrack"; trackId: number }
   | { kind: "removeTrack"; trackId: number }
-  | ({ kind: "setUserSettings" } & UserSettings);
-
-export type UserSettingsPatch = Partial<Omit<UserSettings, "specSetting">> & {
-  specSetting?: Partial<UserSettings["specSetting"]>;
-};
+  | ({ kind: "updateUserSettings" } & Omit<UserSettingsPatch, "blend">);
 
 export type Request =
   | { kind: "ready"; colormap: number[] }
@@ -45,8 +46,8 @@ export type Request =
   | { kind: "firstRender"; milliseconds: number }
   | { kind: "tileTiming"; count: number; milliseconds: number }
   | { kind: "position"; position: TimelinePosition }
-  | ({ kind: "setUserSettings" } & UserSettingsPatch)
-  | Exclude<NapiOperation, { kind: "addTrack" | "setUserSettings" }>;
+  | ({ kind: "updateUserSettings" } & UserSettingsPatch)
+  | Exclude<NapiOperation, { kind: "addTrack" | "updateUserSettings" }>;
 
 export type WebviewMessage = { client: string; requestId: number; request: Request };
 
@@ -107,17 +108,21 @@ export interface AddonResponses {
   addTrack: TrackResponse;
   reloadTrack: TrackResponse;
   removeTrack: TrackResponse;
-  setUserSettings: null;
+  updateUserSettings: Omit<UserSettings, "blend">;
 }
 export type Responses = {
-  [K in Request["kind"]]: K extends "reloadTrack" | "removeTrack" | "setUserSettings"
-    ? void
-    : K extends keyof AddonResponses
-      ? AddonResponses[K] | null
-      : K extends "importUris"
-        ? number[] | undefined
-        : K extends "uploadFinish"
-          ? number | undefined
-          : K extends "confirmUpload" ? boolean : void;
+  [K in Request["kind"]]: K extends "updateUserSettings"
+    ? UserSettings
+    : K extends "reloadTrack" | "removeTrack"
+      ? void
+      : K extends keyof AddonResponses
+        ? AddonResponses[K] | null
+        : K extends "importUris"
+          ? number[] | undefined
+          : K extends "uploadFinish"
+            ? number | undefined
+            : K extends "confirmUpload"
+              ? boolean
+              : void;
 };
 export type Send = <R extends Request>(request: R) => Promise<Responses[R["kind"]]>;

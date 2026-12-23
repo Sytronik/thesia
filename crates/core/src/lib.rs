@@ -12,6 +12,8 @@ mod audio;
 mod dynamics;
 mod render_tiles;
 mod session;
+mod settings;
+pub use settings::*;
 mod spectrogram;
 mod track;
 mod tuple_hasher;
