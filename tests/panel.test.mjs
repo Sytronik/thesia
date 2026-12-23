@@ -14,6 +14,7 @@ async function openPanel(t, execute) {
   const pending = new Map();
   const state = new Map();
   const store = { get: (key) => state.get(key), update: (key, value) => state.set(key, value) };
+  let revision = 0;
   let receive,
     viewChanged,
     open,
@@ -65,7 +66,19 @@ async function openPanel(t, execute) {
     "node:module": {
       createRequire: () => () => ({
         NapiSession: class {
-          execute = execute;
+          async execute(op) {
+            const result = await execute(op);
+            if (op.commonNormalize || op.commonGuardClipping) revision++;
+            if (result !== track) return result;
+            const info = { ...JSON.parse(track), trackId: op.trackId, audioRevision: 0 };
+            if (op.kind === "addTrack") return JSON.stringify({ added: [info] });
+            if (op.kind === "reloadTrack")
+              return JSON.stringify({
+                updated: [{ ...info, audioRevision: ++revision }],
+                failedIds: [],
+              });
+            return result;
+          }
           close() {
             closeCount++;
           }

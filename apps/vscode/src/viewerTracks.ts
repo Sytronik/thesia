@@ -9,18 +9,7 @@ type ViewerTrack = AudioTrack & {
   getSummary: () => Promise<TrackSummary | null>;
 };
 
-function summaryReader(trackId: number, read: ReadSummary) {
-  // Share the in-flight request too. During import it can span several snapshots.
-  let pending: Promise<TrackSummary | null> | undefined;
-  return () => {
-    pending ??= read(trackId).then((summary) => {
-      if (!summary) pending = undefined;
-      return summary;
-    });
-    return pending;
-  };
-}
-
+import { summaryReader } from "@thesia/viewer/api/summary";
 export function reconcileTracks(previous: ViewerTrack[], tracks: AudioTrack[], read: ReadSummary) {
   const byId = new Map(previous.map((track) => [track.trackId, track]));
   return tracks.map((track) => {

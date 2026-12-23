@@ -63,16 +63,30 @@ export interface TimelinePosition {
   trackOrder?: number[];
 }
 
-export interface AudioTrack {
+export interface TrackInfo {
   trackId: number;
-  audioRevision: number;
-  name: string;
-  source: string;
-  displayName?: string;
   /** Zero reserves a saved track row until its audio can be loaded. */
   channels: number;
   durationSec: number;
   sampleRate: number;
+  audioRevision: number;
+}
+
+export interface TrackListChange<T = number> {
+  added: TrackInfo[];
+  updated: TrackInfo[];
+  removedIds: number[];
+  analysisBounds: AnalysisBounds<T>;
+  changedIds: number[];
+  unchangedIds: number[];
+  failedIds: number[];
+  invalidPaths: string[];
+}
+
+export interface AudioTrack extends TrackInfo {
+  name: string;
+  source: string;
+  displayName?: string;
 }
 
 export type GuardClippingMode = "Clip" | "ReduceGlobalLevel" | "Limiter";
@@ -94,9 +108,14 @@ export interface UserSettings {
   commonNormalize: NormalizeTarget;
 }
 
-export interface ViewerHost<Source, AddResult = void, Config = UserSettings> extends TileHost {
+export interface ViewerHost<
+  Source,
+  AddResult = void,
+  Config = UserSettings,
+  RemoveResult = void,
+> extends TileHost {
   addTracks(sources: Source[]): Promise<AddResult>;
-  removeTracks(ids: number[]): Promise<void>;
+  removeTracks(ids: number[]): Promise<RemoveResult>;
   updateUserSettings(config: Config): Promise<void>;
 }
 

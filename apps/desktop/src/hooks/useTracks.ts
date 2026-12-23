@@ -1,36 +1,43 @@
 import { desktopViewerHost } from "src/api/viewer-host";
-import { useRef, useState, useEffect } from "react";
+import { useMemo, useState } from "react";
 import { difference } from "@thesia/viewer/utils/arrayUtils";
+import { summaryReader } from "@thesia/viewer/api/summary";
+import type { TrackInfo } from "@thesia/viewer/api/host";
 import useEvent from "react-use-event-hook";
-import { UserSettings } from "src/api/backend-wrapper";
+import type { DesktopChange, UserSettings } from "src/api/backend-wrapper";
 import BackendAPI from "../api";
 
-type AddTracksResultType = {
-  existingIds: number[];
-  invalidPaths: string[];
-};
-
-const getTrackIdChMap = async (trackIds: number[]) => {
-  const idChArrTuples: [number, IdChArr][] = await Promise.all(
-    trackIds.map(async (id) => {
-      const idChArr = await getTrackIdChArr(id);
-      return [id, idChArr];
-    }),
-  );
-  return new Map(idChArrTuples);
-};
-
-const getTrackIdChArr = async (id: number) => {
-  return Array.from({ length: await BackendAPI.getChannelCounts(id) }, (_, ch) => `${id}_${ch}`);
-};
+type LocalTrack = TrackInfo & { displayName: string; getSummary: ReturnType<typeof summaryReader> };
+function localTrack(info: TrackInfo, displayName: string): LocalTrack {
+  return {
+    ...info,
+    displayName,
+    getSummary: summaryReader(info.trackId, BackendAPI.getTrackSummary),
+  };
+}
 
 function useTracks(userSettings: UserSettings) {
+  const [tracks, setTracks] = useState(new Map<number, LocalTrack>());
   const [trackIds, setTrackIds] = useState<number[]>([]);
   const [hiddenTrackIds, setHiddenTrackIds] = useState<number[]>([]);
   const [erroredTrackIds, setErroredTrackIds] = useState<number[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [needRefreshTrackIdChArr, setNeedRefreshTrackIdChArr] = useState<IdChArr>([]);
-
+  const [pending, setPending] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [bounds, setBounds] = useState<DesktopChange["analysisBounds"]>();
+  const dimensions = useMemo(() => {
+    const trackIdChMap: IdChMap = new Map();
+    let maxTrackSec = 0,
+      maxTrackHz = 0;
+    for (const { trackId, channels, durationSec, sampleRate } of tracks.values()) {
+      maxTrackSec = Math.max(maxTrackSec, durationSec);
+      maxTrackHz = Math.max(maxTrackHz, sampleRate / 2);
+      trackIdChMap.set(
+        trackId,
+        Array.from({ length: channels }, (_, channel) => trackId + "_" + channel),
+      );
+    }
+    return { maxTrackSec, maxTrackHz, trackIdChMap };
+  }, [tracks]);
   const [currentSpecSetting, setCurrentSpecSetting] = useState<SpecSetting>(
     userSettings.specSetting,
   );
@@ -43,127 +50,60 @@ function useTracks(userSettings: UserSettings) {
     userSettings.commonNormalize,
   );
 
-  const waitingIdsRef = useRef<Set<number>>(new Set());
-  const addToWaitingIds = useEvent((ids: number[]) => {
-    ids.forEach((id) => waitingIdsRef.current.add(id));
-  });
-
-  const [maxTrackSec, setMaxTrackSec] = useState<number>(0);
-  const [maxTrackHz, setMaxTrackHz] = useState<number>(0);
-  const [trackIdChMap, setTrackIdChMap] = useState<IdChMap>(new Map());
-  const prevTrackIdsKeyRef = useRef<string | null>(null);
-  useEffect(() => {
-    const trackIdsKey = trackIds.join(",");
-    const trackIdsChanged = prevTrackIdsKeyRef.current !== trackIdsKey;
-    prevTrackIdsKeyRef.current = trackIdsKey;
-    if (!trackIdsChanged && needRefreshTrackIdChArr.length === 0) return;
-
-    Promise.all([
-      BackendAPI.getLongestTrackLengthSec(),
-      BackendAPI.getMaxTrackHz(),
-      getTrackIdChMap(trackIds),
-    ]).then(([_maxTrackSec, _maxTrackHz, _trackIdChMap]) => {
-      setMaxTrackSec(_maxTrackSec);
-      setMaxTrackHz(_maxTrackHz);
-      setTrackIdChMap(_trackIdChMap);
-    });
-  }, [trackIds, needRefreshTrackIdChArr]);
-
-  const addTracks = useEvent(
-    async (paths: string[], index: number | null = null): Promise<AddTracksResultType> => {
-      try {
-        setIsLoading(true);
-        const idsOfInputPaths = await Promise.all(paths.map(BackendAPI.findIdByPath));
-        const newPaths = paths.filter((_, i) => idsOfInputPaths[i] === -1);
-        const existingIds = idsOfInputPaths.filter((id) => id !== -1);
-
-        if (!newPaths.length) return { existingIds, invalidPaths: [] };
-
-        const newIds = [...Array(newPaths.length).keys()].map((i) => {
-          if (waitingIdsRef.current.size > 0) {
-            const id = waitingIdsRef.current.values().next().value as number;
-            waitingIdsRef.current.delete(id);
-            return id;
+  const mutate = useEvent(async (work: () => Promise<DesktopChange>, index?: number) => {
+    setPending((n) => n + 1);
+    try {
+      const change = await work();
+      const { added, removedIds, updated, displayNames, failedIds, unchangedIds, changedIds } =
+        change;
+      setErroredTrackIds((previous) =>
+        difference(previous, [...removedIds, ...failedIds, ...unchangedIds, ...changedIds]).concat(
+          failedIds,
+        ),
+      );
+      if (added.length || removedIds.length || updated.length) {
+        setTracks((previous) => {
+          const next = new Map(previous);
+          removedIds.forEach((id) => next.delete(id));
+          for (const info of [...added, ...updated]) {
+            const id = info.trackId;
+            next.set(id, localTrack(info, displayNames[id] ?? previous.get(id)?.displayName ?? ""));
           }
-          return trackIds.length + i;
+          for (const [id, track] of next)
+            if (displayNames[id] && displayNames[id] !== track.displayName)
+              next.set(id, { ...track, displayName: displayNames[id] });
+          return next;
         });
-
-        const addedIds = await desktopViewerHost.addTracks(
-          newPaths.map((path, i) => ({ id: newIds[i], path })),
-        );
-        if (addedIds.length) {
-          setTrackIds((prevTrackIds) => {
-            if (index === null) {
-              return prevTrackIds.concat(addedIds);
-            }
-            const newTrackIds = [...prevTrackIds];
-            newTrackIds.splice(index, 0, ...addedIds);
-            return newTrackIds;
-          });
-        }
-
-        if (newIds.length === addedIds.length) return { existingIds, invalidPaths: [] };
-
-        const invalidIds = difference(newIds, addedIds);
-        const invalidPaths = invalidIds.map((id) => newPaths[newIds.indexOf(id)]);
-        addToWaitingIds(invalidIds);
-
-        return { existingIds, invalidPaths };
-      } catch (err) {
-        console.error("Track adds error", err);
-        alert("Track adds error");
-
-        return { existingIds: [], invalidPaths: [] };
+        setTrackIds((previous) => {
+          const next = difference(previous, removedIds);
+          next.splice(index ?? next.length, 0, ...added.map((t) => t.trackId));
+          return next;
+        });
+        setHiddenTrackIds((previous) => difference(previous, removedIds));
+        setBounds(change.analysisBounds);
+        setRevision((v) => v + 1);
       }
-    },
+      return change.invalidPaths;
+    } catch (error) {
+      console.error(error);
+      alert("Could not update tracks");
+      return [];
+    } finally {
+      setPending((n) => n - 1);
+    }
+  });
+  const addTracks = useEvent((paths: string[], index?: number) =>
+    mutate(() => desktopViewerHost.addTracks(paths.map((path) => ({ path }))), index),
   );
-
   const reloadTracks = useEvent(async (ids: number[]) => {
-    try {
-      setIsLoading(true);
-      const { changedIds, failedIds } = await BackendAPI.reloadTracks(ids);
-      setErroredTrackIds((previous) => difference(previous, ids).concat(failedIds));
-      if (changedIds.length > 0) {
-        setTrackIds((prevTrackIds) => prevTrackIds.slice());
-      }
-    } catch (err) {
-      console.error("Could not reload tracks", err);
-    }
+    await mutate(() => BackendAPI.reloadTracks(ids));
   });
-
-  const refreshTracks = useEvent(async () => {
-    try {
-      const needRefreshIdChArr = await BackendAPI.applyTrackListChanges();
-      if (needRefreshIdChArr)
-        setNeedRefreshTrackIdChArr(
-          needRefreshIdChArr.map(({ trackId, channel }) => trackId + "_" + channel),
-        );
-
-      setIsLoading(false);
-    } catch (err) {
-      console.error("Could not refresh tracks", err);
-    }
-  });
-
-  const ignoreError = useEvent((erroredId: number) => {
-    setErroredTrackIds((prevErroredTrackIds) => difference(prevErroredTrackIds, [erroredId]));
-  });
-
   const removeTracks = useEvent(async (ids: number[]) => {
-    const existingIds = ids.filter((id) => trackIds.includes(id));
-    if (existingIds.length === 0) return;
-    setIsLoading(true);
-    setTrackIds((prevTrackIds) => difference(prevTrackIds, ids));
-    setErroredTrackIds((prevErroredTrackIds) => difference(prevErroredTrackIds, ids));
-
-    addToWaitingIds(ids);
-    try {
-      await desktopViewerHost.removeTracks(ids);
-    } catch (err) {
-      console.error("Could not remove track", err);
-      alert("Could not remove track");
-    }
+    await mutate(() => desktopViewerHost.removeTracks(ids));
   });
+  const ignoreError = useEvent((id: number) =>
+    setErroredTrackIds((previous) => difference(previous, [id])),
+  );
 
   const hideTracks = useEvent((dragId: number, ids: number[]) => {
     const newTrackIds = trackIds.filter((id) => !ids.includes(id));
@@ -199,13 +139,24 @@ function useTracks(userSettings: UserSettings) {
     read: () => Promise<UserSettings[K]>,
     apply: (value: UserSettings[K]) => void,
   ) {
-    setIsLoading(true);
+    setPending((n) => n + 1);
     await update();
     const effective = await read();
     apply(effective);
     await BackendAPI.setUserSettings({ [key]: effective });
-    setNeedRefreshTrackIdChArr(Array.from(trackIdChMap.values()).flat());
-    setIsLoading(false);
+    if (key === "commonNormalize" || key === "commonGuardClipping")
+      setTracks(
+        (prev) =>
+          new Map(
+            [...prev].map(([id, track]) => [
+              id,
+              localTrack({ ...track, audioRevision: track.audioRevision + 1 }, track.displayName),
+            ]),
+          ),
+      );
+    setBounds(undefined);
+    setRevision((v) => v + 1);
+    setPending((n) => n - 1);
   }
 
   const setBlendAndSetUserSetting = useEvent((v: number) => {
@@ -249,26 +200,22 @@ function useTracks(userSettings: UserSettings) {
     ),
   );
 
-  const finishRefreshTracks = useEvent(() => {
-    setNeedRefreshTrackIdChArr([]);
-  });
-
   return {
     trackIds,
     hiddenTrackIds,
     erroredTrackIds,
-    trackIdChMap,
-    isLoading,
-    needRefreshTrackIdChArr,
-    maxTrackSec,
-    maxTrackHz,
+    ...dimensions,
+    isLoading: pending > 0,
+    tracks,
+    bounds,
+    revision,
     specSetting: currentSpecSetting,
     blend,
     dBRange: currentdBRange,
     commonNormalize: currentCommonNormalize,
     commonGuardClipping: currentCommonGuardClipping,
     reloadTracks,
-    refreshTracks,
+
     addTracks,
     removeTracks,
     hideTracks,
@@ -280,7 +227,6 @@ function useTracks(userSettings: UserSettings) {
     setdBRange,
     setCommonNormalize,
     setCommonGuardClipping,
-    finishRefreshTracks,
   };
 }
 

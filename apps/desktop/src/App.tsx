@@ -5,6 +5,7 @@ import { DndProvider } from "react-dnd";
 import { TouchBackend } from "react-dnd-touch-backend";
 import BackendAPI, {
   UserSettings,
+  WasmAPI,
   listenMenuOpenAudioTracks,
   listenMenuRemoveSelectedTracks,
   listenOpenFiles,
@@ -35,7 +36,9 @@ export default function App({ userSettings }: AppProps) {
     erroredTrackIds,
     trackIdChMap,
     isLoading,
-    needRefreshTrackIdChArr,
+    tracks,
+    bounds,
+    revision,
     maxTrackSec,
     maxTrackHz,
     specSetting,
@@ -44,7 +47,6 @@ export default function App({ userSettings }: AppProps) {
     commonNormalize,
     commonGuardClipping,
     reloadTracks,
-    refreshTracks,
     addTracks,
     removeTracks,
     hideTracks,
@@ -56,7 +58,6 @@ export default function App({ userSettings }: AppProps) {
     setdBRange,
     setCommonNormalize,
     setCommonGuardClipping,
-    finishRefreshTracks,
   } = useTracks(userSettings);
 
   const {
@@ -83,15 +84,11 @@ export default function App({ userSettings }: AppProps) {
 
   const importBatch = useEvent(
     async (paths: string[], drop?: { index: number; unsupportedPaths: string[] }) => {
-      const { existingIds, invalidPaths } = drop
-        ? await addTracks(paths, drop.index)
-        : await addTracks(paths);
+      const invalidPaths = drop ? await addTracks(paths, drop.index) : await addTracks(paths);
       const unsupportedPaths = drop?.unsupportedPaths ?? [];
       if (unsupportedPaths.length || invalidPaths.length) {
         showFileOpenErrorMsg(unsupportedPaths, invalidPaths);
       }
-      if (existingIds.length) await reloadTracks(existingIds);
-      await refreshTracks();
     },
   );
 
@@ -136,7 +133,6 @@ export default function App({ userSettings }: AppProps) {
   const removeSelectedTracks = useEvent(async () => {
     if (selectedTrackIds.length === 0) return;
     await removeTracks(selectedTrackIds);
-    await refreshTracks();
   });
 
   useHotkeys("backspace, delete", removeSelectedTracks, { preventDefault: true }, [
@@ -163,6 +159,34 @@ export default function App({ userSettings }: AppProps) {
     prevTrackIds.current = trackIds.concat(hiddenTrackIds);
   }, [trackIds, hiddenTrackIds, selectTrackAfterAddTracks, selectTrackAfterRemoveTracks]);
 
+  const getBounds = useMemo(
+    () => (bounds ? async () => bounds : desktopBindings.getAnalysisBounds),
+    [bounds],
+  );
+  const fetchData = useMemo(
+    () => async (trackId: number) => {
+      const track = tracks.get(trackId)!;
+      const summary = await track.getSummary();
+      const mode = { Clip: "clipped", ReduceGlobalLevel: "globally reduced", Limiter: "reduced" }[
+        commonGuardClipping
+      ];
+      return {
+        fileName: track.displayName,
+        time: new Date(track.durationSec * 1000).toISOString().substring(11, 23),
+        formatName: summary?.format ?? "",
+        bitDepth: summary?.bitDepth ?? "",
+        bitrate: summary?.bitrate ?? "",
+        sampleRate: track.sampleRate / 1000 + " kHz",
+        globalLUFS: WasmAPI.formatNumberLabel(summary?.globalLUFS ?? -Infinity, 2) + " LUFS",
+        guardClipStats:
+          summary?.guardClipStats.map(([ch, text]): [number, string] => [
+            ch,
+            mode + " by " + text,
+          ]) ?? [],
+      };
+    },
+    [tracks, commonGuardClipping],
+  );
   useOverlayScrollbars();
 
   return (
@@ -198,7 +222,9 @@ export default function App({ userSettings }: AppProps) {
               selectionIsAdded={selectionIsAdded}
               trackIdChMap={trackIdChMap}
               isLoading={isLoading}
-              needRefreshTrackIdChArr={needRefreshTrackIdChArr}
+              revision={revision}
+              fetchData={fetchData}
+              getAnalysisBounds={getBounds}
               maxTrackSec={maxTrackSec}
               maxTrackHz={maxTrackHz}
               blend={blend}
@@ -208,7 +234,6 @@ export default function App({ userSettings }: AppProps) {
               openAudioTracksHandler={openAudioTracksHandler}
               addDroppedFile={addDroppedFile}
               ignoreError={ignoreError}
-              refreshTracks={refreshTracks}
               reloadTracks={reloadTracks}
               removeTracks={removeTracks}
               hideTracks={hideTracks}
@@ -216,7 +241,6 @@ export default function App({ userSettings }: AppProps) {
               showHiddenTracks={showHiddenTracks}
               selectTrack={selectTrack}
               selectAllTracks={selectAllTracks}
-              finishRefreshTracks={finishRefreshTracks}
             />
           </DevicePixelRatioProvider>
         </div>

@@ -31,7 +31,10 @@ pub enum PlayerCommand {
     /// set volume
     SetVolumedB(f64),
     /// if zero, the default sr is used
-    SetSr(u32),
+    TracksChanged {
+        sample_rate: u32,
+        changed_ids: Vec<usize>,
+    },
     /// arg: (optional track_id, optional start_time (sec))
     /// if track_id is None, the current track is reloaded
     SetTrack((Option<usize>, Option<f64>)),
@@ -41,6 +44,14 @@ pub enum PlayerCommand {
     Pause,
     /// resume playing
     Resume,
+}
+
+pub fn send_from_worker(msg: PlayerCommand) {
+    if let Some(tx) = COMMAND_TX.get()
+        && let Err(error) = tx.blocking_send(msg)
+    {
+        log::error!("player command failed: {error}");
+    }
 }
 
 pub async fn send(msg: PlayerCommand) {
@@ -74,7 +85,10 @@ fn main_loop(mut msg_rx: mpsc::Receiver<PlayerCommand>, app: AppHandle) {
                             &mut current_error,
                         );
                     }
-                    PlayerCommand::SetSr(sr) => {
+                    PlayerCommand::TracksChanged {
+                        sample_rate: sr,
+                        changed_ids,
+                    } => {
                         let new_requested_sr = (sr != 0).then_some(sr);
                         if new_requested_sr != requested_sr || stream_state.is_none() {
                             requested_sr = new_requested_sr;
@@ -86,6 +100,19 @@ fn main_loop(mut msg_rx: mpsc::Receiver<PlayerCommand>, app: AppHandle) {
                             );
                         } else {
                             info!("sr no change");
+                        }
+                        let (current, position, playing) = {
+                            let playback = shared.data.lock();
+                            (
+                                playback.track_id,
+                                position_sec(&playback),
+                                playback.is_playing,
+                            )
+                        };
+                        if current.is_some_and(|id| changed_ids.contains(&id)) {
+                            set_track(&shared, current, position, playing);
+                            shared.clear_track_end();
+                            should_emit = true;
                         }
                     }
                     #[allow(non_snake_case)]

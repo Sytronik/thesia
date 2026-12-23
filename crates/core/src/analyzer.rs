@@ -253,10 +253,24 @@ mod tests {
         path_list.push("../../samples/stereo/sample_48k.wav".into());
         let mut tracklist = TrackList::new();
         let mut analyzer = MultiTrackAnalyzer::new();
-        let added_ids = tracklist.add_tracks(id_list[0..3].to_owned(), path_list[0..3].to_owned());
+        let added_ids = tracklist
+            .import(
+                path_list[0..3]
+                    .iter()
+                    .map(|path| crate::TrackInput { path: path.clone() })
+                    .collect(),
+            )
+            .0;
         analyzer.add_tracks(&tracklist, &added_ids);
         assert_eq!(&added_ids, &id_list[0..3]);
-        let added_ids = tracklist.add_tracks(id_list[3..].to_owned(), path_list[3..].to_owned());
+        let added_ids = tracklist
+            .import(
+                path_list[3..]
+                    .iter()
+                    .map(|path| crate::TrackInput { path: path.clone() })
+                    .collect(),
+            )
+            .0;
         analyzer.add_tracks(&tracklist, &added_ids);
         assert_eq!(&added_ids, &id_list[3..]);
         assert_eq!(tracklist.all_ids().len(), id_list.len());

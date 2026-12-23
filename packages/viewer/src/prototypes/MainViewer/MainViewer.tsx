@@ -107,7 +107,6 @@ type MainViewerProps = ViewerBindings & {
   openAudioTracksHandler: () => void | Promise<void>;
   addDroppedFile?: (paths: string[], index: number) => void | Promise<void>;
   reloadTracks: (ids: number[]) => void | Promise<void>;
-  refreshTracks?: () => void | Promise<void>;
   ignoreError: (id: number) => void;
   removeTracks: (ids: number[]) => void;
   hideTracks: (dragId: number, ids: number[]) => number;
@@ -144,7 +143,6 @@ function MainViewer(props: MainViewerProps) {
     openAudioTracksHandler,
     addDroppedFile,
     ignoreError,
-    refreshTracks,
     reloadTracks,
     removeTracks,
     hideTracks,
@@ -873,12 +871,10 @@ function MainViewer(props: MainViewerProps) {
             width={width}
             handleReload={async (trackId) => {
               await reloadTracks([trackId]);
-              await refreshTracks?.();
             }}
             handleIgnore={channels?.length ? ignoreError : undefined}
             handleClose={async (trackId) => {
               await removeTracks([trackId]);
-              await refreshTracks?.();
             }}
           />
         ) : null;

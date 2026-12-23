@@ -1,5 +1,9 @@
 import {
   jsonNumberToNumber,
+  decodeBounds,
+  decodeSummary,
+  type WireSummary,
+  type TrackListChange,
   type JsonNumber,
   type TrackChannel,
   type WaveformTileRequest,
@@ -29,20 +33,6 @@ export type {
   SpecSetting,
 } from "@thesia/viewer/api/host";
 export type { WaveformTile, SpectrogramTile } from "@thesia/viewer/api/tiles";
-
-export async function getChannelCounts(trackId: number): Promise<1 | 2> {
-  const ch = await invoke<number>("get_channel_counts", { trackId });
-  if (!(ch === 1 || ch === 2)) console.error(`No. of channel ${ch} not supported!`);
-  if (ch >= 1.5) return 2;
-  return 1;
-}
-
-export interface AudioFormatInfo {
-  name: string;
-  sampleRate: number;
-  bitDepth: string;
-  bitrate: string;
-}
 
 export interface PlayerState {
   isPlaying: boolean;
@@ -85,12 +75,6 @@ export async function setCommonNormalize(target: NormalizeTarget): Promise<void>
   return invoke<void>("set_common_normalize", { target });
 }
 
-export async function getGuardClipStats(trackId: number): Promise<[number, string][]> {
-  // [channel, stats]
-  // if [[-1, stats]], then all channels have the same stats
-  return invoke<[number, string][]>("get_guard_clip_stats", { trackId });
-}
-
 export async function init(colormapRgba: Uint8Array): Promise<ConstsAndUserSettings> {
   return invoke<ConstsAndUserSettings>("init", { colormapRgba: Array.from(colormapRgba) });
 }
@@ -107,22 +91,20 @@ export async function setOpenFilesDialogPath(path: string): Promise<void> {
   return invoke<void>("set_open_files_dialog_path", { path });
 }
 
-export async function addTracks(trackIds: number[], paths: string[]): Promise<number[]> {
-  return invoke<number[]>("add_tracks", { trackIds, paths });
+export type DesktopChange = TrackListChange & { displayNames: Record<number, string> };
+async function mutate(command: string, args: Record<string, unknown>): Promise<DesktopChange> {
+  const change = await invoke<TrackListChange<JsonNumber> & Pick<DesktopChange, "displayNames">>(
+    command,
+    args,
+  );
+  return { ...change, analysisBounds: decodeBounds(change.analysisBounds) };
 }
-
-export async function reloadTracks(
-  trackIds: number[],
-): Promise<{ changedIds: number[]; unchangedIds: number[]; failedIds: number[] }> {
-  return invoke("reload_tracks", { trackIds });
-}
-
-export async function removeTracks(trackIds: number[]): Promise<void> {
-  return invoke<void>("remove_tracks", { trackIds });
-}
-
-export async function applyTrackListChanges(): Promise<TrackChannel[]> {
-  return invoke<TrackChannel[]>("apply_track_list_changes");
+export const addTracks = (inputs: { path: string }[]) => mutate("add_tracks", { inputs });
+export const removeTracks = (trackIds: number[]) => mutate("remove_tracks", { trackIds });
+export const reloadTracks = (trackIds: number[]) => mutate("reload_tracks", { trackIds });
+export async function getTrackSummary(trackId: number) {
+  const summary = await invoke<WireSummary | null>("get_track_summary", { trackId });
+  return summary && decodeSummary(summary);
 }
 
 export async function getdBRange(): Promise<number> {
@@ -161,10 +143,6 @@ export async function getSpectrogramTile(
   return decodeSpectrogramTile(await invoke<ArrayBuffer>("get_spectrogram_tile", { request }));
 }
 
-export async function findIdByPath(path: string): Promise<number> {
-  return invoke<number>("find_id_by_path", { path });
-}
-
 export async function getMaxdB(): Promise<number> {
   const value = await invoke<JsonNumber>("get_max_dB");
   return jsonNumberToNumber(value);
@@ -173,58 +151,6 @@ export async function getMaxdB(): Promise<number> {
 export async function getMindB(): Promise<number> {
   const value = await invoke<JsonNumber>("get_min_dB");
   return jsonNumberToNumber(value);
-}
-
-export async function getMaxTrackHz(): Promise<number> {
-  return invoke<number>("get_max_track_hz");
-}
-
-export async function getLongestTrackLengthSec(): Promise<number> {
-  return invoke<number>("get_longest_track_length_sec");
-}
-
-export async function getLengthSec(trackId: number): Promise<number> {
-  return invoke<number>("get_length_sec", { trackId });
-}
-
-export async function getSampleRate(trackId: number): Promise<number> {
-  return invoke<number>("get_sample_rate", { trackId });
-}
-
-export async function getFormatInfo(trackId: number): Promise<AudioFormatInfo> {
-  const out = await invoke<{ name: string; sr: number; bitDepth: string; bitrate: string }>(
-    "get_format_info",
-    { trackId },
-  );
-  return {
-    name: out.name,
-    sampleRate: out.sr,
-    bitDepth: out.bitDepth,
-    bitrate: out.bitrate,
-  };
-}
-
-export async function getGlobalLUFS(trackId: number): Promise<number> {
-  const value = await invoke<JsonNumber>("get_global_lufs", { trackId });
-  return jsonNumberToNumber(value);
-}
-
-export async function getRMSdB(trackId: number): Promise<number> {
-  const value = await invoke<JsonNumber>("get_rms_dB", { trackId });
-  return jsonNumberToNumber(value);
-}
-
-export async function getMaxPeakdB(trackId: number): Promise<number> {
-  const value = await invoke<JsonNumber>("get_max_peak_dB", { trackId });
-  return jsonNumberToNumber(value);
-}
-
-export async function getPath(trackId: number): Promise<string> {
-  return invoke<string>("get_path", { trackId });
-}
-
-export async function getFileName(trackId: number): Promise<string> {
-  return invoke<string>("get_file_name", { trackId });
 }
 
 export async function setVolumedB(volumedB: number): Promise<void> {

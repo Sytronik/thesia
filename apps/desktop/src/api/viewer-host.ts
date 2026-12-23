@@ -1,14 +1,13 @@
 import type { ViewerHost, UserSettings } from "@thesia/viewer/api/host";
 import * as backend from "./backend-wrapper";
 
-type DesktopTrackSource = { id: number; path: string };
-
-export const desktopViewerHost: ViewerHost<DesktopTrackSource, number[], Partial<UserSettings>> = {
-  addTracks: (sources) =>
-    backend.addTracks(
-      sources.map(({ id }) => id),
-      sources.map(({ path }) => path),
-    ),
+export const desktopViewerHost: ViewerHost<
+  { path: string },
+  backend.DesktopChange,
+  Partial<UserSettings>,
+  backend.DesktopChange
+> = {
+  addTracks: backend.addTracks,
   removeTracks: backend.removeTracks,
   updateUserSettings: async ({ specSetting, dBRange }) => {
     if (specSetting) await backend.setSpecSetting(specSetting);

@@ -2,7 +2,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { ViewerBindings } from "@thesia/viewer/prototypes/MainViewer/MainViewer";
 import { isApple } from "../utils/osSpecifics";
 import BackendAPI, {
-  WasmAPI,
   listenFreqZoomIn,
   listenFreqZoomOut,
   listenMenuResetAxisRange,
@@ -14,24 +13,8 @@ import BackendAPI, {
   listenMenuEditFreqUpperLimit,
 } from "./index";
 
-const fetchData = async (trackId: number) => {
-  const formatInfo = await BackendAPI.getFormatInfo(trackId);
-  const globalLUFS = WasmAPI.formatNumberLabel(await BackendAPI.getGlobalLUFS(trackId), 2);
-  return {
-    fileName: await BackendAPI.getFileName(trackId),
-    time: new Date((await BackendAPI.getLengthSec(trackId)) * 1000).toISOString().substring(11, 23),
-    formatName: formatInfo.name,
-    bitDepth: formatInfo.bitDepth,
-    bitrate: formatInfo.bitrate,
-    sampleRate: `${formatInfo.sampleRate / 1000} kHz`,
-    globalLUFS: `${globalLUFS} LUFS`,
-    guardClipStats: await BackendAPI.getGuardClipStats(trackId),
-  };
-};
-
-export const desktopBindings: ViewerBindings = {
+export const desktopBindings: Omit<ViewerBindings, "fetchData"> = {
   isApple: isApple(),
-  fetchData,
   showTrackContextMenu: BackendAPI.showTrackContextMenu,
   listenEdit: listenMenuEditAmpRange,
   listenEditLower: listenMenuEditFreqLowerLimit,

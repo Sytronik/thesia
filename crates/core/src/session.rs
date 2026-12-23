@@ -1,9 +1,10 @@
 use parking_lot::{RwLock, RwLockUpgradableReadGuard};
 
 use crate::{
-    AudioRenderMetadata, GuardClippingMode, IdCh, MultiTrackAnalyzer, NormalizeTarget,
-    RenderTileCache, SpecSetting, SpectrogramTileRequest, TrackChannel, TrackList,
-    WaveformTileRequest, encode_waveform_tile,
+    AnalysisBounds, AudioRenderMetadata, GuardClippingMode, IdCh, MultiTrackAnalyzer,
+    NormalizeTarget, ReloadResult, RenderTileCache, SpecSetting, SpectrogramTileRequest,
+    TrackChannel, TrackInput, TrackList, TrackListChange, WaveformTileRequest,
+    encode_waveform_tile,
 };
 
 pub struct MultiTrackSession {
@@ -23,12 +24,10 @@ impl MultiTrackSession {
         }
     }
 
-    pub fn add_tracks(&self, ids: Vec<usize>, paths: Vec<String>) -> Vec<usize> {
+    pub fn import_tracks(&self, inputs: Vec<TrackInput>) -> TrackListChange {
         let mut tracks = self.tracks.write();
-        let added = tracks.add_tracks(ids, paths);
-        self.analyzer.write().add_tracks(&tracks, &added);
-        self.tiles.write().invalidate_all();
-        added
+        let (added, invalid, reload) = tracks.import(inputs);
+        self.finish(&tracks, added, invalid, reload, vec![])
     }
 
     pub fn add_track(
@@ -36,13 +35,65 @@ impl MultiTrackSession {
         id: usize,
         path: String,
         cancelled: impl Fn() -> bool,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<TrackListChange> {
         let mut tracks = self.tracks.write();
-        tracks.add_track(id, path, &cancelled)?;
-        anyhow::ensure!(!cancelled(), "Audio import cancelled");
-        self.analyzer.write().add_tracks(&tracks, &[id]);
-        self.tiles.write().invalidate_all();
-        Ok(())
+        anyhow::ensure!(!tracks.has(id), "Track already exists");
+        tracks.add_track(id, path, cancelled)?;
+        Ok(self.finish(&tracks, vec![id], vec![], Default::default(), vec![]))
+    }
+
+    pub fn reload_tracks(&self, ids: &[usize]) -> TrackListChange {
+        let mut tracks = self.tracks.write();
+        let reload = tracks.reload_tracks(ids);
+        self.finish(&tracks, vec![], vec![], reload, vec![])
+    }
+
+    pub fn remove_tracks(&self, ids: &[usize]) -> TrackListChange {
+        let mut tracks = self.tracks.write();
+        let removed = tracks.remove_tracks(ids);
+        self.finish(&tracks, vec![], vec![], Default::default(), removed)
+    }
+
+    fn finish(
+        &self,
+        tracks: &TrackList,
+        added: Vec<usize>,
+        invalid_paths: Vec<String>,
+        reload: ReloadResult,
+        removed: Vec<IdCh>,
+    ) -> TrackListChange {
+        let mut analyzer = self.analyzer.write();
+        if !added.is_empty() {
+            analyzer.add_tracks(tracks, &added);
+        }
+        if !reload.changed_ids.is_empty() {
+            analyzer.reload_tracks(tracks, &reload.changed_ids);
+        }
+        if !removed.is_empty() {
+            analyzer.remove_tracks(tracks, &removed);
+        }
+        if !added.is_empty() || !removed.is_empty() || !reload.changed_ids.is_empty() {
+            analyzer.apply_track_list_changes(tracks);
+            self.tiles.write().invalidate_all();
+        }
+        TrackListChange {
+            added: added.into_iter().map(|id| tracks.info(id)).collect(),
+            updated: reload
+                .changed_ids
+                .iter()
+                .map(|&id| tracks.info(id))
+                .collect(),
+            removed_ids: removed
+                .into_iter()
+                .filter_map(|(id, ch)| (ch == 0).then_some(id))
+                .collect(),
+            analysis_bounds: AnalysisBounds {
+                min_dB: analyzer.min_dB.into(),
+                max_dB: analyzer.max_dB.into(),
+            },
+            reload,
+            invalid_paths,
+        }
     }
 
     #[allow(non_snake_case)]
@@ -82,36 +133,6 @@ impl MultiTrackSession {
         tracks.set_common_audio_settings(target, mode);
         self.analyzer.write().update_all_specs_imgs(&tracks);
         self.tiles.write().invalidate_all();
-    }
-
-    pub fn reload_tracks(&self, ids: &[usize]) -> crate::ReloadResult {
-        let mut tracks = self.tracks.write();
-        let batch = tracks.reload_tracks(ids);
-        if !batch.changed_ids.is_empty() {
-            self.analyzer
-                .write()
-                .reload_tracks(&tracks, &batch.changed_ids);
-            self.tiles.write().invalidate_all();
-        }
-        batch
-    }
-
-    pub fn remove_tracks(&self, ids: &[usize]) {
-        let mut tracks = self.tracks.write();
-        let removed = tracks.remove_tracks(ids);
-        self.analyzer.write().remove_tracks(&tracks, &removed);
-        self.tiles.write().invalidate_all();
-    }
-
-    pub fn apply_changes(&self) -> (Vec<IdCh>, u32) {
-        let tracks = self.tracks.read();
-        let mut analyzer = self.analyzer.write();
-        let (updated, sample_rate) = analyzer.apply_track_list_changes(&tracks);
-        let channels = tracks.id_ch_tuples_from(&updated.into_iter().collect::<Vec<_>>());
-        if !channels.is_empty() {
-            self.tiles.write().invalidate_spectrogram();
-        }
-        (channels, sample_rate)
     }
 
     pub fn get_audio_render_metadata(
@@ -226,6 +247,32 @@ impl MultiTrackSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_import_reopens_only_prior_paths_and_reuses_ids() {
+        let session = MultiTrackSession::new();
+        let input = || TrackInput {
+            path: "../../samples/1kHz_100samples_sr8kHz.wav".into(),
+        };
+        let invalid = TrackInput {
+            path: "../../samples/invalid_audio.wav".into(),
+        };
+        let change = session.import_tracks(vec![input(), invalid, input()]);
+        assert_eq!(
+            change.added.iter().map(|t| t.track_id).collect::<Vec<_>>(),
+            [0, 2]
+        );
+        assert_eq!(change.invalid_paths, ["../../samples/invalid_audio.wav"]);
+        let change = session.import_tracks(vec![input(), input()]);
+        assert!(change.added.is_empty());
+        assert_eq!(change.reload.unchanged_ids, [0]);
+        assert_eq!(session.remove_tracks(&[0]).removed_ids, [0]);
+        let change = session.import_tracks(vec![TrackInput {
+            path: "../../samples/1kHz_1sec_sr24kHz.wav".into(),
+        }]);
+        assert_eq!(change.added[0].track_id, 0);
+        assert_eq!(change.added[0].audio_revision, 1);
+    }
 
     #[test]
     fn unchanged_audio_settings_do_not_wait_for_track_readers() {

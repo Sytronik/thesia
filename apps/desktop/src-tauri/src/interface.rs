@@ -99,3 +99,21 @@ pub struct ConstsAndUserSettings {
     pub constants: BackendConstants,
     pub user_settings: UserSettings,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn queued_track_edits_run_in_submission_order() {
+        let session = std::sync::Arc::new(thesia_core::MultiTrackSession::new());
+        let writer = session.clone();
+        let import = spawn_write_lock_task(move || {
+            writer.import_tracks(vec![thesia_core::TrackInput {
+                path: "../../../samples/1kHz_100samples_sr8kHz.wav".into(),
+            }])
+        });
+        let remove = spawn_write_lock_task(move || session.remove_tracks(&[0]));
+        assert_eq!(tauri::async_runtime::block_on(remove).removed_ids, [0]);
+        assert_eq!(tauri::async_runtime::block_on(import).added.len(), 1);
+    }
+}

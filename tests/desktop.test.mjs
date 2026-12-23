@@ -13,6 +13,7 @@ async function trackHook(backend, host) {
   let cursor = 0;
   const { default: useTracks } = await loadModule("apps/desktop/src/hooks/useTracks.ts", {
     react: {
+      useMemo: (fn) => fn(),
       useState(initial) {
         const i = cursor++;
         if (i === state.length) state.push(initial);
@@ -40,36 +41,74 @@ async function trackHook(backend, host) {
   };
 }
 
-test("batch insertion keeps duplicate paths and reuses a failed ID on the next open", async () => {
+function change(added = [], extra = {}) {
+  return {
+    added,
+    updated: [],
+    removedIds: [],
+    failedIds: [],
+    changedIds: [],
+    unchangedIds: [],
+    displayNames: {},
+    invalidPaths: [],
+    analysisBounds: { mindB: -90, maxdB: 0 },
+    ...extra,
+  };
+}
+function info(trackId) {
+  return { trackId, channels: 1, sampleRate: 48000, durationSec: 2, audioRevision: 0 };
+}
+
+test("desktop inserts ordered results, shares one summary IPC and refreshes after reload", async () => {
+  const calls = [];
+  const backend = await loadModule("apps/desktop/src/api/backend-wrapper.ts", {
+    "@tauri-apps/api/core": {
+      invoke(command, args) {
+        calls.push([command, args]);
+        return { format: "WAV", globalLUFS: { type: "NegInfinity" } };
+      },
+    },
+  });
   const batches = [];
   const render = await trackHook(
-    { findIdByPath: (path) => (path === "open" ? 0 : -1) },
     {
-      addTracks(entries) {
-        batches.push(entries);
-        return entries.filter(({ path }) => path !== "invalid").map(({ id }) => id);
+      ...backend,
+      reloadTracks: () =>
+        change([], { updated: [{ ...info(0), audioRevision: 1, channels: 2 }], changedIds: [0] }),
+    },
+    {
+      addTracks(inputs) {
+        batches.push(inputs);
+        return batches.length === 1
+          ? change([info(0), info(1)])
+          : change([info(2), info(4)], {
+              displayNames: { 0: "a/shared.wav" },
+              invalidPaths: ["invalid"],
+            });
       },
     },
   );
   await render().addTracks(["first", "last"]);
-  const result = await render().addTracks(["open", "new", "invalid", "new", "open"], 1);
-  assert.deepEqual(result, { existingIds: [0, 0], invalidPaths: ["invalid"] });
-  assert.deepEqual(batches[1], [
-    { id: 2, path: "new" },
-    { id: 3, path: "invalid" },
-    { id: 4, path: "new" },
-  ]);
+  const original = render().tracks.get(0);
+  const [a, b] = await Promise.all([original.getSummary(), original.getSummary()]);
+  assert.equal(a, b);
+  assert.equal(a.globalLUFS, -Infinity);
+  assert.deepEqual(await render().addTracks(["new", "invalid", "new"], 1), ["invalid"]);
+  assert.deepEqual(batches[1], [{ path: "new" }, { path: "invalid" }, { path: "new" }]);
   assert.deepEqual(render().trackIds, [0, 2, 4, 1]);
-  await render().addTracks(["retry"]);
-  assert.deepEqual(render().trackIds, [0, 2, 4, 1, 3]);
-  assert.deepEqual(await render().addTracks(["open"]), { existingIds: [0], invalidPaths: [] });
-  assert.equal(batches.length, 3);
+  assert.equal(render().tracks.get(0).displayName, "a/shared.wav");
+  await render().tracks.get(0).getSummary();
+  assert.deepEqual(calls, [["get_track_summary", { trackId: 0 }]]);
+  await render().reloadTracks([0]);
+  assert.equal(render().trackIdChMap.get(0).length, 2);
+  await render().tracks.get(0).getSummary();
+  assert.equal(calls.length, 2);
 });
 
 test("moves use post-removal indices and reinsert hidden IDs in supplied order", async () => {
   const render = await trackHook(
     { findIdByPath: () => -1 },
-    { addTracks: (entries) => entries.map(({ id }) => id) },
+    { addTracks: (entries) => change(entries.map((_, i) => info(i))) },
   );
   await render().addTracks(["a", "b", "c", "d", "e"]);
   const initial = Object.freeze(render().trackIds);
@@ -172,7 +211,7 @@ test("startup is consumed once, delayed listeners detach and only drops filter a
         listenMenuOpenAudioTracks: listen,
         listenMenuRemoveSelectedTracks: listen,
       },
-      "./api/viewer-bindings": {},
+      "./api/viewer-bindings": { desktopBindings: {} },
       "./utils/osSpecifics": { isApple: noop },
       "./contexts": {},
       "./context-providers": {},
@@ -184,10 +223,7 @@ test("startup is consumed once, delayed listeners detach and only drops filter a
         hiddenTrackIds: [],
         addTracks: async (...args) => {
           calls.push(["add", ...args]);
-          return {
-            existingIds: args[0].includes("existing.wav") ? [7] : [],
-            invalidPaths: args[0].filter((path) => path === "bad.wav"),
-          };
+          return args[0].filter((path) => path === "bad.wav");
         },
         reloadTracks: async (ids) => calls.push(["reload", ids]),
         refreshTracks: async () => calls.push("refresh"),
@@ -214,16 +250,14 @@ test("startup is consumed once, delayed listeners detach and only drops filter a
   await delay(0);
   assert.equal(detachCount, 3);
   assert.equal(listeners.size, 3);
-  assert.deepEqual(calls.splice(0), [["add", ["startup.WAV"]], "refresh"]);
+  assert.deepEqual(calls.splice(0), [["add", ["startup.WAV"]]]);
   await viewer.addDroppedFile(["good.wav", "skip.WAV", "bad.wav", "good.wav", "existing.wav"], 2);
   assert.deepEqual(calls.splice(0), [
     ["add", ["good.wav", "bad.wav", "good.wav", "existing.wav"], 2],
     ["report", ["skip.WAV"], ["bad.wav"]],
-    ["reload", [7]],
-    "refresh",
   ]);
   await viewer.openAudioTracksHandler(["skip.WAV", "existing.wav"]);
-  assert.deepEqual(calls, [["add", ["skip.WAV", "existing.wav"]], ["reload", [7]], "refresh"]);
+  assert.deepEqual(calls, [["add", ["skip.WAV", "existing.wav"]]]);
   cleanups.forEach((cleanup) => cleanup());
   await delay(0);
   assert.equal(listeners.size, 0);

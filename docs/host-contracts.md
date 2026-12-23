@@ -17,10 +17,8 @@ return types, menu events and context menu commands, including rarely used ones.
 - Associations allow files in asset scope, set `window.openedFiles` on startup
   and emit `open-files` for later opens. Linux and Windows skip argv[0] and flags.
   macOS converts deep-link file URLs. The frontend consumes startup files once.
-- `find_id_by_path` returns −1 on a miss. Pass parallel nonempty IDs and paths
-  to `add_tracks`. It returns added IDs. `reload_tracks` returns changedIds, unchangedIds and failedIds in first-request order.
-  Duplicate IDs are processed once. Unknown IDs fail without discarding audio. `remove_tracks` takes IDs. `apply_track_list_changes` returns
-  affected `id_channel` strings and updates player sample rate. Keep write jobs serialized.
+- `add_tracks` accepts ordered `{ path }` inputs. Compare canonical paths with the pre-import list, reload matches once and allocate free IDs for new entries. Repeated new paths remain distinct. Each edit returns added and updated TrackInfo records, removedIds, analysisBounds, invalidPaths and the changedIds, unchangedIds and failedIds of reloads. Desktop also returns displayNames when membership changes. A single write worker finalizes each batch and queues the sample rate.
+- `get_track_summary` returns format, bitDepth, bitrate, globalLUFS and guardClipStats. Share pending and completed reads per trackId and audioRevision.
 - Pair getters and setters for `dB_range`, `spec_setting`, `common_normalize` and
   `common_guard_clipping`. Read back effective values before persisting. The last
   two refresh player audio. Blend is a display setting. Preserve validation errors.

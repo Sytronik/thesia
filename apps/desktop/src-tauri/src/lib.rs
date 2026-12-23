@@ -114,43 +114,65 @@ async fn set_open_files_dialog_path(app: AppHandle, path: String) {
     settings::set_dialog_path(&app, path);
 }
 
-#[tauri::command]
-async fn add_tracks(track_ids: Vec<u32>, paths: Vec<String>) -> Vec<u32> {
-    assert!(!track_ids.is_empty() && track_ids.len() == paths.len());
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopChange {
+    #[serde(flatten)]
+    change: TrackListChange,
+    display_names: std::collections::HashMap<usize, String>,
+}
 
+fn playback_changed_ids(change: &TrackListChange) -> Vec<usize> {
+    // The player may still hold samples for an ID reused after removal.
+    change
+        .added
+        .iter()
+        .chain(&change.updated)
+        .map(|track| track.track_id)
+        .collect()
+}
+
+async fn mutate_tracks(job: impl FnOnce() -> TrackListChange + Send + 'static) -> DesktopChange {
     spawn_write_lock_task(move || {
-        let added_ids =
-            SESSION.add_tracks(track_ids.into_iter().map(|x| x as usize).collect(), paths);
-        added_ids.iter().map(|&x| x as u32).collect()
+        let change = job();
+        let tracks = SESSION.tracks.read();
+        let names_changed = !change.added.is_empty() || !change.removed_ids.is_empty();
+        let display_names = if names_changed {
+            tracks
+                .all_ids()
+                .into_iter()
+                .map(|id| (id, tracks.filename(id).to_owned()))
+                .collect()
+        } else {
+            Default::default()
+        };
+        let rate = tracks.max_sr();
+        drop(tracks);
+        if names_changed || !change.updated.is_empty() {
+            player::send_from_worker(PlayerCommand::TracksChanged {
+                sample_rate: rate,
+                changed_ids: playback_changed_ids(&change),
+            });
+        }
+        DesktopChange {
+            change,
+            display_names,
+        }
     })
     .await
 }
 
 #[tauri::command]
-async fn reload_tracks(track_ids: Vec<usize>) -> ReloadResult {
-    spawn_write_lock_task(move || SESSION.reload_tracks(&track_ids)).await
+async fn add_tracks(inputs: Vec<TrackInput>) -> DesktopChange {
+    mutate_tracks(move || SESSION.import_tracks(inputs)).await
 }
-
 #[tauri::command]
-async fn remove_tracks(track_ids: Vec<u32>) {
-    assert!(!track_ids.is_empty());
-
-    let track_ids: Vec<_> = track_ids.into_iter().map(|x| x as usize).collect();
-    spawn_write_lock_task(move || SESSION.remove_tracks(&track_ids)).await;
+async fn reload_tracks(track_ids: Vec<usize>) -> DesktopChange {
+    mutate_tracks(move || SESSION.reload_tracks(&track_ids)).await
 }
-
 #[tauri::command]
-async fn apply_track_list_changes() -> Vec<TrackChannel> {
-    let (id_ch_tuples, sr) = spawn_write_lock_task(|| SESSION.apply_changes()).await;
-    let id_ch_strs = id_ch_tuples
-        .iter()
-        .map(|&(id, ch)| TrackChannel {
-            track_id: id,
-            channel: ch,
-        })
-        .collect();
-    player::send(PlayerCommand::SetSr(sr)).await;
-    id_ch_strs
+async fn remove_tracks(track_ids: Vec<usize>) -> DesktopChange {
+    mutate_tracks(move || SESSION.remove_tracks(&track_ids)).await
 }
 
 #[tauri::command]
@@ -247,15 +269,6 @@ fn get_spectrogram_tile(request: SpectrogramTileRequest) -> tauri::Result<Respon
 }
 
 #[tauri::command]
-fn find_id_by_path(path: String) -> i32 {
-    SESSION
-        .tracks
-        .read()
-        .find_id_by_path(&path)
-        .map_or(-1, |id| id as i32)
-}
-
-#[tauri::command]
 async fn get_limiter_gain_envelope(track_id: u32) -> Option<Vec<f32>> {
     let tracklist = SESSION.tracks.read();
     tracklist
@@ -277,113 +290,8 @@ fn get_min_dB() -> JsonNumber {
 }
 
 #[tauri::command]
-fn get_max_track_hz() -> f64 {
-    SESSION.analyzer.read().max_sr as f64 / 2.
-}
-
-#[tauri::command]
-fn get_longest_track_length_sec() -> f64 {
-    SESSION.tracks.read().max_sec
-}
-
-#[tauri::command]
-fn get_channel_counts(track_id: u32) -> u32 {
-    SESSION
-        .tracks
-        .read()
-        .get(track_id as usize)
-        .map_or(0, |track| track.n_ch() as u32)
-}
-
-#[tauri::command]
-fn get_length_sec(track_id: u32) -> f64 {
-    SESSION
-        .tracks
-        .read()
-        .get(track_id as usize)
-        .map_or(0., |track| track.sec())
-}
-
-#[tauri::command]
-fn get_sample_rate(track_id: u32) -> u32 {
-    SESSION
-        .tracks
-        .read()
-        .get(track_id as usize)
-        .map_or(0, |track| track.sr())
-}
-
-#[tauri::command]
-fn get_format_info(track_id: u32) -> AudioFormatInfo {
-    SESSION
-        .tracks
-        .read()
-        .get(track_id as usize)
-        .map_or_else(Default::default, |track| track.format_info.clone())
-}
-
-#[tauri::command]
-fn get_global_lufs(track_id: u32) -> JsonNumber {
-    SESSION
-        .tracks
-        .read()
-        .get(track_id as usize)
-        .map_or(f64::NEG_INFINITY, |track| track.stats().global_lufs)
-        .into()
-}
-
-#[tauri::command]
-#[allow(non_snake_case)]
-fn get_rms_dB(track_id: u32) -> JsonNumber {
-    SESSION
-        .tracks
-        .read()
-        .get(track_id as usize)
-        .map_or(f32::NEG_INFINITY, |track| track.stats().rms_dB)
-        .into()
-}
-
-#[tauri::command]
-#[allow(non_snake_case)]
-fn get_max_peak_dB(track_id: u32) -> JsonNumber {
-    SESSION
-        .tracks
-        .read()
-        .get(track_id as usize)
-        .map_or(f32::NEG_INFINITY, |track| track.stats().max_peak_dB)
-        .into()
-}
-
-#[tauri::command]
-async fn get_guard_clip_stats(track_id: u32) -> serde_json::Value {
-    let tracklist = SESSION.tracks.read();
-    let mode = tracklist.common_guard_clipping;
-    let prefix = mode.to_string();
-    match tracklist.get(track_id as usize) {
-        Some(track) => {
-            let format_ch_stat = move |(ch, stat): (isize, &GuardClippingStats)| {
-                let stat_str = stat.to_string();
-                (!stat_str.is_empty()).then_some((ch, format!("{} by {}", prefix, stat_str)))
-            };
-            let vec = track.format_guard_clip_stats(mode, format_ch_stat);
-            json!(vec)
-        }
-        None => json!([]),
-    }
-}
-
-#[tauri::command]
-fn get_path(track_id: u32) -> String {
-    SESSION
-        .tracks
-        .read()
-        .get(track_id as usize)
-        .map_or_else(String::new, |track| track.path_string())
-}
-
-#[tauri::command]
-fn get_file_name(track_id: u32) -> String {
-    SESSION.tracks.read().filename(track_id as usize).to_owned()
+fn get_track_summary(track_id: usize) -> Option<TrackSummary> {
+    SESSION.get_track_summary(track_id)
 }
 
 #[tauri::command]
@@ -501,7 +409,6 @@ pub fn run() {
             add_tracks,
             reload_tracks,
             remove_tracks,
-            apply_track_list_changes,
             get_dB_range,
             set_dB_range,
             get_spec_setting,
@@ -513,22 +420,10 @@ pub fn run() {
             get_audio_render_metadata,
             get_waveform_tile,
             get_spectrogram_tile,
-            find_id_by_path,
             get_limiter_gain_envelope,
             get_max_dB,
             get_min_dB,
-            get_max_track_hz,
-            get_longest_track_length_sec,
-            get_channel_counts,
-            get_length_sec,
-            get_sample_rate,
-            get_format_info,
-            get_global_lufs,
-            get_rms_dB,
-            get_max_peak_dB,
-            get_guard_clip_stats,
-            get_path,
-            get_file_name,
+            get_track_summary,
             set_volume_dB,
             set_track_player,
             seek_player,
@@ -554,4 +449,27 @@ pub fn run() {
     builder
         .run(tauri::generate_context!())
         .expect("error while running tauri application")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reused_track_id_refreshes_the_playback_buffer() {
+        let session = MultiTrackSession::new();
+        let input = |name: &str| TrackInput {
+            path: format!("../../../samples/{name}.wav"),
+        };
+        session.import_tracks(vec![
+            input("1kHz_100samples_sr8kHz"),
+            input("1kHz_1sec_sr24kHz"),
+        ]);
+        assert_eq!(session.remove_tracks(&[1]).removed_ids, [1]);
+        assert_eq!(session.remove_tracks(&[0]).removed_ids, [0]);
+
+        let replacement = session.import_tracks(vec![input("sample_8k")]);
+        assert!(replacement.reload.changed_ids.is_empty());
+        assert_eq!(playback_changed_ids(&replacement), [0]);
+    }
 }

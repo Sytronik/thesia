@@ -200,9 +200,11 @@ class ThesiaPanel implements vscode.Disposable {
   async #add(key: string, path: string, name: string, source: string, directory?: string) {
     if (this.#tracks.has(key)) return;
     const trackId = this.#nextId++;
-    const track = await this.#execute({ kind: "addTrack", trackId, path });
+    const {
+      added: [track],
+    } = await this.#execute({ kind: "addTrack", trackId, path });
     if (this.#closed) return;
-    this.#tracks.set(key, { ...track, trackId, name, source, audioRevision: 0 });
+    this.#tracks.set(key, { ...track, name, source });
     if (directory) this.#tempTracks.set(trackId, directory);
     this.#revision += 1;
     this.#publish();
@@ -217,9 +219,11 @@ class ThesiaPanel implements vscode.Disposable {
         track.channels ? { kind: "reloadTrack", trackId } : { kind: "addTrack", trackId, path: track.source },
       );
       if (this.#closed) return;
+      if (data.failedIds.length || data.invalidPaths.length) throw Error("Could not reload audio");
       delete this.#reloadErrors[trackId];
-      if (!data) return;
-      this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
+      const info = data.updated[0] ?? data.added[0];
+      if (!info) return;
+      this.#tracks.set(key, { ...track, ...info });
       this.#revision += 1;
     } catch (error) {
       this.#reloadErrors[trackId] = errorText(error);

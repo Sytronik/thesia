@@ -46,6 +46,33 @@ pub struct TrackSummary {
     pub guard_clip_stats: Vec<(isize, String)>,
 }
 
+#[derive(Deserialize)]
+pub struct TrackInput {
+    pub path: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackInfo {
+    pub track_id: usize,
+    pub channels: usize,
+    pub sample_rate: u32,
+    pub duration_sec: f64,
+    pub audio_revision: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackListChange {
+    pub added: Vec<TrackInfo>,
+    pub updated: Vec<TrackInfo>,
+    pub removed_ids: Vec<usize>,
+    pub analysis_bounds: AnalysisBounds,
+    #[serde(flatten)]
+    pub reload: crate::ReloadResult,
+    pub invalid_paths: Vec<String>,
+}
+
 impl MultiTrackSession {
     pub fn analysis_bounds(&self) -> AnalysisBounds {
         let analyzer = self.analyzer.read();

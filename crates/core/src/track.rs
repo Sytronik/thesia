@@ -61,6 +61,9 @@ impl AudioTrack {
 
     fn new_until(path_str: String, cancelled: impl Fn() -> bool) -> anyhow::Result<Self> {
         let path = PathBuf::from(path_str).canonicalize()?;
+        Self::from_path(path, cancelled)
+    }
+    fn from_path(path: PathBuf, cancelled: impl Fn() -> bool) -> anyhow::Result<Self> {
         let (wavs, format_info) = open_audio_file_until(&path, cancelled)?;
         let mut stat_calculator = StatCalculator::new(wavs.shape()[0] as u32, format_info.sr);
         let original = Arc::new(Audio::new(wavs, format_info.sr, &mut stat_calculator));
@@ -124,13 +127,6 @@ impl AudioTrack {
     #[inline]
     pub fn sec(&self) -> f64 {
         self.audio.sec()
-    }
-
-    #[inline]
-    pub fn is_path_same(&self, path: &str) -> bool {
-        PathBuf::from(path)
-            .canonicalize()
-            .is_ok_and(|x| x == self.path)
     }
 
     #[inline]
@@ -204,6 +200,7 @@ pub struct TrackList {
     pub common_normalize: NormalizeTarget,
     pub common_guard_clipping: GuardClippingMode,
     tracks: Vec<Option<AudioTrack>>,
+    revisions: IntMap<usize, u64>,
     filenames: Vec<Option<String>>,
     id_max_sec: usize,
 }
@@ -215,23 +212,65 @@ impl TrackList {
             common_normalize: NormalizeTarget::Off,
             common_guard_clipping: GuardClippingMode::ReduceGlobalLevel,
             tracks: vec![None],
+            revisions: Default::default(),
             filenames: Vec::new(),
             id_max_sec: 0,
         }
     }
 
-    pub fn add_tracks(&mut self, id_list: Vec<usize>, path_list: Vec<String>) -> Vec<usize> {
-        let id_tracks: Vec<_> = id_list
-            .into_par_iter()
-            .zip(path_list.into_par_iter())
-            .filter_map(|(id, path_str)| {
-                AudioTrack::new(path_str).ok().map(|mut track| {
-                    track.normalize(self.common_normalize, self.common_guard_clipping);
-                    (id, track)
-                })
+    pub fn info(&self, track_id: usize) -> crate::TrackInfo {
+        let track = &self[track_id];
+        crate::TrackInfo {
+            track_id,
+            channels: track.n_ch(),
+            sample_rate: track.sr(),
+            duration_sec: track.sec(),
+            audio_revision: self.revisions[&track_id],
+        }
+    }
+
+    pub(crate) fn import(
+        &mut self,
+        inputs: Vec<crate::TrackInput>,
+    ) -> (Vec<usize>, Vec<String>, ReloadResult) {
+        // Only paths present at the start of the batch count as reopens.
+        let mut known = std::collections::HashMap::new();
+        for (id, track) in indexed_iter_filtered!(self.tracks) {
+            known.entry(track.path.clone()).or_insert(id);
+        }
+        let mut existing = Vec::new();
+        let mut slots = (0..).filter(|&id| !self.has(id));
+        let pending: Vec<_> = inputs
+            .into_iter()
+            .filter_map(|input| {
+                let path = PathBuf::from(&input.path).canonicalize().ok();
+                if let Some(&id) = path.as_ref().and_then(|p| known.get(p)) {
+                    existing.push(id);
+                    return None;
+                }
+                Some((slots.next().unwrap(), input.path, path))
             })
             .collect();
-        self.insert_tracks(id_tracks)
+        let decoded: Vec<_> = pending
+            .into_par_iter()
+            .map(|(id, raw, path)| {
+                let mut track = path
+                    .and_then(|p| AudioTrack::from_path(p, || false).ok())
+                    .ok_or(raw)?;
+                track.normalize(self.common_normalize, self.common_guard_clipping);
+                Ok((id, track))
+            })
+            .collect();
+        let mut added = Vec::new();
+        let mut invalid = Vec::new();
+        for result in decoded {
+            match result {
+                Ok(pair) => added.push(pair),
+                Err(path) => invalid.push(path),
+            }
+        }
+        let ids = self.insert_tracks(added);
+        (ids, invalid, self.reload_tracks(&existing))
     }
 
     pub(crate) fn add_track(
@@ -259,6 +298,10 @@ impl TrackList {
                 self.tracks
                     .extend((self.tracks.len()..(id + 1)).map(|_| None));
             }
+            self.revisions
+                .entry(id)
+                .and_modify(|v| *v += 1)
+                .or_insert(0);
             self.tracks[id].replace(track);
             added_ids.push(id);
         }
@@ -292,6 +335,9 @@ impl TrackList {
         }
         if !batch.changed_ids.is_empty() {
             self.update_max_sec();
+            for id in &batch.changed_ids {
+                *self.revisions.get_mut(id).unwrap() += 1;
+            }
         }
         batch
     }
@@ -371,6 +417,9 @@ impl TrackList {
         self.common_normalize = target;
         self.common_guard_clipping = mode;
         self.apply_normalize_guard_clipping();
+        for id in self.all_ids() {
+            *self.revisions.get_mut(&id).unwrap() += 1;
+        }
         true
     }
 
@@ -447,12 +496,6 @@ impl TrackList {
     }
 
     #[inline]
-    pub fn find_id_by_path(&self, path: &str) -> Option<usize> {
-        indexed_iter_filtered!(self.tracks)
-            .find_map(|(id, track)| track.is_path_same(path).then_some(id))
-    }
-
-    #[inline]
     pub fn filename(&self, id: usize) -> &str {
         self.filenames[id].as_ref().map_or("", |x| x)
     }
@@ -517,14 +560,15 @@ mod tests {
             "../../samples/sample_8k.wav".to_string(),
         ];
 
-        let mut added_ids = tracklist.add_tracks(ids.clone(), paths.clone());
+        for (&id, path) in ids.iter().zip(paths) {
+            tracklist.add_track(id, path, || false).unwrap();
+        }
+        let mut added_ids = tracklist.all_ids();
         added_ids.sort();
 
         assert_eq!(added_ids, ids);
         assert_eq!(tracklist.all_ids(), ids);
         assert_eq!(tracklist.id_ch_tuples(), vec![(0, 0), (2, 0)]);
-        assert_eq!(tracklist.find_id_by_path(&paths[0]), Some(0));
-        assert_eq!(tracklist.find_id_by_path(&paths[1]), Some(2));
         assert_eq!(tracklist.filename(0), "1kHz_1sec_sr24kHz.wav");
         assert_eq!(tracklist.filename(2), "sample_8k.wav");
 

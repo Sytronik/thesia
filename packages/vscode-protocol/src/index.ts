@@ -94,7 +94,7 @@ export type HostMessage =
   | { client: string; snapshot: Snapshot }
   | { client: string; errors: ImportError[] };
 
-type TrackResponse = Pick<AudioTrack, "channels" | "durationSec" | "sampleRate">;
+type TrackResponse = import("@thesia/viewer/api/host").TrackListChange<JsonNumber>;
 export interface AddonResponses {
   getAudioRenderMetadata: AudioRenderMetadata | null;
   getWaveformTile: ArrayBuffer;
@@ -104,8 +104,8 @@ export interface AddonResponses {
   getTrackSummary: WireSummary | null;
   getLimiterGainEnvelope: number[] | null;
   addTrack: TrackResponse;
-  reloadTrack: TrackResponse | null;
-  removeTrack: null;
+  reloadTrack: TrackResponse;
+  removeTrack: TrackResponse;
   setUserSettings: null;
 }
 export type Responses = {

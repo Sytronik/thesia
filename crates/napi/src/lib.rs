@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use thesia_core::{
     GuardClippingMode, MultiTrackSession, NormalizeTarget, SpecSetting, SpectrogramTileRequest,
-    TrackChannel, TrackList, WaveformTileRequest,
+    TrackChannel, WaveformTileRequest,
 };
 
 #[derive(Deserialize)]
@@ -104,15 +104,6 @@ fn js_error(error: impl std::fmt::Display) -> Error {
     Error::from_reason(error.to_string())
 }
 
-fn track_response(tracks: &TrackList, track_id: usize) -> Value {
-    let track = &tracks[track_id];
-    json!({
-        "channels": track.n_ch(),
-        "durationSec": track.sec(),
-        "sampleRate": track.sr(),
-    })
-}
-
 impl Task for SessionTask {
     type Output = Either<Value, Vec<u8>>;
     type JsValue = Either<String, Buffer>;
@@ -123,41 +114,19 @@ impl Task for SessionTask {
         }
         let session = &self.session;
         match &self.operation {
-            Operation::AddTrack { track_id, path } => {
-                let track_id = *track_id as usize;
+            Operation::AddTrack { track_id, path } => Ok(Either::A(json!(
                 session
-                    .add_track(track_id, path.clone(), || {
-                        self.closed.load(Ordering::Acquire)
-                    })
-                    .map_err(js_error)?;
-                if self.closed.load(Ordering::Acquire) {
-                    return Err(Error::from_reason("Session closed"));
-                }
-                session.apply_changes();
-                let tracks = session.tracks.read();
-                Ok(Either::A(track_response(&tracks, track_id)))
-            }
-            Operation::RemoveTrack { track_id } => {
-                session.remove_tracks(&[*track_id as usize]);
-                session.apply_changes();
-                Ok(Either::A(Value::Null))
-            }
-            Operation::ReloadTrack { track_id } => {
-                let track_id = *track_id as usize;
-                if !session.tracks.read().has(track_id) {
-                    return Err(js_error("Track does not exist"));
-                }
-                let batch = session.reload_tracks(&[track_id]);
-                if !batch.failed_ids.is_empty() {
-                    return Err(js_error("Could not reload audio"));
-                }
-                if batch.changed_ids.is_empty() {
-                    return Ok(Either::A(Value::Null));
-                }
-                session.apply_changes();
-                let tracks = session.tracks.read();
-                Ok(Either::A(track_response(&tracks, track_id)))
-            }
+                    .add_track(*track_id as usize, path.clone(), || self
+                        .closed
+                        .load(Ordering::Acquire))
+                    .map_err(js_error)?
+            ))),
+            Operation::RemoveTrack { track_id } => Ok(Either::A(json!(
+                session.remove_tracks(&[*track_id as usize])
+            ))),
+            Operation::ReloadTrack { track_id } => Ok(Either::A(json!(
+                session.reload_tracks(&[*track_id as usize])
+            ))),
             Operation::SetUserSettings {
                 spec_setting,
                 dB_range,
