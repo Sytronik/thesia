@@ -6,6 +6,9 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compileFunction } from "node:vm";
 
+import { PanelState } from "../packages/vscode-protocol/src/index.ts";
+
+const panelState = new PanelState();
 // Exercise the built extension and native addon with only the VS Code API replaced.
 const entry = resolve("apps/vscode/dist/extension.cjs");
 const require = createRequire(entry);
@@ -27,7 +30,7 @@ const panel = {
     asWebviewUri: (uri) => uri.fsPath,
     onDidReceiveMessage: (fn) => (receive = fn),
     postMessage(message) {
-      if (message.snapshot) snapshot = message.snapshot;
+      if (message.snapshot || message.delta) snapshot = panelState.receive(message, () => assert.fail("Missing panel state"));
       if (message.errors) errors = message.errors;
       if (message.requestId) {
         if (message.error) reply.reject(Error(message.error));
@@ -86,16 +89,16 @@ try {
     position: { trackOrder: [missingId, presentId, offlineId], startSec: 0, zoom: 2, scrollTop: 0 },
   });
   assert.deepEqual(state.get("thesia.session").uris, [...uris].reverse());
-  await send({ kind: "reloadTrack", trackId: offlineId });
+  await send({ kind: "reloadTracks", trackIds: [offlineId] });
   await send({ kind: "ignoreReloadError", trackId: offlineId });
   assert.ok(snapshot.reloadErrors[offlineId]);
   assert.equal((await send({ kind: "getAudioRenderMetadata", channels: [{ trackId: offlineId, channel: 0 }] }))[0], null);
-  await send({ kind: "removeTrack", trackId: missingId });
+  await send({ kind: "removeTracks", trackIds: [missingId] });
   assert.deepEqual(state.get("thesia.session").uris, [uris[1], uris[0]]);
 
   // Restoring the file should replace the error row in place, including both channels.
   copyFileSync(resolve("samples/stereo/sample_48k.wav"), offline);
-  await send({ kind: "reloadTrack", trackId: offlineId });
+  await send({ kind: "reloadTracks", trackIds: [offlineId] });
   assert.deepEqual(snapshot.reloadErrors, {});
   assert.deepEqual(
     snapshot.tracks.map((t) => [t.trackId, t.channels]),
@@ -108,7 +111,7 @@ try {
 
   // Only a subsequent reload failure leaves decoded audio to fall back on.
   copyFileSync(resolve("samples/invalid_audio.wav"), offline);
-  await send({ kind: "reloadTrack", trackId: offlineId });
+  await send({ kind: "reloadTracks", trackIds: [offlineId] });
   assert.ok(snapshot.reloadErrors[offlineId]);
   await send({ kind: "ignoreReloadError", trackId: offlineId });
   assert.deepEqual(snapshot.reloadErrors, {});

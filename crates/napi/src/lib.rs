@@ -20,8 +20,8 @@ use thesia_core::{
 )]
 enum Operation {
     AddTrack { track_id: u32, path: String },
-    RemoveTrack { track_id: u32 },
-    ReloadTrack { track_id: u32 },
+    RemoveTracks { track_ids: Vec<usize> },
+    ReloadTracks { track_ids: Vec<usize> },
     UpdateUserSettings(AnalysisPatch),
     GetAnalysisBounds,
     GetLimiterGainEnvelope { track_id: u32 },
@@ -100,12 +100,12 @@ impl Task for SessionTask {
                         .load(Ordering::Acquire))
                     .map_err(js_error)?
             ))),
-            Operation::RemoveTrack { track_id } => Ok(Either::A(json!(
-                session.remove_tracks(&[*track_id as usize])
-            ))),
-            Operation::ReloadTrack { track_id } => Ok(Either::A(json!(
-                session.reload_tracks(&[*track_id as usize])
-            ))),
+            Operation::RemoveTracks { track_ids } => {
+                Ok(Either::A(json!(session.remove_tracks(track_ids))))
+            }
+            Operation::ReloadTracks { track_ids } => {
+                Ok(Either::A(json!(session.reload_tracks(track_ids))))
+            }
             Operation::UpdateUserSettings(patch) => {
                 let effective = session
                     .analysis_settings()

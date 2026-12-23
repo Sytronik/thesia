@@ -16,6 +16,7 @@ import { TileHostContext } from "@thesia/viewer/contexts";
 import { COLORMAP_RGBA8 } from "@thesia/viewer/prototypes/constants/colors";
 import {
   MAX_TILE_REQUESTS,
+  PanelState,
   UPLOAD_CHUNK_BYTES,
   type HostMessage,
   type ImportError,
@@ -75,9 +76,7 @@ const host: ViewerHost<string, number[] | undefined> = {
   },
   maxConcurrentTiles: MAX_TILE_REQUESTS,
   addTracks: (uris) => send({ kind: "importUris", uris }),
-  removeTracks: async (ids) => {
-    for (const trackId of ids) await send({ kind: "removeTrack", trackId });
-  },
+  removeTracks: (trackIds) => send({ kind: "removeTracks", trackIds }),
   updateUserSettings: (config) => send({ kind: "updateUserSettings", ...config }),
   getAudioRenderMetadata: (channels) => send({ kind: "getAudioRenderMetadata", channels }),
   getWaveformTile: async (request) => {
@@ -182,28 +181,24 @@ export function Webview() {
           report(error);
           return null;
         });
+    const state = new PanelState();
     const receive = (event: MessageEvent<HostMessage>) => {
       const message = event.data;
       if (message.client !== client) return;
-      if ("snapshot" in message) {
+      if ("snapshot" in message || "delta" in message) {
+        const next = state.receive(message, () => void send({ kind: "getSnapshot" }).catch(report));
+        if (!next) return;
         if (!restored.current) {
           restored.current = true;
           // A restored tab may still hold track IDs from the previous native session.
-          const savedPosition = message.snapshot.position ?? vscode.getState();
+          const savedPosition = next.position ?? vscode.getState();
           if (savedPosition) {
             setInitialPosition(savedPosition);
             vscode.setState(savedPosition);
           }
         }
-        // A busy-state or blend update does not invalidate the track metadata.
-        const next = message.snapshot;
         setSnapshot((current) => {
-          if (current?.revision === next.revision)
-            return {
-              ...next,
-              tracks: current.tracks,
-              userSettings: { ...current.userSettings, blend: next.userSettings.blend },
-            };
+          if (current?.revision === next.revision) return { ...next, tracks: current.tracks };
           const tracks = reconcileTracks(current?.tracks ?? [], next.tracks, readSummary);
           return { ...next, tracks };
         });
@@ -263,7 +258,7 @@ export function Webview() {
   }, [report]);
 
   const reloadTracks = (ids: number[]) => {
-    for (const trackId of ids) void send({ kind: "reloadTrack", trackId }).catch(report);
+    void send({ kind: "reloadTracks", trackIds: ids }).catch(report);
   };
 
   function acceptFileDrag(event: DragEvent<HTMLElement>) {

@@ -15,7 +15,20 @@ async function openPanel(t, execute) {
   const posts = [];
   const pending = new Map();
   const state = new Map();
-  const store = { get: (key) => state.get(key), update: (key, value) => state.set(key, value) };
+  const writes = [];
+  const stream = new protocol.PanelState();
+  let failSave = false;
+  const store = {
+    get: (key) => state.get(key),
+    update: (key, value) => {
+      writes.push(key);
+      if (failSave) {
+        failSave = false;
+        throw Error("persistence failed");
+      }
+      state.set(key, value);
+    },
+  };
   let revision = 0;
   let receive,
     viewChanged,
@@ -29,6 +42,8 @@ async function openPanel(t, execute) {
       onDidReceiveMessage: (callback) => (receive = callback),
       postMessage(message) {
         posts.push(message);
+        if (message.snapshot || message.delta)
+          stream.receive(message, () => assert.fail("unexpected gap"));
         const request = pending.get(message.requestId);
         if (!request) return;
         pending.delete(message.requestId);
@@ -80,11 +95,19 @@ async function openPanel(t, execute) {
             if (result !== track) return result;
             const info = { ...JSON.parse(track), trackId: op.trackId, audioRevision: 0 };
             if (op.kind === "addTrack") return JSON.stringify({ added: [info] });
-            if (op.kind === "reloadTrack")
+            if (op.kind === "reloadTracks") {
+              revision++;
               return JSON.stringify({
-                updated: [{ ...info, audioRevision: ++revision }],
+                updated: op.trackIds.map((trackId) => ({
+                  ...info,
+                  trackId,
+                  audioRevision: revision,
+                })),
                 failedIds: [],
+                unchangedIds: [],
               });
+            }
+            if (op.kind === "removeTracks") return JSON.stringify({ removedIds: op.trackIds });
             return result;
           }
           close() {
@@ -115,7 +138,15 @@ async function openPanel(t, execute) {
       panel.visible = false;
       viewChanged();
     },
-    snapshot: () => posts.findLast((message) => message.snapshot).snapshot,
+    show() {
+      panel.visible = true;
+      viewChanged();
+    },
+    writes,
+    failSave() {
+      failSave = true;
+    },
+    snapshot: () => stream.current,
   };
 }
 
@@ -152,12 +183,12 @@ test("panel forwards addon operations, copies binary slices and drops stale clie
     /missing/,
   );
   assert.equal(calls.shift().kind, "getAudioRenderMetadata");
-  await send({ kind: "reloadTrack", trackId: 0 });
+  await send({ kind: "reloadTracks", trackIds: [0] });
   assert.equal(snapshot().tracks[0].audioRevision, 1);
-  await send({ kind: "removeTrack", trackId: 0 });
+  await send({ kind: "removeTracks", trackIds: [0] });
   assert.deepEqual(calls.splice(0), [
-    { kind: "reloadTrack", trackId: 0 },
-    { kind: "removeTrack", trackId: 0 },
+    { kind: "reloadTracks", trackIds: [0] },
+    { kind: "removeTracks", trackIds: [0] },
   ]);
   assert.equal(await send({ kind: "getTrackSummary", trackId: 0 }), null);
   await send({ kind: "ready", colormap: [] }, "second");
@@ -259,7 +290,7 @@ test("uploads clean up failures and keep imported files until removal", async (t
   await chunk();
   const trackId = await finish();
   assert.ok(existsSync(path));
-  await send({ kind: "removeTrack", trackId });
+  await send({ kind: "removeTracks", trackIds: [trackId] });
   assert.deepEqual(files(), []);
   await start();
   hide();
@@ -274,7 +305,7 @@ test("audio updates block playback and failed reloads keep the previous track", 
   const { send, snapshot } = await openPanel(t, (op) => {
     calls.push(op.kind);
     if (op.kind === "updateUserSettings") return barrier.promise;
-    if (op.kind === "reloadTrack" && failed) throw Error("invalid replacement");
+    if (op.kind === "reloadTracks" && failed) throw Error("invalid replacement");
     if (op.kind === "getPlaybackChunk") return Buffer.alloc(0);
     return track;
   });
@@ -287,12 +318,12 @@ test("audio updates block playback and failed reloads keep the previous track", 
   assert.equal(calls.at(-1), "getPlaybackChunk");
   const before = snapshot();
   assert.equal(before.tracks[0].audioRevision, 1);
-  await send({ kind: "reloadTrack", trackId: 0 });
+  await send({ kind: "reloadTracks", trackIds: [0] });
   assert.equal(snapshot().reloadErrors[0], "invalid replacement");
   assert.deepEqual(snapshot().tracks, before.tracks);
   assert.equal(snapshot().revision, before.revision);
   failed = false;
-  await send({ kind: "reloadTrack", trackId: 0 });
+  await send({ kind: "reloadTracks", trackIds: [0] });
   assert.deepEqual(snapshot().reloadErrors, {});
   assert.equal(snapshot().tracks[0].audioRevision, 2);
   assert.equal(snapshot().revision, before.revision + 1);
@@ -331,5 +362,120 @@ test("scheduler skips queued work after close and releases both barriers", async
   await assert.rejects(task, /interrupted/);
   assert.equal(await skipped, undefined);
   await Promise.all([scheduler.barrier(), scheduler.barrier(true)]);
-  assert.deepEqual(events, [true, true, true, false]);
+  assert.deepEqual(events, [true, false]);
+});
+
+test("nine incremental imports and a five-track removal send deltas and save once per batch", async (t) => {
+  const calls = [];
+  const { send, snapshot, posts, writes } = await openPanel(t, (op) => {
+    calls.push(op);
+    return track;
+  });
+  assert.equal(posts.filter((p) => p.snapshot).length, 1);
+  posts.length = writes.length = 0;
+  await send({
+    kind: "importUris",
+    uris: Array.from({ length: 9 }, (_, i) => "file:///" + i + ".wav"),
+  });
+  assert.equal(snapshot().tracks.length, 10);
+  assert.deepEqual(
+    posts.flatMap((p) => p.delta?.tracks?.length ?? []),
+    Array(9).fill(1),
+  );
+  assert.equal(posts.filter((p) => p.snapshot).length, 0);
+  assert.deepEqual(writes, ["thesia.session"]);
+  assert.deepEqual(
+    posts.flatMap((p) => p.delta?.busy ?? []),
+    [true, false],
+  );
+  posts.length = calls.length = writes.length = 0;
+  const request = { kind: "removeTracks", trackIds: [1, 2, 3, 4, 5] };
+  await send(request);
+  assert.deepEqual(calls, [request]);
+  assert.deepEqual(writes, ["thesia.session"]);
+  assert.deepEqual(
+    posts.flatMap((p) => p.delta?.removedIds ?? []),
+    request.trackIds,
+  );
+  assert.equal(posts.filter((p) => p.snapshot).length, 0);
+  assert.equal(snapshot().tracks.length, 5);
+});
+
+test("twenty blend inputs send one save, no snapshots and no addon configuration", async (t) => {
+  const calls = [];
+  const { send, posts, writes, snapshot, failSave } = await openPanel(t, (op) => {
+    calls.push(op);
+    return track;
+  });
+  posts.length = calls.length = writes.length = 0;
+  const updates = [];
+  const writer = settings.blendWriter((blend) =>
+    updates.push(send({ kind: "updateUserSettings", blend })),
+  );
+  for (let i = 0; i < 20; i++) writer.edit(i / 20);
+  writer.flush();
+  const [effective] = await Promise.all(updates);
+  assert.equal(effective.blend, 0.95);
+  assert.equal(snapshot().userSettings.blend, 0.95);
+  assert.equal(updates.length, 1);
+  assert.equal(posts.filter((p) => p.snapshot || p.delta?.tracks).length, 0);
+  assert.deepEqual(writes, ["thesia.userSettings"]);
+  assert.deepEqual(calls, []);
+  failSave();
+  await assert.rejects(send({ kind: "updateUserSettings", blend: 0 }), /persistence/);
+  assert.equal(snapshot().busy, false);
+  await send({ kind: "updateUserSettings", blend: 0 });
+  assert.equal(writes.length, 3);
+  await send({ kind: "updateUserSettings", blend: 0 });
+  assert.equal(writes.length, 3);
+  const next = await send({ kind: "updateUserSettings", specSetting: { fOverlap: 2 } });
+  assert.equal(next.specSetting.winMillisec, 40);
+  assert.deepEqual(calls, [{ kind: "updateUserSettings", specSetting: { fOverlap: 2 } }]);
+});
+
+test("hidden edits recover on show and revision gaps request one fresh snapshot", async (t) => {
+  const { send, hide, show, snapshot, posts } = await openPanel(t, () => track);
+  const stream = new protocol.PanelState();
+  const initial = posts.find((p) => p.snapshot);
+  stream.receive(initial, () => assert.fail());
+  posts.length = 0;
+  hide();
+  await send({ kind: "updateUserSettings", blend: 0 });
+  assert.equal(posts.filter((p) => p.snapshot || p.delta).length, 0);
+  show();
+  assert.equal(snapshot().userSettings.blend, 0);
+  assert.equal(posts.filter((p) => p.snapshot).length, 1);
+  await send({ kind: "updateUserSettings", blend: 0.2 });
+  const requests = [];
+  for (const p of [...posts])
+    if (p.delta) stream.receive(p, () => requests.push(send({ kind: "getSnapshot" })));
+  await Promise.all(requests);
+  assert.equal(requests.length, 1);
+  stream.receive(
+    posts.findLast((p) => p.snapshot),
+    () => assert.fail(),
+  );
+  assert.deepEqual(stream.current, snapshot());
+  assert.equal(
+    stream.receive(initial, () => assert.fail()),
+    undefined,
+  );
+  await send({ kind: "ready", colormap: [] }, "new");
+  assert.equal(posts.findLast((p) => p.snapshot).client, "new");
+});
+
+test("disposing during a batch suppresses later replies and session writes", async (t) => {
+  const job = Promise.withResolvers();
+  const { send, posts, writes, dispose } = await openPanel(t, (op) =>
+    op.kind === "removeTracks" ? job.promise : track,
+  );
+  writes.length = 0;
+  void send({ kind: "removeTracks", trackIds: [0] });
+  await tick();
+  dispose();
+  const count = posts.length;
+  job.resolve(track);
+  await tick();
+  assert.equal(posts.length, count);
+  assert.deepEqual(writes, []);
 });

@@ -88,13 +88,13 @@ try {
   const playback = () => session.execute({ kind: "getPlaybackChunk", trackId: 2, startFrame: 0 });
   const first = await playback();
   assert.deepEqual(
-    JSON.parse(await session.execute({ kind: "reloadTrack", trackId: 2 })).unchangedIds,
+    JSON.parse(await session.execute({ kind: "reloadTracks", trackIds: [2] })).unchangedIds,
     [2],
   );
   assert.deepEqual(await readMetadata(), previous);
   assert.deepEqual(await playback(), first);
   copyFileSync(resolve("samples/sample_24k.wav"), reloadPath);
-  const reloaded = JSON.parse(await session.execute({ kind: "reloadTrack", trackId: 2 }))
+  const reloaded = JSON.parse(await session.execute({ kind: "reloadTracks", trackIds: [2] }))
     .updated[0];
   assert.equal(reloaded.audioRevision, 1);
   assert.deepEqual(Object.keys(reloaded).sort(), Object.keys(result).sort());
@@ -104,7 +104,7 @@ try {
   copyFileSync(resolve("samples/invalid_audio.wav"), reloadPath);
   for (const trackId of [2, 99])
     assert.deepEqual(
-      JSON.parse(await session.execute({ kind: "reloadTrack", trackId })).failedIds,
+      JSON.parse(await session.execute({ kind: "reloadTracks", trackIds: [trackId] })).failedIds,
       [trackId],
     );
   const retained = await metadataFor(session, 2);
@@ -112,7 +112,7 @@ try {
   assert.equal(retained.durationSec, reloaded.durationSec);
   copyFileSync(resolve("samples/stereo/sample_48k.wav"), reloadPath);
   assert.deepEqual(
-    JSON.parse(await session.execute({ kind: "reloadTrack", trackId: 2 })).updated[0],
+    JSON.parse(await session.execute({ kind: "reloadTracks", trackIds: [2] })).updated[0],
     { ...added, audioRevision: 2 },
   );
 
@@ -171,7 +171,15 @@ try {
   } finally {
     other.close();
   }
-  await session.execute({ kind: "removeTrack", trackId: 0 });
+  const batch = JSON.parse(
+    await session.execute({ kind: "reloadTracks", trackIds: [2, 2, 99, 0] }),
+  );
+  assert.deepEqual(batch.unchangedIds, [2, 0]);
+  assert.deepEqual(batch.failedIds, [99]);
+  assert.deepEqual(
+    JSON.parse(await session.execute({ kind: "removeTracks", trackIds: [0, 2] })).removedIds,
+    [0, 2],
+  );
   assert.equal(await metadataFor(session, 0), null);
 } finally {
   session.close();

@@ -29,11 +29,12 @@ export type NapiOperation =
   | { kind: "getAnalysisBounds" }
   | { kind: "getLimiterGainEnvelope"; trackId: number }
   | { kind: "getTrackSummary"; trackId: number }
-  | { kind: "reloadTrack"; trackId: number }
-  | { kind: "removeTrack"; trackId: number }
+  | { kind: "reloadTracks"; trackIds: number[] }
+  | { kind: "removeTracks"; trackIds: number[] }
   | ({ kind: "updateUserSettings" } & Omit<UserSettingsPatch, "blend">);
 
 export type Request =
+  | { kind: "getSnapshot" }
   | { kind: "ready"; colormap: number[] }
   | { kind: "viewerError"; message: string }
   | { kind: "importUris"; uris: string[] }
@@ -52,6 +53,7 @@ export type Request =
 export type WebviewMessage = { client: string; requestId: number; request: Request };
 
 export interface Snapshot {
+  stateRevision: number;
   tracks: AudioTrack[];
   reloadErrors: Record<number, string>;
   position: TimelinePosition | undefined;
@@ -94,6 +96,7 @@ export type HostMessage =
   | { client: string; requestId: number; error: string }
   | { client: string; action: ViewerAction }
   | { client: string; snapshot: Snapshot }
+  | { client: string; delta: StateDelta }
   | { client: string; errors: ImportError[] };
 
 type TrackResponse = import("@thesia/viewer/api/host").TrackListChange<JsonNumber>;
@@ -106,14 +109,14 @@ export interface AddonResponses {
   getTrackSummary: WireSummary | null;
   getLimiterGainEnvelope: number[] | null;
   addTrack: TrackResponse;
-  reloadTrack: TrackResponse;
-  removeTrack: TrackResponse;
+  reloadTracks: TrackResponse;
+  removeTracks: TrackResponse;
   updateUserSettings: Omit<UserSettings, "blend">;
 }
 export type Responses = {
   [K in Request["kind"]]: K extends "updateUserSettings"
     ? UserSettings
-    : K extends "reloadTrack" | "removeTrack"
+    : K extends "reloadTracks" | "removeTracks"
       ? void
       : K extends keyof AddonResponses
         ? AddonResponses[K] | null
@@ -126,3 +129,72 @@ export type Responses = {
               : void;
 };
 export type Send = <R extends Request>(request: R) => Promise<Responses[R["kind"]]>;
+
+export interface StateDelta {
+  stateRevision: number;
+  revision?: number;
+  analysisRevision?: number;
+  tracks?: AudioTrack[];
+  removedIds?: number[];
+  reloadErrors?: Record<number, string | null>;
+  settings?: UserSettingsPatch;
+  busy?: boolean;
+}
+
+// A missing revision invalidates the stream until a full snapshot arrives.
+export class PanelState {
+  current?: Snapshot;
+  #waiting = false;
+  receive(
+    message: { snapshot: Snapshot } | { delta: StateDelta },
+    resync: () => void,
+  ): Snapshot | undefined {
+    const current = this.current;
+    if ("snapshot" in message) {
+      if (current && message.snapshot.stateRevision < current.stateRevision) return;
+      this.#waiting = false;
+      return (this.current = message.snapshot);
+    }
+    const delta = message.delta;
+    if (this.#waiting || (current && delta.stateRevision <= current.stateRevision)) return;
+    if (!current || delta.stateRevision !== current.stateRevision + 1) {
+      this.#waiting = true;
+      resync();
+      return;
+    }
+    let tracks = current.tracks;
+    if (delta.tracks || delta.removedIds) {
+      const byId = new Map(tracks.map((track) => [track.trackId, track]));
+      for (const id of delta.removedIds ?? []) byId.delete(id);
+      for (const track of delta.tracks ?? []) byId.set(track.trackId, track);
+      tracks = [...byId.values()];
+    }
+    let reloadErrors = current.reloadErrors;
+    if (delta.reloadErrors) {
+      reloadErrors = { ...reloadErrors };
+      for (const [id, value] of Object.entries(delta.reloadErrors)) {
+        if (value === null) delete reloadErrors[Number(id)];
+        else reloadErrors[Number(id)] = value;
+      }
+    }
+    const settings = current.userSettings;
+    return (this.current = {
+      ...current,
+      tracks,
+      reloadErrors,
+      stateRevision: delta.stateRevision,
+      revision: delta.revision ?? current.revision,
+      analysisRevision: delta.analysisRevision ?? current.analysisRevision,
+      busy: delta.busy ?? current.busy,
+      userSettings: delta.settings
+        ? {
+            ...settings,
+            ...delta.settings,
+            specSetting: delta.settings.specSetting
+              ? { ...settings.specSetting, ...delta.settings.specSetting }
+              : settings.specSetting,
+          }
+        : settings,
+    });
+  }
+}

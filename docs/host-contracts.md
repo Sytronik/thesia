@@ -43,7 +43,7 @@ uses planar little-endian processed f32 from startFrame, up to one second and
 [Protocol types](../packages/vscode-protocol/src/index.ts) define
 `{ client, requestId, request }`. Match replies by client and requestId, with
 either value or error. Actions, snapshots and import errors carry client. Ignore
-stale clients. Ready supplies the colormap. Snapshots include tracks, reloadErrors,
+stale clients. Ready supplies the colormap. Use full snapshots at initialization, client replacement, visibility restoration and explicit getSnapshot recovery. Each delta advances stateRevision by one. Skip stale messages and request a snapshot after a gap. Snapshots include tracks, reloadErrors,
 position, userSettings, revision, isRemote and busy. Position and rendering
 telemetry travel separately. The host resolves importUris and pickFiles, owns
 paths and handles uploadStart, base64 uploadChunk (256 KiB chunks), uploadFinish
@@ -100,12 +100,11 @@ independent panels. Commands named `thesia.<action>` forward the protocol's
 `VIEWER_ACTIONS` to the active panel. Each `ready` selects the client and
 replays accumulated errors (last 100). Only the first initializes the addon.
 Allow `viewerError` from old clients to resolve pending initialization. Suppress stale replies and
-defer snapshots until opening completes. Publish busy changes on enqueue and
-settlement, including failures. Showing a hidden panel republishes state.
+defer snapshots until opening completes. Publish busy only on entering and leaving the queue, including failures. Showing a hidden panel republishes state.
 
 | Request family | Boundary |
 | --- | --- |
-| `importUris`, `pickFiles`, `reload`, `remove`, `ignoreReloadError` | Accept file and vscode-remote URIs on the workspace host. Only the host issues `add`. Reopening a URI reloads it. Dismissing an error leaves audio alone. |
+| `importUris`, `pickFiles`, `reloadTracks`, `removeTracks`, `ignoreReloadError` | Accept file and vscode-remote URIs on the workspace host. Only the host issues `add`. Reopening a URI reloads it. Dismissing an error leaves audio alone. |
 | `uploadStart`, `uploadChunk`, `uploadCancel`, `uploadFinish` | Require positive safe sizes and unique pending keys. Write private files on the extension host. Cancel pending uploads on hide. Transfer directory ownership only after successful import. Remove owned files on track removal or disposal. |
 | `config`, `position` | Merge and validate settings. Exclude blend from addon configuration and omit unchanged audio options. Save position in workspace state. |
 | `analysisBounds`, `limiterGain`, `summary`, `metadata`, `waveform`, `spectrogram` | Wait for mutations, then recheck visibility, client and track/channel where applicable. Tiles release slots on success or failure. |

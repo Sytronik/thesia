@@ -21,15 +21,13 @@ export class RequestScheduler {
   }
 
   enqueue<Result>(work: () => Promise<Result>, affectsAudio = true) {
-    this.#pendingMutations += 1;
-    this.publish();
+    if (++this.#pendingMutations === 1) this.publish();
     const task = this.#mutations
       .then(async () => {
         if (!this.isClosed()) return work();
       })
       .finally(() => {
-        this.#pendingMutations -= 1;
-        this.publish();
+        if (--this.#pendingMutations === 0) this.publish();
       });
     this.#mutations = task.then(
       () => {},
