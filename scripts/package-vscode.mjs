@@ -3,10 +3,12 @@ import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { vsixTarget } from "./vsix-target.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const extension = join(root, "apps", "vscode");
-const output = join(root, "dist", "thesia-linux-x64.vsix");
+const target = vsixTarget();
+const output = join(root, "dist", `thesia-${target}.vsix`);
 
 function run(program, args, cwd = root) {
   const result = spawnSync(program, args, { cwd, stdio: "inherit" });
@@ -14,10 +16,20 @@ function run(program, args, cwd = root) {
   if (result.status !== 0) throw new Error(`${program} exited with status ${result.status}`);
 }
 
-run(process.execPath, ["scripts/build-addon.mjs", "--linux-static-blas"]);
-run("npm", ["run", "build:wasm"]);
-run("npm", ["run", "build:webview"]);
-run("npm", ["run", "build:extension"]);
+run(process.execPath, [
+  "scripts/build-addon.mjs",
+  ...(target === "linux-x64" ? ["--linux-static-blas"] : []),
+]);
+for (const task of ["build:wasm", "build:webview", "build:extension"]) {
+  if (process.env.npm_execpath) {
+    run(process.execPath, [process.env.npm_execpath, "run", task]);
+  } else if (process.platform === "win32") {
+    // Direct Node invocations need a command interpreter to run npm.cmd on PATH.
+    run("cmd.exe", ["/d", "/c", "npm.cmd", "run", task]);
+  } else {
+    run("npm", ["run", task]);
+  }
+}
 mkdirSync(join(root, "dist"), { recursive: true });
 
 const staging = mkdtempSync(join(tmpdir(), "thesia-vsix-"));
@@ -33,7 +45,7 @@ try {
       join(root, "node_modules", "@vscode", "vsce", "vsce"),
       "package",
       "--target",
-      "linux-x64",
+      target,
       "--no-dependencies",
       "--out",
       output,
