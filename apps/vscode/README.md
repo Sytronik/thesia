@@ -33,6 +33,8 @@ VS Code restores open Thesia tabs when it restores the workspace.
 Running **Open in Thesia** again also restores the track list,
 display order, timeline position and zoom. Files selected in Explorer are
 added to that list. Individual audio editors remember separate sessions.
+If a saved file cannot be opened, its row stays in place. Choose **Reload**
+to try again or **Close** to remove it from the session.
 Temporary uploads cannot be restored after the tab closes.
 
 Click a track to select it. Shift-click extends the selection, and Ctrl-click

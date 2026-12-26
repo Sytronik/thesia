@@ -146,7 +146,7 @@ function TrackSummary(props: TrackSummaryProps) {
       </span>
       <span className={styles.time}>{data.time}</span>
       <span className={styles.sampleFormatRate}>
-        <span>{`${data.formatName} | `}</span>
+        {data.formatName && <span>{`${data.formatName} | `}</span>}
         {data.bitDepth ? <span>{`${data.bitDepth} | `}</span> : ""}
         {data.bitrate ? <span>{`${data.bitrate} | `}</span> : ""}
         <span>{data.sampleRate}</span>

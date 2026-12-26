@@ -5,7 +5,7 @@ type ErrorBoxProps = {
   message?: string;
   width: number;
   handleReload: (id: number) => void | Promise<void>;
-  handleIgnore: (id: number) => void | Promise<void>;
+  handleIgnore?: (id: number) => void | Promise<void>;
   handleClose: (id: number) => void | Promise<void>;
 };
 
@@ -16,6 +16,7 @@ function ErrorBox(props: ErrorBoxProps) {
     <div
       className={styles.errorBox}
       role="presentation"
+      onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       style={{ width }}
     >
@@ -24,9 +25,11 @@ function ErrorBox(props: ErrorBoxProps) {
         <button type="button" onClick={() => handleReload(trackId)}>
           Reload
         </button>
-        <button type="button" onClick={() => handleIgnore(trackId)}>
-          Ignore
-        </button>
+        {handleIgnore && (
+          <button type="button" onClick={() => handleIgnore(trackId)}>
+            Ignore
+          </button>
+        )}
         <button type="button" onClick={() => handleClose(trackId)}>
           Close
         </button>

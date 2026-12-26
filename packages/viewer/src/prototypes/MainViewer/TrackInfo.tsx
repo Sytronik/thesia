@@ -75,7 +75,7 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
   const style = useMemo(
     () => ({
       margin: `${VERTICAL_AXIS_PADDING}px 0`,
-      height: channelHeight * trackIdCh.length - 2 * VERTICAL_AXIS_PADDING,
+      height: channelHeight * Math.max(1, trackIdCh.length) - 2 * VERTICAL_AXIS_PADDING,
     }),
     [channelHeight, trackIdCh],
   );

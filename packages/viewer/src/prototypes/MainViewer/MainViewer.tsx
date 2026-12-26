@@ -120,6 +120,13 @@ const FILE_DROP_INDICATOR_HEIGHT = 10;
 const TRACK_HEADER_HEIGHT = TIME_CANVAS_HEIGHT + TINY_MARGIN;
 const OVERVIEW_TRACK_BORDER_WIDTH = 2;
 
+type LayoutRow = Omit<AudioTrackViewportRow, "idChStr"> & { idChStr: string | null };
+
+// A saved file with no audio still occupies one row for its error and retry actions.
+function displayRows(channels: IdChArr | undefined) {
+  return channels?.length === 0 ? [null] : channels;
+}
+
 function MainViewer(props: MainViewerProps) {
   const {
     subscribe,
@@ -251,15 +258,15 @@ function MainViewer(props: MainViewerProps) {
   });
 
   const getIdChArr = useEvent(() => Array.from(trackIdChMap.values()).flat());
-  const audioViewportRows = useMemo(() => {
+  const layoutRows = useMemo(() => {
     let top = 0;
-    const rows: AudioTrackViewportRow[] = [];
+    const rows: LayoutRow[] = [];
     trackIdsWithFileDropIndicator.forEach((trackId) => {
       if (trackId === -1) {
         top += FILE_DROP_INDICATOR_HEIGHT;
         return;
       }
-      trackIdChMap.get(trackId)?.forEach((idChStr) => {
+      displayRows(trackIdChMap.get(trackId))?.forEach((idChStr) => {
         rows.push({
           idChStr,
           trackId,
@@ -271,6 +278,10 @@ function MainViewer(props: MainViewerProps) {
     });
     return rows;
   }, [draggingTrackId, height, trackIdChMap, trackIdsWithFileDropIndicator]);
+  const audioViewportRows = useMemo(
+    () => layoutRows.filter((row): row is AudioTrackViewportRow => row.idChStr !== null),
+    [layoutRows],
+  );
   const overviewTrackOutline = useMemo(() => {
     if (overviewTrackId === null) return null;
     const rows = audioViewportRows.filter(({ trackId }) => trackId === overviewTrackId);
@@ -329,7 +340,7 @@ function MainViewer(props: MainViewerProps) {
     scaleTable: TIME_TICK_SIZE,
     boundaries: TIME_BOUNDARIES,
     getMarkers: WasmAPI.calcTimeAxisMarkers,
-    canvasLength: trackIds.length > 0 ? width : 0,
+    canvasLength: maxTrackSec > 0 ? width : 0,
     scaleDeterminant: pxPerSec,
     drawOptions: timeMarkersDrawOptions,
   });
@@ -381,12 +392,12 @@ function MainViewer(props: MainViewerProps) {
   const boundsRequest = useRef(0);
   const needsRefresh = needRefreshTrackIdChArr.length > 0;
   useEffect(() => {
-    if (!trackIds.length || (revision === undefined && !needsRefresh)) return;
+    if (!trackIds.length || (revision === undefined ? !needsRefresh : !maxTrackSec)) return;
     const request = ++boundsRequest.current;
     void getAnalysisBounds().then((bounds) => {
       if (request === boundsRequest.current && bounds) setMinMaxdB(bounds);
     });
-  }, [getAnalysisBounds, needsRefresh, revision, trackIds.length]);
+  }, [getAnalysisBounds, needsRefresh, revision, maxTrackSec, trackIds.length]);
 
   const setSelectSec = useEvent(player.setSelectSec);
   const throttledSetSelectSec = useMemo(() => throttle(1000 / 70, setSelectSec), [setSelectSec]);
@@ -470,27 +481,25 @@ function MainViewer(props: MainViewerProps) {
     if (logicalScrollTopRef.current !== null) return logicalScrollTopRef.current;
     return splitViewElem.current?.scrollTop() ?? 0;
   });
-  const getRowTopAtHeight = useEvent(
-    (row: AudioTrackViewportRow, rowIndex: number, rowHeight: number) => {
-      return row.top + rowIndex * (rowHeight - height);
-    },
-  );
+  const getRowTopAtHeight = useEvent((row: LayoutRow, rowIndex: number, rowHeight: number) => {
+    return row.top + rowIndex * (rowHeight - height);
+  });
 
   const calcScrollTopAtCursor = useEvent(
     (baseHeight: number, newHeight: number, cursorClientY: number) => {
       const splitView = splitViewElem.current;
       const splitViewRect = splitView?.getBoundingClientRect();
-      if (!splitView || !splitViewRect || audioViewportRows.length === 0) return null;
+      if (!splitView || !splitViewRect || layoutRows.length === 0) return null;
 
       const cursorY = cursorClientY - splitViewRect.y;
       const scrollTopForZoom = getPendingNativeScrollTop();
       const contentY = scrollTopForZoom + cursorY - TRACK_HEADER_HEIGHT;
-      const lastRowIndex = audioViewportRows.length - 1;
+      const lastRowIndex = layoutRows.length - 1;
       let newContentY = 0;
       let foundAnchor = false;
 
-      for (let rowIndex = 0; rowIndex < audioViewportRows.length; rowIndex += 1) {
-        const row = audioViewportRows[rowIndex];
+      for (let rowIndex = 0; rowIndex < layoutRows.length; rowIndex += 1) {
+        const row = layoutRows[rowIndex];
         const rowTop = getRowTopAtHeight(row, rowIndex, baseHeight);
         const newRowTop = getRowTopAtHeight(row, rowIndex, newHeight);
         if (contentY < rowTop) {
@@ -507,7 +516,7 @@ function MainViewer(props: MainViewerProps) {
       }
 
       if (!foundAnchor) {
-        const row = audioViewportRows[lastRowIndex];
+        const row = layoutRows[lastRowIndex];
         const rowBottom = getRowTopAtHeight(row, lastRowIndex, baseHeight) + baseHeight;
         const newRowTop = getRowTopAtHeight(row, lastRowIndex, newHeight);
         newContentY = newRowTop + newHeight + (contentY - rowBottom);
@@ -666,7 +675,7 @@ function MainViewer(props: MainViewerProps) {
         if (cursorX < 0 || cursorX >= width) return;
         if (isPlayhead) {
           const lastTrackIdChArr = trackIdChMap.get(trackIds[trackIds.length - 1]);
-          if (lastTrackIdChArr) {
+          if (lastTrackIdChArr?.length) {
             const lastIdCh = lastTrackIdChArr[lastTrackIdChArr.length - 1];
             const lastChImgRect = getChannelRect(lastIdCh);
             if (e.clientY > lastChImgRect.bottom) return;
@@ -718,12 +727,12 @@ function MainViewer(props: MainViewerProps) {
     const splitViewHeight =
       (splitViewElem.current.getBoundingClientRect()?.height ?? 0) - TRACK_HEADER_HEIGHT;
     const contentMiddle = getPendingNativeScrollTop() + splitViewHeight / 2;
-    const rowIndex = audioViewportRows.findIndex(
+    const rowIndex = layoutRows.findIndex(
       (row, index) => contentMiddle < getRowTopAtHeight(row, index, baseHeight) + baseHeight,
     );
     const safeRowIndex =
-      rowIndex === -1 ? Math.max(audioViewportRows.length - 1, 0) : Math.max(rowIndex, 0);
-    const row = audioViewportRows[safeRowIndex];
+      rowIndex === -1 ? Math.max(layoutRows.length - 1, 0) : Math.max(rowIndex, 0);
+    const row = layoutRows[safeRowIndex];
     if (!row) return null;
 
     const rowTop = getRowTopAtHeight(row, safeRowIndex, baseHeight);
@@ -762,10 +771,10 @@ function MainViewer(props: MainViewerProps) {
     updateLensParams({ startSec: newStartSec, pxPerSec: newPxPerSec });
   });
   const timeZoomIn = useEvent(() => {
-    if (trackIds.length > 0) zoomLens(false);
+    if (maxTrackSec > 0) zoomLens(false);
   });
   const timeZoomOut = useEvent(() => {
-    if (trackIds.length > 0) zoomLens(true);
+    if (maxTrackSec > 0) zoomLens(true);
   });
   useHotkeys(
     "mod+left, mod+right",
@@ -930,7 +939,7 @@ function MainViewer(props: MainViewerProps) {
       },
       id: number,
     ) => {
-      const chCount = trackIdChMap.get(selectedTrackIds[selectedTrackIds.length - 1])?.length ?? 0;
+      const chCount = displayRows(trackIdChMap.get(id))?.length ?? 0;
       if (chCount <= 0) return prev;
       const trackInfoElem = trackInfosRef.current[`${id}`];
       if (!trackInfoElem) return prev;
@@ -1003,20 +1012,27 @@ function MainViewer(props: MainViewerProps) {
     updateLensParams({ startSec: newStartSec, pxPerSec: newPxPerSec }, false);
   });
 
-  const restored = useRef(!initialPosition);
+  // Offline rows can scroll before a retry provides a duration for the timeline.
+  const initialScrollTop = useRef(initialPosition?.scrollTop);
+  useLayoutEffect(() => {
+    if (width <= 0 || isLoading || initialScrollTop.current === undefined) return;
+    applyVerticalZoomScrollTop(initialScrollTop.current);
+    initialScrollTop.current = undefined;
+  }, [width, isLoading, applyVerticalZoomScrollTop]);
+
+  const timelineRestored = useRef(!initialPosition);
   useLayoutEffect(() => {
     if (width <= 0) return;
-    if (!restored.current && initialPosition) {
-      if (isLoading) return;
+    if (!timelineRestored.current && initialPosition) {
+      if (isLoading || (trackIds.length > 0 && maxTrackSec === 0)) return;
       if (maxTrackSec > 0) {
         const scale = normalizePxPerSec((width * initialPosition.zoom) / maxTrackSec, 0);
         updateLensParams({
           startSec: normalizeStartSec(initialPosition.startSec, scale, maxTrackSec),
           pxPerSec: scale,
         });
-        applyVerticalZoomScrollTop(initialPosition.scrollTop);
       }
-      restored.current = true;
+      timelineRestored.current = true;
     } else if (trackIds.length > 0 && maxTrackSec > 0) {
       setLensParamsForFitCanvas(width, canvasIsFit);
     }
@@ -1032,11 +1048,10 @@ function MainViewer(props: MainViewerProps) {
     normalizePxPerSec,
     normalizeStartSec,
     updateLensParams,
-    applyVerticalZoomScrollTop,
   ]);
 
   useEffect(() => {
-    if (!restored.current || !width || !maxTrackSec) return;
+    if (!timelineRestored.current || !width || !maxTrackSec) return;
     onPosition?.({
       ampRange,
       hzRange: [
@@ -1141,7 +1156,7 @@ function MainViewer(props: MainViewerProps) {
           pxPerSec={pxPerSec}
           moveLens={moveLens}
           resetTimeAxis={resetTimeAxis}
-          enableInteraction={trackIds.length > 0}
+          enableInteraction={maxTrackSec > 0}
           onClickWithoutMods={changeLocatorByMouseNotAllowOutside}
         />
         <div className={styles.trackOutlineSpacer} style={{ width: OVERVIEW_TRACK_BORDER_WIDTH }} />
@@ -1182,9 +1197,37 @@ function MainViewer(props: MainViewerProps) {
             />
           );
         }
+        const channels = trackIdChMap.get(id);
+        const errorBox = erroredTrackIds.includes(id) ? (
+          <ErrorBox
+            trackId={id}
+            message={props.reloadErrors?.[id]}
+            width={width}
+            handleReload={async (trackId) => {
+              await reloadTracks([trackId]);
+              await refreshTracks?.();
+            }}
+            handleIgnore={channels?.length ? ignoreError : undefined}
+            handleClose={async (trackId) => {
+              await removeTracks([trackId]);
+              await refreshTracks?.();
+            }}
+          />
+        ) : null;
+        if (channels?.length === 0) {
+          return (
+            <div
+              key={id}
+              className={styles.trackRight}
+              style={{ height, justifyContent: "flex-start" }}
+            >
+              {errorBox}
+            </div>
+          );
+        }
         return (
           <div key={`${id}`} className={styles.trackRight}>
-            {trackIdChMap.get(id)?.map((idChStr) => {
+            {channels?.map((idChStr) => {
               return (
                 <div key={idChStr} className={styles.chCanvases} role="presentation">
                   <div
@@ -1195,22 +1238,7 @@ function MainViewer(props: MainViewerProps) {
                     className={styles.trackOutlineSpacer}
                     style={{ width: OVERVIEW_TRACK_BORDER_WIDTH }}
                   />
-                  {erroredTrackIds.includes(id) ? (
-                    <ErrorBox
-                      trackId={id}
-                      message={props.reloadErrors?.[id]}
-                      width={width}
-                      handleReload={async (trackId) => {
-                        await reloadTracks([trackId]);
-                        await refreshTracks?.();
-                      }}
-                      handleIgnore={ignoreError}
-                      handleClose={async (trackId) => {
-                        await removeTracks([trackId]);
-                        await refreshTracks?.();
-                      }}
-                    />
-                  ) : null}
+                  {errorBox}
                   <AmpAxis
                     listenEdit={props.listenEdit}
                     keyboardActions={!props.listenEdit}
@@ -1251,10 +1279,10 @@ function MainViewer(props: MainViewerProps) {
   }, [overviewTrackId, trackIdChMap]);
   return (
     <div className={`flex-container-column flex-item-auto ${styles.mainViewerWrapper}`}>
-      {trackIds.length ? (
+      {trackIds.length && maxTrackSec > 0 ? (
         <Overview
           key={revision}
-          trackId={overviewTrackId}
+          trackId={overviewIdChArr.length ? overviewTrackId : null}
           idChArr={overviewIdChArr}
           maxTrackSec={maxTrackSec}
           startSec={startSec}

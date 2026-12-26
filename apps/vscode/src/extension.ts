@@ -233,10 +233,11 @@ class ThesiaPanel implements vscode.Disposable {
   async open(inputs: vscode.Uri[]) {
     const saved = this.workspace.get<WorkspaceSession>(this.key);
     this.#position = saved?.position;
-    const uris = new Set(saved?.uris);
+    const restoring = new Set(saved?.uris);
+    const uris = new Set(restoring);
     for (const uri of inputs) uris.add(uri.toString());
     try {
-      await this.append([...uris]);
+      await this.append([...uris], restoring);
     } finally {
       this.#opening = false;
       this.#publish();
@@ -302,7 +303,7 @@ class ThesiaPanel implements vscode.Disposable {
     return task;
   }
 
-  append(uris: (vscode.Uri | string)[]) {
+  append(uris: (vscode.Uri | string)[], restoring?: ReadonlySet<string>) {
     return this.#enqueue(async () => {
       const addedIds: number[] = [];
       const initializationError = await this.#ready;
@@ -310,17 +311,30 @@ class ThesiaPanel implements vscode.Disposable {
         if (this.#closed) break;
         const source = input.toString();
         try {
-          if (initializationError) throw new Error(initializationError);
           const uri = typeof input === "string" ? vscode.Uri.parse(input, true) : input;
           if (!["file", "vscode-remote"].includes(uri.scheme)) {
             throw new Error("Select an audio file accessible to the extension host.");
           }
-          const existing = this.#tracks.get(source);
-          if (existing) await this.#reload(source, existing);
-          else {
-            const id = await this.#add(source, uri.fsPath, basename(uri.fsPath), uri.fsPath);
-            if (id !== undefined) addedIds.push(id);
+          if (restoring?.has(source)) {
+            // Reserve the saved row and its position even if the file is currently offline.
+            this.#tracks.set(source, {
+              id: this.#nextId++,
+              name: basename(uri.fsPath),
+              source: uri.fsPath,
+              channels: 0,
+              duration: 0,
+              sampleRate: 0,
+              audioRevision: 0,
+            });
           }
+          const existing = this.#tracks.get(source);
+          if (existing) {
+            await this.#reload(source, existing);
+            continue;
+          }
+          if (initializationError) throw new Error(initializationError);
+          const id = await this.#add(source, uri.fsPath, basename(uri.fsPath), uri.fsPath);
+          if (id !== undefined) addedIds.push(id);
         } catch (error) {
           this.#report({ source, message: errorText(error) });
         }
@@ -354,13 +368,19 @@ class ThesiaPanel implements vscode.Disposable {
   }
 
   async #reload(key: string, track: AudioTrack) {
-    const data = (await this.#execute({ kind: "reload", id: track.id })) as Pick<
-      AudioTrack,
-      "channels" | "duration" | "sampleRate"
-    >;
-    this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
-    delete this.#reloadErrors[track.id];
-    this.#revision += 1;
+    const { id } = track;
+    try {
+      // A failed restore has no native track to reload. Reuse its ID on retry.
+      const data = (await this.#execute(
+        track.channels ? { kind: "reload", id } : { kind: "add", id, path: track.source },
+      )) as Pick<AudioTrack, "channels" | "duration" | "sampleRate">;
+      if (this.#closed) return;
+      this.#tracks.set(key, { ...track, ...data, audioRevision: track.audioRevision + 1 });
+      delete this.#reloadErrors[id];
+      this.#revision += 1;
+    } catch (error) {
+      this.#reloadErrors[id] = errorText(error);
+    }
   }
 
   async #execute(operation: NapiOperation) {
@@ -529,25 +549,21 @@ class ThesiaPanel implements vscode.Disposable {
         await this.#cancelUpload(request.upload);
         return;
       case "ignoreReloadError":
+        if (!this.#hasChannel(request.id)) return;
         delete this.#reloadErrors[request.id];
         this.#publish();
         return;
       case "reload":
         await this.#enqueue(async () => {
           const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
-          if (!entry) return;
-          try {
-            await this.#reload(...entry);
-          } catch (error) {
-            this.#reloadErrors[request.id] = errorText(error);
-          }
+          if (entry) await this.#reload(...entry);
         });
         return;
       case "remove":
         await this.#enqueue(async () => {
           const entry = [...this.#tracks].find(([, track]) => track.id === request.id);
           if (!entry) return;
-          await this.#execute(request);
+          if (entry[1].channels) await this.#execute(request);
           this.#tracks.delete(entry[0]);
           delete this.#reloadErrors[request.id];
           this.#revision += 1;

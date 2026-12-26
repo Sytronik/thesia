@@ -64,6 +64,7 @@ export interface AudioTrack {
   name: string;
   source: string;
   displayName?: string;
+  /** Zero reserves a saved track row until its audio can be loaded. */
   channels: number;
   duration: number;
   sampleRate: number;

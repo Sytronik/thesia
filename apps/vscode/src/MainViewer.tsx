@@ -155,16 +155,19 @@ export default function MainViewer({
 
   const [cursorSec, setCursorSec] = useState(initialPosition.cursorSec ?? 0);
   const selectSecRef = useRef(cursorSec);
+  // Keep the saved cursor through offline retries, but reset it when the list is cleared.
+  const allTracksOffline = tracks.length > 0 && maxTrackSec === 0;
   const setSelectSec = useEvent((sec: number) => {
-    if (!Number.isFinite(sec)) return;
+    if (allTracksOffline || !Number.isFinite(sec)) return;
     const next = Math.max(0, Math.min(maxTrackSec, sec));
     selectSecRef.current = next;
     setCursorSec(next);
     onPosition({ cursorSec: next });
   });
   useEffect(() => {
-    if (!busy && cursorSec > maxTrackSec) setSelectSec(maxTrackSec);
-  }, [busy, cursorSec, maxTrackSec, setSelectSec]);
+    if (busy || allTracksOffline) return;
+    if (cursorSec > maxTrackSec) setSelectSec(maxTrackSec);
+  }, [allTracksOffline, busy, cursorSec, maxTrackSec, setSelectSec]);
   const tracksById = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks]);
   const selectedId = selectedTrackIds.at(-1);
   const playbackTrack =
@@ -260,15 +263,17 @@ export default function MainViewer({
   const fetchData = useCallback(
     async (id: number) => {
       const track = tracksById.get(id)!;
-      const summary = await track.getSummary();
+      const summary = track.channels ? await track.getSummary() : null;
       return {
         fileName: (track.displayName ?? track.name).replaceAll("\\", "/"),
-        time: new Date(track.duration * 1000).toISOString().substring(11, 23),
+        time: track.channels ? new Date(track.duration * 1000).toISOString().substring(11, 23) : "",
         formatName: summary?.format ?? "",
         bitDepth: summary?.bitDepth ?? "",
         bitrate: summary?.bitrate ?? "",
-        sampleRate: `${track.sampleRate / 1000} kHz`,
-        globalLUFS: `${WasmAPI.formatNumberLabel(summary?.loudness ?? -Infinity, 2)} LUFS`,
+        sampleRate: track.channels ? `${track.sampleRate / 1000} kHz` : "",
+        globalLUFS: summary
+          ? `${WasmAPI.formatNumberLabel(summary.loudness ?? -Infinity, 2)} LUFS`
+          : "",
         guardClipStats: summary?.clipping ?? [],
       };
     },
