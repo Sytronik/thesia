@@ -1,20 +1,37 @@
 const { spawnSync } = require("node:child_process");
-const { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } = require("node:fs");
+const {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
 
 const target = process.argv[2];
-if (!["desktop", "vscode", "baseline"].includes(target)) throw Error("Unknown window suite");
-if (process.platform !== "linux" || process.arch !== "x64") {
-  throw Error(
-    `Real window tests require Linux x64 (WebKitWebDriver and Linux VSIX). Found ${process.platform} ${process.arch}. No run counted.`,
-  );
-}
-if (!process.env.DISPLAY) throw Error("Start the virtual display before running the suites");
-
+if (!["desktop", "vscode", "pair", "baseline"].includes(target))
+  throw Error("Unknown window suite");
+const linux = process.platform === "linux";
+if (linux && !process.env.DISPLAY)
+  throw Error("Start the virtual display before running the suites");
 const output = resolve("dist/ui", new Date().toISOString().replaceAll(":", "-"));
+// Reuse only archives, never an installed extension or user settings.
+const cache = process.env.THESIA_UI_CACHE;
+function copyArchives(from, to) {
+  if (!from || !to || !existsSync(from)) return;
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) {
+    if (/\.(zip|tar\.gz)$/.test(name) && !existsSync(join(to, name))) {
+      copyFileSync(join(from, name), join(to, name));
+    }
+  }
+}
 function run(app, round) {
-  const temp = mkdtempSync(join(tmpdir(), "thesia-ui-"));
+  // VS Code IPC sockets have a 103-byte path limit on macOS.
+  const temp = mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "thesia-ui-"));
   const folder = join(temp, "audio");
   const artifacts = join(output, String(round), app);
   mkdirSync(artifacts, { recursive: true });
@@ -29,7 +46,7 @@ function run(app, round) {
       copyFileSync(join("samples", sample), join(folder, file));
     const env = {
       ...process.env,
-      HOME: temp,
+      ...(linux ? { HOME: temp } : {}),
       THESIA_PROFILE: temp,
       XDG_CONFIG_HOME: join(temp, "config"),
       XDG_DATA_HOME: join(temp, "data"),
@@ -39,15 +56,15 @@ function run(app, round) {
       THESIA_ARTIFACTS: artifacts,
     };
     delete env.EXTENSION_DEV_PATH;
-    // Keep all launches in this suite on one bus, isolated from the user's running app.
-    const result = spawnSync(
-      "dbus-run-session",
-      ["--", process.execPath, join(__dirname, app + ".cjs")],
-      {
-        stdio: "inherit",
-        env,
-      },
-    );
+    const script = app === "desktop" && process.platform === "darwin" ? "macos" : app;
+    const command = [process.execPath, join(__dirname, script + ".cjs")];
+    if (linux) command.unshift("dbus-run-session", "--");
+    if (app === "vscode") copyArchives(cache, join(temp, "editor"));
+    const result = spawnSync(command[0], command.slice(1), {
+      stdio: "inherit",
+      env,
+    });
+    if (app === "vscode") copyArchives(join(temp, "editor"), cache);
     if (result.error) throw result.error;
     if (result.status !== 0 || !existsSync(join(artifacts, "complete.png"))) {
       throw Error(`${app} failed on round ${round}. See ${artifacts}`);
@@ -62,14 +79,15 @@ function run(app, round) {
       const from = join(temp, path);
       if (existsSync(from)) cpSync(from, join(artifacts, path), { recursive: true });
     }
-    rmSync(temp, { recursive: true, force: true });
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   }
 }
 
-if (target === "baseline") {
-  for (let round = 1; round <= 3; round++) {
+if (target === "baseline" || target === "pair") {
+  const rounds = target === "baseline" ? 3 : 1;
+  for (let round = 1; round <= rounds; round++) {
     run("desktop", round);
     run("vscode", round);
-    console.log(`Completed both real windows, ${round}/3`);
+    console.log(`Completed both real windows, ${round}/${rounds}`);
   }
 } else run(target, 1);

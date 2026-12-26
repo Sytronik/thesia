@@ -22,7 +22,7 @@ const {
   removeSelection,
 } = require("./viewer.cjs");
 
-describe("Installed Linux VSIX", function () {
+describe("Installed native VSIX", function () {
   this.timeout(240000);
   it("renders Explorer imports, recovers from reload and restores the workspace", async function () {
     await checkWindow(VSBrowser.instance.driver, async (driver) => {
