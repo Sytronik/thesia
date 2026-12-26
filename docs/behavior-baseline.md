@@ -57,11 +57,11 @@ and VS Code Extension Development Host with the macOS addon in isolated
 profiles. Exercise both windows with native automation or manually. Use
 the same fixtures, window size, display scale, renderer, audio output and
 package versions for the Stage A reference and each UI stage. Keep the
-[Linux x64 workflow](../.github/workflows/windows-ui.yml) for later
+[native package workflow](../.github/workflows/windows-ui.yml) for later
 platform verification. Keep all three macOS pairs under separate
 `dist/ui/<timestamp>/<round>/<app>` paths with the change ID and environment.
 Compare plot, loaded, axis, resized, reordered and completion screenshots at
-matching checkpoints. The Linux [driver](../tests/ui/viewer.cjs) records
+matching checkpoints. The Selenium [driver](../tests/ui/viewer.cjs) records
 `paintObservedMsSinceNavigation` after observing the plot. Separately capture
 first-render and tile timings, counts, bytes and host RSS from Thesia output
 and sample process memory and idle frames after settling and repeated reloads.

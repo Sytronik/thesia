@@ -22,7 +22,7 @@ root. Both apps build the shared WASM module automatically.
 | Develop | `npm run dev:desktop` | `npm run dev:vscode` |
 | Build locally | `npm run build:desktop` | `npm run build:vscode` |
 | Test | `npm run test:desktop` | `npm run test:vscode` after building |
-| Package | `npm run package:desktop` | `npm run package:vscode` on Linux x64 |
+| Package | `npm run package:desktop` | `npm run package:vscode` |
 | VS Code launch configuration | **Thesia Desktop** | **Thesia VS Code Extension** |
 
 Select either configuration in **Run and Debug** and press **F5**. Each runs
@@ -57,42 +57,64 @@ and asks for confirmation before uploading the files.
 The **Thesia** output channel reports render time, tile bytes, host response
 time and extension host memory usage.
 
-`package:vscode` requires a Linux x64 host with a C build toolchain. It links
-OpenBLAS statically and writes `dist/thesia-linux-x64.vsix`. Install the VSIX
-in the SSH workspace using **Extensions: Install from VSIX…**.
+`npm run package:vscode` builds a VSIX for the host OS and CPU. It writes
+`dist/thesia-<target>.vsix`. Choose the package that matches the machine running
+the extension host. For Remote SSH, install that package in the SSH workspace
+using **Extensions: Install from VSIX…**. Linux x64 requires a C build toolchain
+to link OpenBLAS statically.
 
 ### Checks and release artifacts
 
-Run `npm run check` for WASM, lint and TypeScript checks, and
-`cargo test --workspace` for the Rust tests. The extension smoke test uses
-the locally built addon and audio fixtures in `samples`.
+Run `npm run check` for WASM, lint and TypeScript checks, `npm run test:unit`
+for the viewer and host tests, and `cargo test --workspace` for the Rust tests.
+The extension smoke test uses the locally built addon and fixtures in `samples`.
 
-CI checks both apps on macOS, Windows and Linux. It uploads desktop installers
-and a Linux x64 VSIX, which it tests in a container without system OpenBLAS.
-The release workflow attaches both to a GitHub release draft.
+[CI](.github/workflows/test.yml) builds native packages, checks the packaged
+addon, then runs [UI tests](.github/workflows/windows-ui.yml) on separate runners
+using the downloaded installers and VSIX files.
 
-### UI tests on Linux x64
+| Platform | VSIX target | Desktop installation and UI driver |
+| --- | --- | --- |
+| Linux x64 | `linux-x64` | Install the DEB and run WebKitWebDriver under Xvfb |
+| Windows x64 | `win32-x64` | Install the MSI silently and run Edge WebDriver against WebView2 |
+| macOS Apple silicon | `darwin-arm64` | Mount the DMG, copy the app and launch it with XCUITest |
+| macOS Intel | `darwin-x64` | Mount the DMG, copy the app and launch it with XCUITest |
 
-The UI tests launch the built desktop app and install the packaged VSIX in a
-fresh VS Code profile. Follow the [window test workflow](.github/workflows/windows-ui.yml)
-for Node.js 24, Rust stable, the `wasm32-unknown-unknown` target, WebKitWebDriver,
-`tauri-driver` and `dbus-run-session`. Each suite uses a separate D-Bus session
-so opening test files leaves existing app windows alone.
+Each regular push or pull request runs one desktop and VS Code pair per platform.
+Manual CI runs and [release builds](.github/workflows/publish.yml) require three
+consecutive pairs on every platform. The release draft reuses the packages from
+these jobs. Linux ARM64 remains a separate desktop-only release build.
+The Linux x64 VSIX also runs in a container without system OpenBLAS.
 
-After `npm ci`, install the test dependencies and build both targets separately
-from the repository root.
+### UI tests
+
+Use Node.js 24 and install the UI dependencies separately. From the repo root run
 
 ```sh
 npm ci --prefix tests/ui
-npm run build:desktop
+npm run package:desktop
 npm run package:vscode
 ```
 
-Start Xvfb, a window manager and a PulseAudio null sink as shown in the workflow.
-In that display session, run `npm run test:ui:desktop` or `npm run test:ui:vscode`
-to test one app. Run `npm run test:ui:baseline` to test both apps three times
-in succession. If a suite fails, investigate the screenshots and logs in
-`dist/ui/` and restart the sequence.
+Set `THESIA_DESKTOP` to the installed executable on Windows or Linux, or the
+copied `.app` on macOS. Local runs default to the release executable or bundle
+under `target/release`. Close any running Thesia instance before testing.
+
+- Linux needs WebKitWebDriver, `tauri-driver`, D-Bus, a display and an audio sink.
+  The workflow sets up Xvfb, Openbox and a PulseAudio null sink.
+- Windows needs `tauri-driver` and an Edge driver matching WebView2. Each
+  round uses a fresh temporary profile for preferences and WebView2 data.
+  If the runner has no audio endpoint, the desktop test checks seeking while
+  paused and reports that playback could not be tested.
+- macOS needs Xcode 16 or later and the Ruby `xcodeproj` gem. The test launches
+  the installed app, opens mono and stereo files, checks rendered pixels,
+  exercises playback and seeking, switches tracks and removes one.
+
+Run `npm run test:ui:desktop` or `npm run test:ui:vscode` to test one app.
+ExTester installs the VSIX in a fresh profile for each run. The VS Code tests
+cover Explorer imports, rendering, navigation, settings, playback, reordering,
+reload recovery and tab restoration. Run `npm run test:ui:baseline` for three
+pairs. Screenshots and logs go to `dist/ui/<timestamp>/<round>/<app>`.
 
 Use the [regression checklist](docs/behavior-baseline.md) for manual checks,
 including OS file associations, Remote SSH uploads and audible playback.
