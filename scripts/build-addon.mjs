@@ -19,11 +19,15 @@ const result = spawnSync(
     "thesia-napi",
     "--target-dir",
     target,
-    ...(staticBlas ? ["--features", "linux-static-blas"] : []),
+    ...(staticBlas
+      ? ["--features", "linux-static-blas", "--message-format=json-render-diagnostics"]
+      : []),
   ],
   {
     cwd: root,
-    stdio: "inherit",
+    stdio: staticBlas ? ["inherit", "pipe", "inherit"] : "inherit",
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
     env: staticBlas
       ? {
           ...process.env,
@@ -58,9 +62,18 @@ try {
 }
 
 if (staticBlas) {
-  const [license] = globSync("release/build/openblas-src-*/out/OpenBLAS-*/LICENSE", {
-    cwd: target,
-  });
-  if (!license) throw new Error("The OpenBLAS source license is missing from the build.");
-  copyFileSync(join(target, license), join(destination, "LICENSE-OpenBLAS.txt"));
+  // Cargo's build directory layout varies across toolchains. Use the active
+  // build script's output so a cached OpenBLAS from an older build cannot win.
+  const build = result.stdout
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .find(
+      (message) =>
+        message.reason === "build-script-executed" && message.package_id.includes("#openblas-src@"),
+    );
+  if (!build) throw new Error("Cargo did not report the OpenBLAS build directory.");
+  const [license] = globSync("OpenBLAS-*/LICENSE", { cwd: build.out_dir });
+  if (!license) throw new Error(`The OpenBLAS source license is missing from ${build.out_dir}.`);
+  copyFileSync(join(build.out_dir, license), join(destination, "LICENSE-OpenBLAS.txt"));
 }
