@@ -309,6 +309,11 @@ export function Webview() {
     currentUpload.current = controller;
     const errors: string[] = [];
     try {
+      // Confirm the whole drop before sending even the first filename to the host.
+      if (snapshot?.isRemote) {
+        const confirmed = await send<boolean>({ kind: "confirmUpload", count: files.length });
+        if (!confirmed) return;
+      }
       for (const file of files) {
         if (controller.signal.aborted) break;
         setUploadProgress({ name: file.name, done: 0, total: file.size });

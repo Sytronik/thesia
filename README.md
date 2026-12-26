@@ -52,7 +52,8 @@ extension or addon. See the [extension guide](apps/vscode/README.md) for control
 and Remote SSH support.
 
 With Remote SSH, analysis runs on the SSH host and audio plays locally.
-The Webview shows the destination before uploading files dropped from the OS.
+When you drop local files, VS Code shows the remote host and temporary directory
+and asks for confirmation before uploading the files.
 The **Thesia** output channel reports render time, tile bytes, host response
 time and extension host memory usage.
 

@@ -37,6 +37,7 @@ export type Request =
   | { kind: "importUris"; uris: string[] }
   | { kind: "pickFiles" }
   | { kind: "ignoreReloadError"; id: number }
+  | { kind: "confirmUpload"; count: number }
   | { kind: "uploadStart"; upload: string; name: string; size: number }
   | { kind: "uploadChunk"; upload: string; base64: string }
   | { kind: "uploadFinish" | "uploadCancel"; upload: string }

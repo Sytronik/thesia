@@ -21,7 +21,9 @@ Horizontal scrolling or Shift+wheel pans the timeline.
 | Adjust channel height around the pointer | Option+wheel or Shift+pinch | Ctrl+wheel |
 
 On Remote SSH, install Thesia in the SSH workspace. Explorer files are read on
-that host. Files dropped from your computer are uploaded to a temporary directory on that host.
+that host. When you drop files from your computer, VS Code shows the remote
+host and temporary directory. Choose **Upload** to send all files in the drop
+or **Cancel** to keep them local.
 
 The analysis controls adjust waveform and spectrogram blend, dynamic range,
 STFT window and time overlap, frequency scale, loudness normalization, and

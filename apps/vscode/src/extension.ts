@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import { mkdtemp, open, rm, type FileHandle } from "node:fs/promises";
 import { readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { basename, dirname, extname, join, parse, sep } from "node:path";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
@@ -435,6 +435,20 @@ class ThesiaPanel implements vscode.Disposable {
       }
       case "importUris":
         return this.append(request.uris);
+      case "confirmUpload": {
+        const files = request.count === 1 ? "1 local file" : `${request.count} local files`;
+        const choice = await vscode.window.showWarningMessage(
+          `Upload ${files} to ${hostname()}?`,
+          {
+            modal: true,
+            detail: `Thesia will store temporary copies under ${tmpdir()} on the remote host for analysis. Closing this tab removes the copies.`,
+          },
+          "Upload",
+        );
+        return (
+          choice === "Upload" && !this.#closed && this.panel.visible && this.#client === client
+        );
+      }
       case "uploadStart": {
         if (
           this.#uploads.has(request.upload) ||
