@@ -1,31 +1,126 @@
-name: Real application windows
-on: [push, pull_request, workflow_dispatch]
+name: Test native packages
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      baseline:
+        required: true
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
-  baseline:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      LIBGL_ALWAYS_SOFTWARE: "1"
-      WEBKIT_DISABLE_DMABUF_RENDERER: "1"
-      GDK_BACKEND: x11
-      OPENBLAS_NUM_THREADS: "1"
+  desktop:
+    runs-on: ${{ inputs.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
           desktop: "true"
-      - name: Install window test dependencies
+      - run: cargo clippy --locked -p thesia
+      - run: npm run test:desktop
+      - name: Build desktop app
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run package:desktop ${{ runner.os == 'Linux' && '-- --bundles deb,rpm' || '' }}
+
+      - name: Bundle Linux AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          sudo apt-get install -y webkit2gtk-driver xvfb xauth openbox pulseaudio libasound2-plugins mesa-utils dbus-x11
-          cargo install tauri-driver --locked
-          npm ci --prefix tests/ui
-      - run: npm run build:desktop
-      - run: npm run package:vscode
-      - name: Run three consecutive window pairs
+          # Tauri patches the binary in place and only restores it after a successful bundle.
+          cp target/release/thesia "$RUNNER_TEMP/thesia"
+          log="$RUNNER_TEMP/appimage.log"
+          for attempt in 1 2 3; do
+            if npm run tauri -- bundle --bundles appimage 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if (( attempt == 3 )) || ! grep -Eq 'http status: (429|5[0-9]{2})' "$log"; then
+              exit 1
+            fi
+            cp "$RUNNER_TEMP/thesia" target/release/thesia
+            delay=$((attempt * 10))
+            echo "::warning::AppImage download failed. Retrying in $delay seconds."
+            sleep "$delay"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thesia-desktop-${{ inputs.target }}
+          path: |
+            target/release/bundle/dmg/*.dmg
+            target/release/bundle/msi/*.msi
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/deb/*.deb
+            target/release/bundle/rpm/*.rpm
+            target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+
+  vscode:
+    uses: ./.github/workflows/vscode.yml
+    with:
+      os: ${{ inputs.os }}
+      target: ${{ inputs.target }}
+
+  installed:
+    needs: [desktop, vscode]
+    runs-on: ${{ inputs.target == 'linux-x64' && 'ubuntu-24.04' || inputs.os }}
+    timeout-minutes: 90
+    env:
+      SUITE: ${{ inputs.baseline && 'baseline' || 'pair' }}
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/ui/package-lock.json
+      - run: npm ci --prefix tests/ui
+      - uses: actions/download-artifact@v4
+        with:
+          name: thesia-desktop-${{ inputs.target }}
+          path: dist/installers
+      - uses: actions/download-artifact@v4
+        with:
+          name: thesia-${{ inputs.target }}-vsix
+          path: dist
+      - name: Install desktop and UI drivers (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/installers/deb/*.deb webkit2gtk-driver xvfb xauth openbox pulseaudio libasound2-plugins mesa-utils dbus-x11 libopenblas0
+          binary=$(command -v thesia)
+          echo "THESIA_DESKTOP=$binary" >> "$GITHUB_ENV"
+      - name: Install desktop and UI drivers (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/ui/install-windows.ps1
+      - name: Install desktop (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          ruby -rxcodeproj -e "exit" || gem install xcodeproj --version 1.27.0 --user-install --no-document
+          bash tests/ui/install-macos.sh dist/installers/dmg/*.dmg "$RUNNER_TEMP/thesia.app"
+          echo "THESIA_DESKTOP=$RUNNER_TEMP/thesia.app" >> "$GITHUB_ENV"
+      - if: runner.os != 'macOS'
+        run: cargo install tauri-driver --locked
+      - name: Reuse editor downloads between rounds
+        shell: bash
+        run: echo "THESIA_UI_CACHE=$RUNNER_TEMP/editor-archives" >> "$GITHUB_ENV"
+      - name: Exercise installed apps (Linux)
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          GDK_BACKEND: x11
         run: |
           mkdir -p dist/ui
           pulseaudio --start --exit-idle-time=-1
@@ -37,12 +132,18 @@ jobs:
           dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1100x24 +extension GLX" bash -ec '
             openbox >dist/ui/openbox.log 2>&1 &
             glxinfo -B
-            npm run test:ui:baseline
+            node tests/ui/run.cjs "$SUITE"
           ' 2>&1 | tee dist/ui/windows.log
         shell: bash
+      - name: Exercise installed apps (Windows and macOS)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          mkdir -p dist/ui
+          node tests/ui/run.cjs "$SUITE" 2>&1 | tee dist/ui/windows.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-window-results
+          name: real-window-results-${{ inputs.target }}
           path: dist/ui/
           if-no-files-found: warn

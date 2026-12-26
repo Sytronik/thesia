@@ -9,39 +9,24 @@ permissions:
   contents: read
 
 jobs:
-  checks:
-    name: Shared checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - run: npm run check
+  verified:
+    uses: ./.github/workflows/test.yml
+    with:
+      release: true
 
-  desktop:
-    needs: checks
-    name: Desktop (${{ matrix.platform }} ${{ matrix.args }})
+  # The Linux ARM64 desktop is also distributed, without a matching VSIX.
+  linux-arm64:
+    needs: verified
+    runs-on: ubuntu-22.04-arm
     permissions:
       contents: write
     outputs:
       release-id: ${{ steps.bundle.outputs.releaseId }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: macos-latest
-            args: "--target aarch64-apple-darwin"
-          - platform: macos-latest
-            args: "--target x86_64-apple-darwin"
-          - platform: ubuntu-22.04
-          - platform: ubuntu-22.04-arm
-          - platform: windows-latest
-    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
           desktop: "true"
-          targets: ${{ runner.os == 'macOS' && 'wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-unknown-unknown' }}
       - uses: tauri-apps/tauri-action@v0
         id: bundle
         env:
@@ -50,30 +35,26 @@ jobs:
           projectPath: apps/desktop
           tagName: v__VERSION__
           releaseName: "thesia v__VERSION__"
-          releaseBody: "Download a desktop installer or the Linux x64 VS Code extension below."
+          releaseBody: "Download the desktop installer or VS Code extension for your platform below."
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
 
-  vscode:
-    needs: checks
-    uses: ./.github/workflows/vscode.yml
-
-  attach-vsix:
-    name: Attach verified VSIX to the draft
-    needs: [desktop, vscode]
+  attach:
+    name: Attach tested installers and VSIX packages to the draft
+    needs: linux-arm64
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: thesia-linux-x64-vsix
+          pattern: thesia-*
+          path: packages
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_ID: ${{ needs.desktop.outputs.release-id }}
+          RELEASE_ID: ${{ needs.linux-arm64.outputs.release-id }}
         run: |
           tag=$(gh api "repos/$GH_REPO/releases/$RELEASE_ID" --jq 'select(.draft) | .tag_name')
           test -n "$tag"
-          gh release upload "$tag" thesia-linux-x64.vsix --clobber
+          gh release upload "$tag" packages/thesia-*-vsix/*.vsix packages/thesia-desktop-*/*/* --clobber

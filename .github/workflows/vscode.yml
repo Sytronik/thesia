@@ -1,24 +1,49 @@
 name: Package VS Code extension
 
-on: workflow_call
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
-  linux-x64-vsix:
-    runs-on: ubuntu-22.04
+  vsix:
+    runs-on: ${{ inputs.os }}
+    env:
+      TARGET: ${{ inputs.target }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
-          target-dir: target/vscode-linux-x64
+          target-dir: target/vscode
+      - run: cargo clippy --locked -p thesia-napi --target-dir target/vscode
+      - run: npm run build:vscode
+        if: runner.os == 'Linux'
+      - run: npm run test:vscode
+        if: runner.os == 'Linux'
       - run: npm run package:vscode
-      - name: Check the packaged addon without Rust or system OpenBLAS
+      - name: Verify native VSIX contents
+        shell: bash
         run: |
-          unzip -q dist/thesia-linux-x64.vsix -d dist/vsix
-          grep -q 'TargetPlatform="linux-x64"' dist/vsix/extension.vsixmanifest
-          test -f dist/vsix/extension/dist/LICENSE-OpenBLAS.txt
+          unzip -q "dist/thesia-$TARGET.vsix" -d dist/vsix
+          grep -Fq "TargetPlatform=\"$TARGET\"" dist/vsix/extension.vsixmanifest
           test -f dist/vsix/extension/dist/extension.cjs
           test -f dist/vsix/extension/dist/webview/index.html
           test -n "$(find dist/vsix/extension/dist/webview -name '*.wasm' -print -quit)"
+      - name: Smoke-test the packaged addon
+        if: runner.os != 'Linux'
+        run: node scripts/smoke-addon.mjs dist/vsix/extension/dist/thesia.node
+      - name: Check the packaged addon without Rust or system OpenBLAS
+        if: runner.os == 'Linux'
+        run: |
+          test -f dist/vsix/extension/dist/LICENSE-OpenBLAS.txt
           if readelf -d dist/vsix/extension/dist/thesia.node | grep -i 'NEEDED.*openblas'; then
             exit 1
           fi
@@ -26,6 +51,6 @@ jobs:
             node scripts/smoke-addon.mjs dist/vsix/extension/dist/thesia.node
       - uses: actions/upload-artifact@v4
         with:
-          name: thesia-linux-x64-vsix
-          path: dist/thesia-linux-x64.vsix
+          name: thesia-${{ inputs.target }}-vsix
+          path: dist/thesia-${{ inputs.target }}.vsix
           if-no-files-found: error
