@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::{path::PathBuf, sync::LazyLock};
 
 use serde_json::json;
 use tauri::AppHandle;
@@ -8,20 +9,31 @@ use crate::interface::UserSettingsPatch;
 
 const OPEN_FILES_DIALOG_PATH_KEY: &str = "openFilesDialogPath";
 
+// The UI runner gives both launches in a round the same temporary profile.
+// Otherwise leave filenames relative to Tauri's default directories.
+pub(super) fn profile_path(name: &str) -> PathBuf {
+    static PROFILE: LazyLock<PathBuf> = LazyLock::new(|| {
+        std::env::var_os("THESIA_PROFILE")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_default()
+    });
+    PROFILE.join(name)
+}
+
 pub(super) fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    app.store("settings.json")?;
-    app.store("paths.json")?;
+    let settings = profile_path("settings.json");
+    app.store(&settings)?;
+    app.store(profile_path("paths.json"))?;
     log::info!(
         "settings store path: {}",
-        tauri_plugin_store::resolve_store_path(app, "settings.json")
-            .unwrap()
-            .display()
+        tauri_plugin_store::resolve_store_path(app, settings)?.display()
     );
     Ok(())
 }
 
 pub(super) fn read(app: &AppHandle) -> tauri::Result<UserSettingsPatch> {
-    let store = app.store("settings.json").unwrap();
+    let store = app.store(profile_path("settings.json")).unwrap();
     decode(store.entries())
 }
 
@@ -55,7 +67,7 @@ pub(super) fn write(
     settings: serde_json::Value,
     validate_keys: bool,
 ) -> tauri::Result<()> {
-    let store = app.store("settings.json").unwrap();
+    let store = app.store(profile_path("settings.json")).unwrap();
     let previous = store.entries();
     for (key, value) in settings.as_object().unwrap() {
         if value.is_null() {
@@ -89,7 +101,7 @@ pub(super) fn dialog_path(app: &AppHandle) -> String {
             .to_string_lossy()
             .into_owned();
     }
-    let store = app.store("paths.json").unwrap();
+    let store = app.store(profile_path("paths.json")).unwrap();
     if !store.has(OPEN_FILES_DIALOG_PATH_KEY) {
         let path = std::env::home_dir().unwrap_or_default();
         store.set(
@@ -105,7 +117,7 @@ pub(super) fn set_dialog_path(app: &AppHandle, path: String) {
     if tauri::is_dev() {
         return;
     }
-    let store = app.store("paths.json").unwrap();
+    let store = app.store(profile_path("paths.json")).unwrap();
     store.set(OPEN_FILES_DIALOG_PATH_KEY, path);
 }
 

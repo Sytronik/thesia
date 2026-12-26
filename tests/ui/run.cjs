@@ -30,6 +30,7 @@ function run(app, round) {
     const env = {
       ...process.env,
       HOME: temp,
+      THESIA_PROFILE: temp,
       XDG_CONFIG_HOME: join(temp, "config"),
       XDG_DATA_HOME: join(temp, "data"),
       XDG_CACHE_HOME: join(temp, "cache"),

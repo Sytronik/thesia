@@ -4,6 +4,7 @@ const { join } = require("node:path");
 const { By, Key, Select, until } = require("selenium-webdriver");
 const { PNG } = require("pngjs");
 
+const mac = process.platform === "darwin";
 const output = process.env.THESIA_ARTIFACTS;
 const tracks = "[data-track-id][data-handler-id]";
 const mono48 = { name: "mono.wav", rate: "48 kHz" };
@@ -93,11 +94,11 @@ async function exerciseTimeline(driver) {
   const full = await ticks();
   await driver
     .actions()
-    .keyDown(Key.CONTROL)
+    .keyDown(mac ? Key.ALT : Key.CONTROL)
     .keyDown(Key.SHIFT)
-    .scroll(0, 0, 0, -400, ruler, 100)
+    .scroll(0, 0, 0, mac ? 400 : -400, ruler, 100)
     .keyUp(Key.SHIFT)
-    .keyUp(Key.CONTROL)
+    .keyUp(mac ? Key.ALT : Key.CONTROL)
     .perform();
   await driver.wait(async () => (await ticks()) !== full, 10000, "Zoom must change time markers");
   const zoomed = await ticks();
@@ -108,51 +109,26 @@ async function exerciseTimeline(driver) {
   await driver.wait(async () => (await ticks()) === full, 10000, "Fit must restore time markers");
 }
 
-async function dragTrackDown(driver, source, target) {
-  const { start, end } = await driver.executeScript(
-    (from, to) => {
-      const viewport = to.closest("[data-overlayscrollbars-viewport]");
-      const bottom = Math.min(viewport.getBoundingClientRect().bottom, window.innerHeight);
-      const dropY = () => {
-        const rect = to.getBoundingClientRect();
-        return Math.round(rect.top + rect.height / 2) + 15;
-      };
-      // Keep the drop point in view while leaving room to start on the source.
-      viewport.scrollTo({
-        top: Math.max(0, viewport.scrollTop + dropY() - bottom + 20),
-        behavior: "instant",
-      });
-      // Selenium measures offsets from the in-view center, including inside a Webview.
-      const offset = (row, y) => {
-        const rect = row.getBoundingClientRect();
-        const x = rect.left + rect.width / 2;
-        if (!row.contains(document.elementFromPoint(x, y)))
-          throw Error("Track drag point obscured");
-        const top = Math.max(0, rect.top);
-        const bottom = Math.min(window.innerHeight, rect.bottom);
-        return y - Math.floor((top + bottom) / 2);
-      };
-      return {
-        start: offset(from, Math.floor(from.getBoundingClientRect().bottom) - 40),
-        end: offset(to, dropY()),
-      };
-    },
-    source,
-    target,
-  );
+async function dragTrackUp(driver, source, target) {
+  // The shorter mono row fits entirely in the viewport, even on small runners.
+  // Drag upward so the drop point is clear of the bottom scroll boundary.
+  await driver.executeScript((row) => {
+    row.closest("[data-overlayscrollbars-viewport]").scrollTo({ top: 0, behavior: "instant" });
+  }, target);
   await driver
     .actions()
-    .move({ origin: source, y: start })
+    .move({ origin: source })
     .press()
     .pause(200)
-    .move({ origin: source, y: start + 15, duration: 200 })
-    .move({ origin: target, y: end, duration: 500 })
+    .move({ origin: source, y: -15, duration: 150 })
+    .move({ origin: target, y: -50, duration: 600 })
+    .move({ origin: "pointer", y: -5, duration: 100 })
     .pause(200)
     .release()
     .perform();
 }
 
-async function exercise(driver, resize) {
+async function exercise(driver, resize, playAudio = true) {
   let [mono, stereo] = await labels(driver);
   await driver.wait(
     async () => (await stereo.getRect()).height > 2 * (await mono.getRect()).height,
@@ -171,7 +147,7 @@ async function exercise(driver, resize) {
   const amp = await element(driver, "canvas.AxisCanvas[class*='ampAxis']");
   await driver.actions().doubleClick(amp).perform();
   const edit = await element(driver, "input[class*='ampFloatingInput']:not([hidden])");
-  await edit.sendKeys(Key.chord(Key.CONTROL, "a"), "0.5", Key.ENTER);
+  await edit.sendKeys(Key.chord(mac ? Key.COMMAND : Key.CONTROL, "a"), "0.5", Key.ENTER);
   await driver.wait(until.elementIsNotVisible(edit), 5000);
   await save(driver, "axis");
   await driver.actions().keyDown(Key.ALT).click(amp).keyUp(Key.ALT).perform();
@@ -182,9 +158,17 @@ async function exercise(driver, resize) {
 
   const button = await element(driver, play);
   await driver.wait(until.elementIsEnabled(button), 10000);
-  await button.click();
-  await element(driver, pause);
-  await (await element(driver, 'button[aria-label="Forward 1 s"]')).click();
+  const forward = await element(driver, 'button[aria-label="Forward 1 s"]');
+  if (playAudio) {
+    await button.click();
+    await element(driver, pause);
+    await forward.click();
+  } else {
+    const time = "input[class*='positionInput']";
+    const before = await value(driver, time);
+    await forward.click();
+    await driver.wait(async () => (await value(driver, time)) !== before, 5000, "Expected a seek");
+  }
   await stereo.click();
   const blend = await element(driver, "#blend input");
   await blend.sendKeys(Key.ARROW_RIGHT);
@@ -192,11 +176,25 @@ async function exercise(driver, resize) {
   const range = await element(driver, "#dBRangeText");
   await range.click();
   await range.sendKeys(Key.SPACE);
-  assert.equal((await driver.findElements(By.css(pause))).length, 1);
-  await range.sendKeys(Key.chord(Key.CONTROL, "a"), "80", Key.ENTER);
-  await driver.wait(async () => (await value(driver, "#dBRange")) === "80", 5000);
-  await (await element(driver, pause)).click();
-  await element(driver, play);
+  assert.equal((await driver.findElements(By.css(playAudio ? pause : play))).length, 1);
+  await range.sendKeys(Key.chord(mac ? Key.COMMAND : Key.CONTROL, "a"), "80", Key.ENTER);
+  // The text field updates the slider immediately. Wait for React to receive
+  // the host's effective setting as well before sending the next edits.
+  await driver.wait(
+    async () => {
+      const slider = await element(driver, "#dBRange");
+      return (
+        (await slider.getDomAttribute("value")) === "80" &&
+        (await slider.getAttribute("value")) === "80"
+      );
+    },
+    15000,
+    "Expected the host to commit the dynamic range",
+  );
+  if (playAudio) {
+    await (await element(driver, pause)).click();
+    await element(driver, play);
+  }
 
   await new Select(await element(driver, "#tOverlap")).selectByValue("2");
   await new Select(await element(driver, "#commonNormalize")).selectByValue("LUFS");
@@ -206,8 +204,7 @@ async function exercise(driver, resize) {
   );
   await new Select(await element(driver, "#commonGuardClipping")).selectByValue("Limiter");
   await checkSettings(driver);
-  await mono.click();
-  await dragTrackDown(driver, mono, stereo);
+  await dragTrackUp(driver, stereo, mono);
   await waitForTracks(driver, [stereo48, mono48]);
   await save(driver, "reordered");
 }

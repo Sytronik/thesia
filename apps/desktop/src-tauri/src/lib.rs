@@ -296,7 +296,14 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_os::init())
-        .plugin(tauri_plugin_window_state::Builder::new().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_filename(
+                    settings::profile_path(tauri_plugin_window_state::DEFAULT_FILENAME)
+                        .to_string_lossy(),
+                )
+                .build(),
+        )
         .menu(menu::build)
         .on_menu_event(menu::handle_menu_event)
         .setup(|app| {
