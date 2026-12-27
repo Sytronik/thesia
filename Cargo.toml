@@ -1,9 +1,9 @@
 [workspace]
 members = [
+  "apps/desktop/src-tauri",
   "crates/common",
   "crates/core",
   "crates/napi",
-  "apps/desktop/src-tauri",
   "crates/wasm",
 ]
 resolver = "2"
@@ -25,12 +25,12 @@ version = "0.1.0"
 
 # Shared dependencies that can be inherited by workspace members
 [workspace.dependencies]
-approx = "0.5.1"
+approx = "0.7.2"
 audioadapter-buffers = "4.0.0"
-itertools = "0.15.0"
+itertools = "0.16.0"
 ndarray = "0.17.1"
 num-traits = "0.2.19"
-parking_lot = "0.12.5"
+parking_lot = "0.13.0"
 rubato = "4.0.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
