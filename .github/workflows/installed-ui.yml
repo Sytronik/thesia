@@ -11,6 +11,9 @@ on:
       target:
         required: true
         type: string
+      check-plot:
+        type: boolean
+        default: true
       baseline:
         required: true
         type: boolean
@@ -23,6 +26,7 @@ jobs:
     runs-on: ${{ inputs.target == 'linux-x64' && 'ubuntu-24.04' || inputs.os }}
     timeout-minutes: 90
     env:
+      THESIA_CHECK_PLOT: ${{ inputs.check-plot }}
       APP: ${{ inputs.app }}
       ROUNDS: ${{ inputs.baseline && '3' || '1' }}
       OPENBLAS_NUM_THREADS: "1"
@@ -122,6 +126,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-window-results-${{ inputs.target }}-${{ inputs.app }}
+          name: real-window-results-${{ inputs.target }}-${{ inputs.app }}${{ !inputs.check-plot && '-interaction' || '' }}
           path: dist/ui/
           if-no-files-found: warn

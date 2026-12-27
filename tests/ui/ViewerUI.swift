@@ -20,7 +20,7 @@ final class ViewerUI: XCTestCase {
     }
 
     @MainActor
-    func testInstalledViewer() throws {
+    func testInstalledViewer() async throws {
         continueAfterFailure = false
         let env = ProcessInfo.processInfo.environment
         let bundle = URL(fileURLWithPath: try XCTUnwrap(env["THESIA_DESKTOP"]))
@@ -38,44 +38,68 @@ final class ViewerUI: XCTestCase {
         func text(_ name: String) -> XCUIElement {
             app.staticTexts.matching(NSPredicate(format: "value == %@ OR label == %@", name, name)).firstMatch
         }
-        func open(_ name: String) throws {
-            let command = Process()
-            command.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            command.arguments = ["-a", bundle.path, fixtures.appendingPathComponent(name).path]
-            try command.run()
-            command.waitUntilExit()
-            XCTAssertEqual(command.terminationStatus, 0)
-            XCTAssertTrue(text(name).waitForExistence(timeout: 45))
+        // WebKit reports the toolbar inside a scroll view. Clicking the AX
+        // button directly can scroll away from an already visible control.
+        func clickButton(_ name: String) {
+            let button = app.buttons[name]
+            XCTAssertTrue(button.isEnabled)
+            let frame = button.frame
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            let bounds = window.frame
+            XCTAssertTrue(bounds.contains(center))
+            window.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: center.x - bounds.minX, dy: center.y - bounds.minY))
+                .click()
+        }
+        func open(_ name: String) async throws {
+            let opened = try await NSWorkspace.shared.open(
+                [fixtures.appendingPathComponent(name)],
+                withApplicationAt: bundle,
+                configuration: NSWorkspace.OpenConfiguration()
+            )
+            XCTAssertEqual(
+                opened.bundleURL?.resolvingSymlinksInPath().path,
+                bundle.resolvingSymlinksInPath().path
+            )
+            XCTAssertTrue(text(name).waitForExistence(timeout: 45), "Missing track \(name)")
         }
         app.launch()
         defer { app.terminate() }
         XCTAssertTrue(window.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 30))
-        try open("mono.wav")
-        try open("stereo.wav")
+        // Play appears before React's effects finish registering the Tauri
+        // open-files listener. Launch Services does not replay an early event.
+        try await Task.sleep(for: .seconds(2))
+        try await open("mono.wav")
+        try await open("stereo.wav")
         let mono = text("mono.wav")
         let stereo = text("stereo.wav")
         XCTAssertLessThan(mono.frame.minY, stereo.frame.minY)
         mono.click()
-        let deadline = ContinuousClock.now + .seconds(45)
-        while true {
-            let png = window.screenshot().pngRepresentation
-            if try renderedPlot(png) {
-                save("loaded", png: png)
-                break
+        if env["THESIA_CHECK_PLOT"] == "false" {
+            print("Checking installed app interactions only")
+            save("loaded", png: window.screenshot().pngRepresentation)
+        } else {
+            let deadline = ContinuousClock.now + .seconds(45)
+            while true {
+                let png = window.screenshot().pngRepresentation
+                if try renderedPlot(png) {
+                    save("loaded", png: png)
+                    break
+                }
+                guard ContinuousClock.now < deadline else {
+                    save("failed", png: png)
+                    XCTFail("Expected a painted spectrogram within 45 seconds")
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(250))
             }
-            guard ContinuousClock.now < deadline else {
-                save("failed", png: png)
-                XCTFail("Expected a painted spectrogram within 45 seconds")
-                return
-            }
-            Thread.sleep(forTimeInterval: 0.25)
         }
-        app.buttons["Play"].click()
+        clickButton("Play")
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
-        app.buttons["Forward 1 s"].click()
+        clickButton("Forward 1 s")
         stereo.click()
-        app.buttons["Pause"].click()
+        clickButton("Pause")
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
         save("paused", png: window.screenshot().pngRepresentation)
         app.typeKey(.delete, modifierFlags: [])

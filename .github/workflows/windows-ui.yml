@@ -78,6 +78,19 @@ jobs:
       os: ${{ inputs.os }}
       target: ${{ inputs.target }}
       baseline: ${{ inputs.baseline }}
+      # Hosted Intel cannot create shaders. On macOS 26 the compositor
+      # omits WebGL layers from screenshots. Keep testing app interactions.
+      check-plot: ${{ !startsWith(inputs.target, 'darwin-') }}
+
+  macos-window:
+    if: inputs.target == 'darwin-arm64'
+    needs: desktop
+    uses: ./.github/workflows/installed-ui.yml
+    with:
+      app: desktop
+      os: macos-15
+      target: ${{ inputs.target }}
+      baseline: ${{ inputs.baseline }}
 
   installed-vscode:
     needs: vscode

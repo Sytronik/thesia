@@ -22,5 +22,6 @@ variables = Xcodeproj::XCScheme::EnvironmentVariables.new
 %w[THESIA_DESKTOP THESIA_PROFILE THESIA_AUDIO].each do |name|
   variables[name] = ENV.fetch(name)
 end
+variables['THESIA_CHECK_PLOT'] = ENV.fetch('THESIA_CHECK_PLOT', 'true')
 scheme.test_action.environment_variables = variables
 scheme.save_as(project.path, 'ViewerUI')
