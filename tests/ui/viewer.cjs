@@ -56,23 +56,47 @@ async function waitForTracks(driver, expected) {
   );
 }
 
+async function capturePlot(driver, plot) {
+  // WebKitGTK hit-tests even getRect(), but the Pixi canvas has pointer-events: none.
+  const rect = await driver.executeScript((canvas) => {
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    return { left, top, width, height, innerWidth, innerHeight, inFrame: window !== window.top };
+  }, plot);
+  if (rect.width < 100 || rect.height < 100) return null;
+
+  // Keep element screenshots for Chromium, including VS Code's nested webview.
+  if (process.platform !== "linux" || rect.inFrame) {
+    return PNG.sync.read(Buffer.from(await plot.takeScreenshot(), "base64"));
+  }
+
+  const screen = PNG.sync.read(Buffer.from(await driver.takeScreenshot(), "base64"));
+  const scaleX = screen.width / rect.innerWidth;
+  const scaleY = screen.height / rect.innerHeight;
+  const x = Math.round(rect.left * scaleX);
+  const y = Math.round(rect.top * scaleY);
+  const width = Math.round(rect.width * scaleX);
+  const height = Math.round(rect.height * scaleY);
+  if (x < 0 || y < 0 || x + width > screen.width || y + height > screen.height) return null;
+  const image = new PNG({ width, height });
+  PNG.bitblt(screen, image, x, y, width, height, 0, 0);
+  return image;
+}
+
 // Inspect a screenshot of Pixi's actual output. Reading the drawing buffer after
 // presentation would require changing its lifetime in the production renderer.
 async function renderedPlot(driver) {
   const plot = await element(driver, "[class*='viewport'] > canvas");
   await driver.wait(
     async () => {
-      const { width, height } = await plot.getRect();
-      if (width < 100 || height < 100) return false;
-      const screenshot = await plot.takeScreenshot();
-      const image = PNG.sync.read(Buffer.from(screenshot, "base64"));
+      const image = await capturePlot(driver, plot);
+      if (!image) return false;
       const colors = new Set();
       for (let y = 40; y < Math.min(image.height, 155); y += 2) {
         for (let x = 20; x < image.width - 20; x += 3)
           colors.add(image.data.readUInt32BE((y * image.width + x) * 4));
       }
       if (colors.size < 32) return false;
-      writeFileSync(join(output, "plot.png"), screenshot, "base64");
+      writeFileSync(join(output, "plot.png"), PNG.sync.write(image));
       return true;
     },
     45000,
