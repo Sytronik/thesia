@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use audioadapter_buffers::direct::SequentialSliceOfVecs;
 use cpal::traits::{DeviceTrait, StreamTrait};
-use cpal::{Sample, SampleFormat, Stream};
+use cpal::{Sample, SampleFormat, SizedSample, Stream};
 use rubato::{
     Async, FixedAsync, Resampler, SincInterpolationParameters, SincInterpolationType,
     WindowFunction,
@@ -289,6 +289,16 @@ fn playback_total_frames(playback: &PlaybackData) -> usize {
         .unwrap_or(0)
 }
 
+fn clamp_output<T: SizedSample>(value: f32) -> f32 {
+    // dasp_sample expects integer conversions in [-1, 1). At +1, I24 and U24 exceed their maxima.
+    let max = if T::FORMAT.is_float() {
+        1.0
+    } else {
+        1.0_f32.next_down()
+    };
+    value.clamp(-1.0, max)
+}
+
 fn fill_output_without_resampler<T, F>(
     data: &mut [T],
     output_channels: usize,
@@ -297,7 +307,7 @@ fn fill_output_without_resampler<T, F>(
     shared: &SharedPlayback,
     convert: &F,
 ) where
-    T: Copy,
+    T: SizedSample,
     F: Fn(f32) -> T,
 {
     let mut reached_end = false;
@@ -318,7 +328,7 @@ fn fill_output_without_resampler<T, F>(
                 output_channel,
                 output_channels,
             );
-            *sample = convert((value * playback.volume).clamp(-1., 1.));
+            *sample = convert(clamp_output::<T>(value * playback.volume));
         }
         playback.position_frame = (playback.position_frame + 1.).min(total_frames as f64);
     }
@@ -341,7 +351,7 @@ fn fill_output_with_rubato<T, F>(
     shared: &SharedPlayback,
     convert: &F,
 ) where
-    T: Copy,
+    T: SizedSample,
     F: Fn(f32) -> T,
 {
     let mut cursor_changed = render_state.observed_cursor_version != Some(playback.cursor_version);
@@ -414,9 +424,8 @@ fn fill_output_with_rubato<T, F>(
         }
 
         for (output_channel, sample) in frame.iter_mut().enumerate() {
-            let value =
-                (render_state.frame_buffer[output_channel] * playback.volume).clamp(-1., 1.);
-            *sample = convert(value);
+            let value = render_state.frame_buffer[output_channel] * playback.volume;
+            *sample = convert(clamp_output::<T>(value));
         }
         playback.position_frame = (playback.position_frame + step).min(total_frames as f64);
     }
@@ -447,7 +456,7 @@ fn fill_output<T, F>(
     render_state: &mut RenderState,
     convert: F,
 ) where
-    T: Copy,
+    T: SizedSample,
     F: Fn(f32) -> T,
 {
     let mut playback = shared.data.lock();
@@ -498,7 +507,7 @@ fn fill_output<T, F>(
     );
 }
 
-fn build_sample_stream<T: cpal::SizedSample>(
+fn build_sample_stream<T: SizedSample>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     shared: &Arc<SharedPlayback>,
@@ -622,12 +631,12 @@ mod tests {
 
     #[test]
     fn output_formats_preserve_clipping_and_trailing_silence() {
-        fn render<T: Sample>(convert: fn(f32) -> T) -> [T; 4] {
+        fn render<T: SizedSample>(convert: fn(f32) -> T) -> [T; 6] {
             let shared = SharedPlayback::default();
-            let mut track = playback(vec![-1.5, 0.0, 0.5], 1);
+            let mut track = playback(vec![-1.5, 0.0, 0.5, 1.0, 1.5], 1);
             track.is_playing = true;
             *shared.data.lock() = track;
-            let mut data = [convert(0.25); 4];
+            let mut data = [convert(0.25); 6];
             fill_output(
                 &mut data,
                 1,
@@ -641,16 +650,22 @@ mod tests {
             data
         }
 
-        assert_eq!(render(std::convert::identity), [-1., 0., 0.5, 0.]);
-        assert_eq!(render(i16::from_sample), [i16::MIN, 0, 16384, 0]);
-        assert_eq!(render(u16::from_sample), [0, 32768, 49152, 32768]);
+        assert_eq!(render(std::convert::identity), [-1., 0., 0.5, 1., 1., 0.]);
+        assert_eq!(
+            render(i16::from_sample),
+            [i16::MIN, 0, 16384, i16::MAX, i16::MAX, 0]
+        );
+        assert_eq!(
+            render(u16::from_sample),
+            [0, 32768, 49152, u16::MAX, u16::MAX, 32768]
+        );
         assert_eq!(
             render(cpal::I24::from_sample).map(|x| x.inner()),
-            [-8388608, 0, 4194304, 0]
+            [-8388608, 0, 4194304, 8388607, 8388607, 0]
         );
         assert_eq!(
             render(cpal::U24::from_sample).map(|x| x.inner()),
-            [0, 8388608, 12582912, 8388608]
+            [0, 8388608, 12582912, 16777215, 16777215, 8388608]
         );
     }
 
