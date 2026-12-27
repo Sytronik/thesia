@@ -32,11 +32,22 @@ const binary =
 const endpoint = "http://127.0.0.1:4444";
 const mono = join(audio, "mono.wav");
 const stereo = join(audio, "stereo.wav");
+const open = (...paths) => execFileSync(binary, paths, { timeout: 15000 });
 
 async function launch() {
   const capabilities = new Capabilities().setBrowserName("wry");
-  capabilities.set("tauri:options", { application: binary, args: [mono] });
+  capabilities.set("tauri:options", { application: binary, args: windows ? [] : [mono] });
   return new Builder().usingServer(endpoint).withCapabilities(capabilities).build();
+}
+
+async function waitForInitialTrack(driver) {
+  // EdgeDriver turns positional arguments into --switches. Forward the file
+  // through the installed app's single-instance handler once the window is ready.
+  if (windows) {
+    await driver.wait(until.elementLocated(By.css('button[aria-label="Play"]')), 30000);
+    open(mono);
+  }
+  await waitForTracks(driver, [mono48]);
 }
 
 async function test() {
@@ -44,12 +55,11 @@ async function test() {
   const settings = join(profile, "settings.json");
   assert.ok(!existsSync(settings), "Expected a fresh desktop profile for this round");
   const fd = openSync(join(process.env.THESIA_ARTIFACTS, "tauri-driver.log"), "w");
+  // EdgeDriver manages the WebView2 directory containing DevToolsActivePort.
+  // THESIA_PROFILE keeps the app settings shared across the two launches.
   const server = spawn("tauri-driver", [], {
     stdio: ["ignore", fd, fd],
     detached: !windows,
-    env: windows
-      ? { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(profile, "webview") }
-      : process.env,
   });
   closeSync(fd);
   let failure;
@@ -68,11 +78,10 @@ async function test() {
         break;
       await delay(100);
     }
-    const open = (...paths) => execFileSync(binary, paths, { timeout: 15000 });
     await checkWindow(
       await launch(),
       async (driver) => {
-        await waitForTracks(driver, [mono48]);
+        await waitForInitialTrack(driver);
         const initial = JSON.parse(readFileSync(settings, "utf8"));
         assert.equal(initial.dBRange, 100);
         assert.equal(initial.specSetting.tOverlap, 4);
@@ -83,17 +92,16 @@ async function test() {
         await exercise(driver, undefined, process.env.THESIA_NO_AUDIO_DEVICE !== "1");
         copyFileSync(join(audio, "invalid.wav"), mono);
         open(mono);
-        await driver.wait(until.elementLocated(By.css("[role=alert]")), 30000);
+        const alert = await driver.wait(until.elementLocated(By.css("[role=alert]")), 30000);
         await save(driver, "reload-failed");
         copyFileSync(stereo, mono);
         await driver.findElement(By.xpath("//button[.='Reload']")).click();
-        // Desktop retains the warning until Ignore. The channel count shows
-        // that the retry loaded the replacement even while the warning is up.
+        // Successful reload clears the error and replaces mono with two channels.
+        await driver.wait(until.stalenessOf(alert), 30000);
         await driver.wait(
           async () => (await driver.findElements(By.css("canvas[class*='ampAxis']"))).length === 4,
           30000,
         );
-        await driver.findElement(By.xpath("//button[.='Ignore']")).click();
         copyFileSync("samples/sample_48k.wav", mono);
         open(mono, join(audio, "other/mono.wav"));
         await waitForTracks(driver, [stereo48, mono48, mono24]);
@@ -106,7 +114,7 @@ async function test() {
     await checkWindow(
       await launch(),
       async (driver) => {
-        await waitForTracks(driver, [mono48]);
+        await waitForInitialTrack(driver);
         await checkSettings(driver);
         await save(driver, "complete");
       },

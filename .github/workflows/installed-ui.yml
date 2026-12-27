@@ -117,8 +117,24 @@ jobs:
             node tests/ui/run.cjs "$APP" "$ROUNDS"
           ' 2>&1 | tee dist/ui/windows.log
         shell: bash
+      - name: Exercise installed desktop (hosted Windows)
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted' && inputs.app == 'desktop'
+        shell: pwsh
+        run: |
+          # Elevated WebView2 ignores EdgeDriver's environment flags. Scope the
+          # ephemeral debugging port to the installed app on this disposable VM.
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          if (!(Test-Path $key)) { New-Item $key -Force | Out-Null }
+          New-ItemProperty $key -Name 'thesia.exe' -Value '--remote-debugging-port=0' | Out-Null
+          try {
+            New-Item -ItemType Directory -Force dist/ui | Out-Null
+            node tests/ui/run.cjs desktop $env:ROUNDS 2>&1 | Tee-Object dist/ui/windows.log
+            exit $LASTEXITCODE
+          } finally {
+            Remove-ItemProperty $key -Name 'thesia.exe'
+          }
       - name: Exercise installed app (Windows and macOS)
-        if: runner.os != 'Linux'
+        if: runner.os == 'macOS' || (runner.os == 'Windows' && (runner.environment != 'github-hosted' || inputs.app != 'desktop'))
         shell: bash
         run: |
           mkdir -p dist/ui

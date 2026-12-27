@@ -15,6 +15,9 @@ const pause = 'button[aria-label="Pause"]';
 const element = (driver, selector) => driver.wait(until.elementLocated(By.css(selector)), 30000);
 const value = async (driver, selector) => (await element(driver, selector)).getAttribute("value");
 const labels = (driver) => driver.findElements(By.css(tracks));
+// VS Code uses Chromium inside an iframe even on Linux.
+const isWebKitGTK = (driver) =>
+  process.platform === "linux" && driver.executeScript(() => window === window.top);
 
 async function save(driver, name) {
   writeFileSync(join(output, name + ".png"), await driver.takeScreenshot(), "base64");
@@ -116,14 +119,24 @@ async function exerciseTimeline(driver) {
   const ticks = () => driver.executeScript((canvas) => canvas.toDataURL(), ruler);
   await fit();
   const full = await ticks();
-  await driver
-    .actions()
-    .keyDown(mac ? Key.ALT : Key.CONTROL)
-    .keyDown(Key.SHIFT)
-    .scroll(0, 0, 0, mac ? 400 : -400, ruler, 100)
-    .keyUp(Key.SHIFT)
-    .keyUp(mac ? Key.ALT : Key.CONTROL)
-    .perform();
+  if (await isWebKitGTK(driver)) {
+    // WebKitGTK drops modifiers on WebDriver wheel events. Use the viewer's zoom shortcut.
+    await driver
+      .actions()
+      .keyDown(Key.CONTROL)
+      .sendKeys(Key.ARROW_RIGHT)
+      .keyUp(Key.CONTROL)
+      .perform();
+  } else {
+    await driver
+      .actions()
+      .keyDown(mac ? Key.ALT : Key.CONTROL)
+      .keyDown(Key.SHIFT)
+      .scroll(0, 0, 0, mac ? 400 : -400, ruler, 100)
+      .keyUp(Key.SHIFT)
+      .keyUp(mac ? Key.ALT : Key.CONTROL)
+      .perform();
+  }
   await driver.wait(async () => (await ticks()) !== full, 10000, "Zoom must change time markers");
   const zoomed = await ticks();
   await save(driver, "zoomed");
@@ -171,7 +184,8 @@ async function exercise(driver, resize, playAudio = true) {
   const amp = await element(driver, "canvas.AxisCanvas[class*='ampAxis']");
   await driver.actions().doubleClick(amp).perform();
   const edit = await element(driver, "input[class*='ampFloatingInput']:not([hidden])");
-  await edit.sendKeys(Key.chord(mac ? Key.COMMAND : Key.CONTROL, "a"), "0.5", Key.ENTER);
+  await driver.executeScript((input) => input.select(), edit);
+  await edit.sendKeys("0.5", Key.ENTER);
   await driver.wait(until.elementIsNotVisible(edit), 5000);
   await save(driver, "axis");
   await driver.actions().keyDown(Key.ALT).click(amp).keyUp(Key.ALT).perform();
@@ -201,7 +215,8 @@ async function exercise(driver, resize, playAudio = true) {
   await range.click();
   await range.sendKeys(Key.SPACE);
   assert.equal((await driver.findElements(By.css(playAudio ? pause : play))).length, 1);
-  await range.sendKeys(Key.chord(mac ? Key.COMMAND : Key.CONTROL, "a"), "80", Key.ENTER);
+  await driver.executeScript((input) => input.select(), range);
+  await range.sendKeys("80", Key.ENTER);
   // The text field updates the slider immediately. Wait for React to receive
   // the host's effective setting as well before sending the next edits.
   await driver.wait(
@@ -250,15 +265,16 @@ async function checkSettings(driver) {
 }
 
 async function removeSelection(driver) {
-  const [first, second] = await labels(driver);
+  const [first] = await labels(driver);
   await first.click();
-  await driver
-    .actions()
-    .keyDown(Key.SHIFT)
-    .click(second)
-    .keyUp(Key.SHIFT)
-    .sendKeys(Key.DELETE)
-    .perform();
+  // Selecting the first track may scroll the second row out from under the pointer.
+  await driver.actions().keyDown(Key.SHIFT).sendKeys(Key.ARROW_DOWN).keyUp(Key.SHIFT).perform();
+  await driver.wait(
+    async () => (await driver.findElements(By.css(tracks + '[class*="_selected_"]'))).length === 2,
+    5000,
+    "Expected two selected tracks before deletion",
+  );
+  await driver.actions().sendKeys(Key.DELETE).perform();
   await waitForTracks(driver, [mono24]);
 }
 module.exports = {

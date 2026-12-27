@@ -103,9 +103,13 @@ copied `.app` on macOS. Local runs default to the release executable or bundle
 under `target/release`. Close any running Thesia instance before testing.
 
 - Linux needs WebKitWebDriver, `tauri-driver`, D-Bus, a display and an audio sink.
-  The workflow sets up Xvfb, Openbox and a PulseAudio null sink.
-- Windows needs `tauri-driver` and an Edge driver matching WebView2. Each
-  round uses a fresh temporary profile for preferences and WebView2 data.
+  The workflow sets up Xvfb, Openbox and a PulseAudio null sink. The desktop
+  test uses Ctrl+Right for zoom because WebKitGTK drops wheel modifiers.
+- Windows needs `tauri-driver` and an Edge driver matching WebView2. Run
+  locally in a non-elevated shell. EdgeDriver manages the WebView2 profile.
+  The two launches in each round share a temporary Thesia settings directory.
+  On elevated GitHub-hosted runners the test sets a WebView2 debugging port
+  for `thesia.exe` only and removes the policy value afterward.
   If the runner has no audio endpoint, the desktop test checks seeking while
   paused and reports that playback could not be tested.
 - macOS needs Xcode 16 or later and the Ruby `xcodeproj` gem. The test launches
@@ -123,8 +127,9 @@ the project dependencies, run `npm run build:wasm`, `npm run build:addon`, then
 The installed app uses the same DMG for both arm64 window tests.
 
 Run `npm run test:ui:desktop` or `npm run test:ui:vscode` to test one app.
-ExTester installs the VSIX in a fresh profile for each run. The VS Code tests
-cover Explorer imports, rendering, navigation, settings, playback, reordering,
+ExTester installs the VSIX in a fresh profile for each run. On GitHub-hosted
+Linux and macOS runners the VS Code tests use SwiftShader for WebGL.
+They cover Explorer imports, rendering, navigation, settings, playback, reordering,
 reload recovery and tab restoration. Run `npm run test:ui:baseline` for three
 pairs. Screenshots and logs go to `dist/ui/<timestamp>/<round>/<app>`.
 

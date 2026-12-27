@@ -1,6 +1,6 @@
 const { copyFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { By, until } = require("selenium-webdriver");
+const { By, error, until } = require("selenium-webdriver");
 const {
   VSBrowser,
   ActivityBar,
@@ -65,8 +65,21 @@ describe("Installed native VSIX", function () {
       });
       await leave();
       const panel = new BottomBarPanel();
-      const output = await panel.openOutputView();
-      await output.selectChannel("Thesia");
+      // Opening Output can rebuild its channel selector while extensions register.
+      const output = await driver.wait(
+        async () => {
+          try {
+            const view = await panel.openOutputView();
+            await view.selectChannel("Thesia");
+            return view;
+          } catch (err) {
+            if (err instanceof error.StaleElementReferenceError) return false;
+            throw err;
+          }
+        },
+        15000,
+        "Expected the Thesia output channel",
+      );
       const metrics = await driver.wait(
         async () => {
           const log = await output.getText();
