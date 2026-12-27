@@ -26,6 +26,8 @@ jobs:
       APP: ${{ inputs.app }}
       ROUNDS: ${{ inputs.baseline && '3' || '1' }}
       OPENBLAS_NUM_THREADS: "1"
+      TAURI_DRIVER_VERSION: "2.2.0"
+      THESIA_UI_CACHE: dist/editor-archives
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -76,12 +78,21 @@ jobs:
           ruby -rxcodeproj -e "exit" || gem install xcodeproj --version 1.27.0 --user-install --no-document
           bash tests/ui/install-macos.sh dist/installers/dmg/*.dmg "$RUNNER_TEMP/thesia.app"
           echo "THESIA_DESKTOP=$RUNNER_TEMP/thesia.app" >> "$GITHUB_ENV"
-      - if: inputs.app == 'desktop' && runner.os != 'macOS'
-        run: cargo install tauri-driver --locked
-      - name: Reuse editor downloads between rounds
+      - name: Restore tauri-driver
+        if: inputs.app == 'desktop' && runner.os != 'macOS'
+        id: tauri-driver
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tauri-driver${{ runner.os == 'Windows' && '.exe' || '' }}
+          key: tauri-driver-${{ inputs.target }}-${{ env.TAURI_DRIVER_VERSION }}
+      - if: inputs.app == 'desktop' && runner.os != 'macOS' && steps.tauri-driver.outputs.cache-hit != 'true'
+        run: cargo install tauri-driver --locked --version "=${{ env.TAURI_DRIVER_VERSION }}"
+      - name: Cache VS Code and ChromeDriver archives
         if: inputs.app == 'vscode'
-        shell: bash
-        run: echo "THESIA_UI_CACHE=$RUNNER_TEMP/editor-archives" >> "$GITHUB_ENV"
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.THESIA_UI_CACHE }}
+          key: editor-archives-${{ inputs.target }}-${{ hashFiles('tests/ui/package-lock.json') }}
       - name: Exercise installed app (Linux)
         if: runner.os == 'Linux'
         env:
