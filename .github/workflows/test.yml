@@ -68,11 +68,34 @@ jobs:
           npm run build:wasm
           npm install
 
-      - name: npm test
+      - name: Build desktop app
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run tauri build ${{ runner.os == 'Linux' && '-- --bundles deb,rpm' || '' }}
+
+      - name: Bundle Linux AppImage
+        if: runner.os == 'Linux'
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          npm run tauri build
+          # Tauri patches the binary in place and only restores it after a successful bundle.
+          cp target/release/thesia "$RUNNER_TEMP/thesia"
+          log="$RUNNER_TEMP/appimage.log"
+          for attempt in 1 2 3; do
+            if npm run tauri bundle -- --bundles appimage 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if (( attempt == 3 )) || ! grep -Eq 'http status: (429|5[0-9]{2})' "$log"; then
+              exit 1
+            fi
+            cp "$RUNNER_TEMP/thesia" target/release/thesia
+            delay=$((attempt * 10))
+            echo "::warning::AppImage download failed. Retrying in $delay seconds."
+            sleep "$delay"
+          done
+
+      - name: Lint and type-check
+        run: |
           npm run lint
           npm exec tsc
-        # npm test
