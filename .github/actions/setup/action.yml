@@ -35,6 +35,20 @@ runs:
         sudo apt-get update
         sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libopenblas-dev
 
+    - name: Locate the vcpkg binary cache
+      if: inputs.desktop == 'true' && runner.os == 'Windows'
+      id: vcpkg
+      shell: pwsh
+      run: |
+        "path=$env:LOCALAPPDATA\vcpkg\archives" >> $env:GITHUB_OUTPUT
+        "image=$env:ImageOS-$env:ImageVersion" >> $env:GITHUB_OUTPUT
+    - uses: actions/cache@v4
+      if: inputs.desktop == 'true' && runner.os == 'Windows'
+      with:
+        path: ${{ steps.vcpkg.outputs.path }}
+        key: vcpkg-openblas-${{ runner.arch }}-${{ steps.vcpkg.outputs.image }}
+        # vcpkg checks each archive's ABI before reusing it on a newer image.
+        restore-keys: vcpkg-openblas-${{ runner.arch }}-
     - name: Install OpenBLAS
       if: inputs.desktop == 'true' && runner.os == 'Windows'
       shell: pwsh
