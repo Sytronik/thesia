@@ -9,11 +9,11 @@ import prettier from "eslint-config-prettier";
 export default tseslint.config(
   {
     ignores: [
-      "dist",
+      "**/dist/**",
       "node_modules",
-      "src-tauri",
-      "src-wasm",
-      "src-common",
+      "apps/desktop/src-tauri",
+      "crates/wasm/**",
+      "crates/common",
       "public",
       "samples",
       "target",
@@ -47,6 +47,10 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  {
+    files: ["apps/vscode/src/extension.ts", "**/vite.config.ts", "scripts/*.mjs"],
+    languageOptions: { globals: globals.node },
   },
   prettier,
 );

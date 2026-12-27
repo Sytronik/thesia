@@ -1,0 +1,247 @@
+{
+  "name": "thesia",
+  "displayName": "Thesia",
+  "description": "Compare audio files on a shared waveform and spectrogram timeline.",
+  "version": "0.1.0",
+  "publisher": "Sytronik",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sytronik/thesia.git"
+  },
+  "main": "./dist/extension.cjs",
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
+  "categories": [
+    "Visualization"
+  ],
+  "activationEvents": [
+    "onWebviewPanel:thesia.panel"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "thesia.open",
+        "title": "Open in Thesia"
+      },
+      {
+        "command": "thesia.togglePlay",
+        "title": "Play or Pause",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.rewind",
+        "title": "Rewind 1 Second",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.fastForward",
+        "title": "Fast Forward 1 Second",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.rewindBig",
+        "title": "Rewind 5 Seconds",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.fastForwardBig",
+        "title": "Fast Forward 5 Seconds",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.rewindToFront",
+        "title": "Go to Beginning",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.selectAll",
+        "title": "Select All Tracks",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.removeSelected",
+        "title": "Remove Selected Tracks",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.reloadSelected",
+        "title": "Reload Selected Tracks",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.fitTimeline",
+        "title": "Fit Timeline",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.moveUp",
+        "title": "Move Selected Tracks Up",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.moveDown",
+        "title": "Move Selected Tracks Down",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.resetAmpRange",
+        "title": "Reset Amplitude Range",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.resetHzRange",
+        "title": "Reset Frequency Range",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.freqZoomIn",
+        "title": "Increase Channel Height",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.freqZoomOut",
+        "title": "Decrease Channel Height",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.timeZoomIn",
+        "title": "Zoom In on Time Axis",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.timeZoomOut",
+        "title": "Zoom Out on Time Axis",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.editAmpRange",
+        "title": "Edit Amplitude Range",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.editUpperHz",
+        "title": "Edit Upper Frequency Limit",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.editLowerHz",
+        "title": "Edit Lower Frequency Limit",
+        "category": "Thesia"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "thesia.open",
+          "when": "!explorerResourceIsFolder",
+          "group": "navigation@20"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "thesia.togglePlay",
+          "when": "webviewId == 'thesia.panel'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "thesia.selectAll",
+          "when": "webviewId == 'thesia.panel'"
+        },
+        {
+          "command": "thesia.removeSelected",
+          "when": "webviewId == 'thesia.panel'"
+        },
+        {
+          "command": "thesia.reloadSelected",
+          "when": "webviewId == 'thesia.panel'"
+        },
+        {
+          "command": "thesia.fitTimeline",
+          "when": "webviewId == 'thesia.panel'"
+        },
+        {
+          "command": "thesia.moveUp",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'track'"
+        },
+        {
+          "command": "thesia.moveDown",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'track'"
+        },
+        {
+          "command": "thesia.resetAmpRange",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'ampAxis'"
+        },
+        {
+          "command": "thesia.resetHzRange",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'freqAxis'"
+        },
+        {
+          "command": "thesia.editAmpRange",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'ampAxis'"
+        },
+        {
+          "command": "thesia.editUpperHz",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'freqAxis'"
+        },
+        {
+          "command": "thesia.editLowerHz",
+          "when": "webviewId == 'thesia.panel' && webviewSection == 'freqAxis'"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "thesia.editAmpRange",
+          "when": "false"
+        },
+        {
+          "command": "thesia.editUpperHz",
+          "when": "false"
+        },
+        {
+          "command": "thesia.editLowerHz",
+          "when": "false"
+        }
+      ]
+    },
+    "customEditors": [
+      {
+        "viewType": "thesia.panel",
+        "displayName": "Thesia",
+        "selector": [
+          {
+            "filenamePattern": "*.aac"
+          },
+          {
+            "filenamePattern": "*.flac"
+          },
+          {
+            "filenamePattern": "*.m4a"
+          },
+          {
+            "filenamePattern": "*.mp3"
+          },
+          {
+            "filenamePattern": "*.oga"
+          },
+          {
+            "filenamePattern": "*.ogg"
+          },
+          {
+            "filenamePattern": "*.wav"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
+  },
+  "files": [
+    "dist/**",
+    "README.md",
+    "LICENSE"
+  ]
+}

@@ -38,7 +38,7 @@
     ".git": true,
     "target": true,
     "node_modules": true,
-    "src-wasm/pkg": true,
+    "crates/wasm/pkg": true,
     "package-lock.json": true,
     "Cargo.lock": true,
     "*.{css,sass,scss}.d.ts": true
