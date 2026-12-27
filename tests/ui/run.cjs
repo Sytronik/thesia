@@ -83,11 +83,10 @@ function run(app, round) {
   }
 }
 
-if (target === "baseline" || target === "pair") {
-  const rounds = target === "baseline" ? 3 : 1;
-  for (let round = 1; round <= rounds; round++) {
-    run("desktop", round);
-    run("vscode", round);
-    console.log(`Completed both real windows, ${round}/${rounds}`);
-  }
-} else run(target, 1);
+const apps = target === "baseline" || target === "pair" ? ["desktop", "vscode"] : [target];
+const rounds = target === "baseline" ? 3 : Number(process.argv[3] ?? 1);
+if (!Number.isSafeInteger(rounds) || rounds < 1) throw Error("Expected a positive round count");
+for (let round = 1; round <= rounds; round++) {
+  for (const app of apps) run(app, round);
+  console.log(`Completed ${apps.join(" and ")}, ${round}/${rounds}`);
+}

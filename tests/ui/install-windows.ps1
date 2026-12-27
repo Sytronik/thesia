@@ -20,10 +20,6 @@ $folder >> $env:GITHUB_PATH
 
 # Windows Server images can lack a playback endpoint. Distinguish that
 # environment from a failure of Play on a machine with an output device.
-if ((Get-Service AudioSrv).StartType -eq 'Disabled') {
-  Set-Service AudioSrv -StartupType Manual
-}
-Start-Service AudioSrv
 Add-Type -Namespace Thesia -Name Audio -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("winmm.dll")]
 public static extern uint waveOutGetNumDevs();

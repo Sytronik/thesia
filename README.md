@@ -80,11 +80,12 @@ using the downloaded installers and VSIX files.
 | macOS Apple silicon | `darwin-arm64` | Mount the DMG, copy the app and launch it with XCUITest |
 | macOS Intel | `darwin-x64` | Mount the DMG, copy the app and launch it with XCUITest |
 
-Each push to `main` or pull request update runs one desktop and VS Code pair
-per platform. A newer run cancels older checks for the same PR or `main`.
+Each push to `main` or pull request update tests each app once per platform.
+Each UI job starts as soon as its package is ready, independently of the other
+app. A newer run cancels older checks for the same PR or `main`.
 Manual CI runs and [release builds](.github/workflows/publish.yml) require three
-consecutive pairs on every platform. The release draft reuses the packages from
-these jobs. Linux ARM64 remains a separate desktop-only release build.
+consecutive passes per app on every platform. The release draft reuses the
+packages from these jobs. Linux ARM64 remains a separate desktop-only release build.
 The Linux x64 VSIX also runs in a container without system OpenBLAS.
 
 ### UI tests

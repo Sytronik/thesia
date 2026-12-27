@@ -1,0 +1,116 @@
+name: Test an installed app
+on:
+  workflow_call:
+    inputs:
+      app:
+        required: true
+        type: string
+      os:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      baseline:
+        required: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    runs-on: ${{ inputs.target == 'linux-x64' && 'ubuntu-24.04' || inputs.os }}
+    timeout-minutes: 90
+    env:
+      APP: ${{ inputs.app }}
+      ROUNDS: ${{ inputs.baseline && '3' || '1' }}
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/ui/package-lock.json
+      - run: npm ci --prefix tests/ui
+      - uses: actions/download-artifact@v4
+        if: inputs.app == 'desktop'
+        with:
+          name: thesia-desktop-${{ inputs.target }}
+          path: dist/installers
+      - uses: actions/download-artifact@v4
+        if: inputs.app == 'vscode'
+        with:
+          name: thesia-${{ inputs.target }}-vsix
+          path: dist
+      - name: Install Linux UI dependencies and the desktop package when needed
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          packages=(xvfb xauth openbox pulseaudio libasound2-plugins mesa-utils dbus-x11)
+          if [[ "$APP" == desktop ]]; then
+            packages+=(./dist/installers/deb/*.deb webkit2gtk-driver libopenblas0)
+          fi
+          sudo apt-get update
+          sudo apt-get install -y "${packages[@]}"
+          if [[ "$APP" == desktop ]]; then
+            binary=$(command -v thesia)
+            echo "THESIA_DESKTOP=$binary" >> "$GITHUB_ENV"
+          fi
+      - name: Start Windows audio
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if ((Get-Service AudioSrv).StartType -eq 'Disabled') {
+            Set-Service AudioSrv -StartupType Manual
+          }
+          Start-Service AudioSrv
+      - name: Install desktop and UI drivers (Windows)
+        if: inputs.app == 'desktop' && runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/ui/install-windows.ps1
+      - name: Install desktop (macOS)
+        if: inputs.app == 'desktop' && runner.os == 'macOS'
+        run: |
+          ruby -rxcodeproj -e "exit" || gem install xcodeproj --version 1.27.0 --user-install --no-document
+          bash tests/ui/install-macos.sh dist/installers/dmg/*.dmg "$RUNNER_TEMP/thesia.app"
+          echo "THESIA_DESKTOP=$RUNNER_TEMP/thesia.app" >> "$GITHUB_ENV"
+      - if: inputs.app == 'desktop' && runner.os != 'macOS'
+        run: cargo install tauri-driver --locked
+      - name: Reuse editor downloads between rounds
+        if: inputs.app == 'vscode'
+        shell: bash
+        run: echo "THESIA_UI_CACHE=$RUNNER_TEMP/editor-archives" >> "$GITHUB_ENV"
+      - name: Exercise installed app (Linux)
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          GDK_BACKEND: x11
+        run: |
+          mkdir -p dist/ui
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=thesia
+          pactl set-default-sink thesia
+          export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+          export ALSA_CONFIG_PATH="$RUNNER_TEMP/alsa.conf"
+          printf '%s\n' '</usr/share/alsa/alsa.conf>' 'pcm.!default { type pulse }' > "$ALSA_CONFIG_PATH"
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1100x24 +extension GLX" bash -ec '
+            openbox >dist/ui/openbox.log 2>&1 &
+            glxinfo -B
+            node tests/ui/run.cjs "$APP" "$ROUNDS"
+          ' 2>&1 | tee dist/ui/windows.log
+        shell: bash
+      - name: Exercise installed app (Windows and macOS)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          mkdir -p dist/ui
+          node tests/ui/run.cjs "$APP" "$ROUNDS" 2>&1 | tee dist/ui/windows.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-window-results-${{ inputs.target }}-${{ inputs.app }}
+          path: dist/ui/
+          if-no-files-found: warn
