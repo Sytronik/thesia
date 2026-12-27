@@ -22,7 +22,7 @@ tauri-build = { version = "2", features = ["codegen"] }
 [dependencies]
 # console-subscriber = "0.4.0"
 anyhow = "1"
-audioadapter-buffers = { workspace = true }
+audioadapter-buffers = "5.2.0"
 const_format = "0.2.35"
 cpal = "0.18.1"
 crossbeam-channel = "0.5.15"
@@ -30,7 +30,7 @@ log = "0.4"
 num_cpus = "1.17.0"
 parking_lot = { workspace = true }
 rayon = "1.11.0"
-rubato = { workspace = true }
+rubato = "5.1.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { version = "2", features = ["protocol-asset"] }
