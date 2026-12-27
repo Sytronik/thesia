@@ -7,9 +7,9 @@ inputs:
   targets:
     description: Rust build targets
     default: wasm32-unknown-unknown
-  target-dir:
-    description: Cargo output directory to cache
-    default: target
+  rust-workspaces:
+    description: Workspace and target directory pairs for rust-cache
+    default: ". -> target"
 
 runs:
   using: composite
@@ -24,7 +24,7 @@ runs:
         targets: ${{ inputs.targets }}
     - uses: swatinem/rust-cache@v2
       with:
-        workspaces: ". -> ${{ inputs.target-dir }}"
+        workspaces: ${{ inputs.rust-workspaces }}
     - run: npm ci
       shell: bash
 
