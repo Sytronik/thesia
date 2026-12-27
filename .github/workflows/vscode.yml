@@ -34,7 +34,11 @@ jobs:
       - name: Verify native VSIX contents
         shell: bash
         run: |
-          unzip -q "dist/thesia-$TARGET.vsix" -d dist/vsix
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -m zipfile -e "dist/thesia-$TARGET.vsix" dist/vsix
+          else
+            unzip -q "dist/thesia-$TARGET.vsix" -d dist/vsix
+          fi
           grep -Fq "TargetPlatform=\"$TARGET\"" dist/vsix/extension.vsixmanifest
           test -f dist/vsix/extension/dist/extension.cjs
           test -f dist/vsix/extension/dist/webview/index.html
