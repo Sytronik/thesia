@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const require = createRequire(import.meta.url);
+const { NapiSession } = require(resolve(process.argv[2] ?? "apps/vscode/dist/thesia.node"));
+const source = resolve("samples/sample_48k.wav");
+const palette = Buffer.from([0, 0, 0, 255, 255, 255, 255, 255]);
+const session = new NapiSession(palette);
+const directory = mkdtempSync(join(tmpdir(), "thesia-addon-smoke-"));
+try {
+  const result = JSON.parse(await session.execute({ kind: "addTrack", id: 0, path: source }));
+  assert.equal(result.sampleRate, 48000);
+  assert.ok(result.duration > 0);
+  await assert.rejects(
+    session.execute({ kind: "addTrack", id: 1, path: resolve("samples/invalid_audio.wav") }),
+  );
+
+  const metadata = JSON.parse(await session.execute({ kind: "getMetadata", id: 0, channel: 0 }));
+  const waveform = await session.execute({
+    kind: "getWaveform",
+    id: 0,
+    channel: 0,
+    level: 0,
+    tileIndex: 0,
+  });
+  const spectrogram = await session.execute({
+    kind: "getSpectrogram",
+    id: 0,
+    channel: 0,
+    levelX: 0,
+    levelY: 0,
+    tileX: 0,
+    tileY: 0,
+  });
+  assert.equal(Number(waveform.readBigUInt64LE()), metadata.waveformRevision);
+  assert.equal(Number(spectrogram.readBigUInt64LE()), metadata.spectrogramRevision);
+  assert.equal(waveform.length, 24 + waveform.readUInt32LE(8) * 12);
+  assert.equal(
+    spectrogram.length,
+    40 + spectrogram.readUInt32LE(8) * spectrogram.readUInt32LE(12) * 4,
+  );
+
+  await session.execute({
+    kind: "setUserSettings",
+    specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Linear" },
+    dBRange: 80,
+  });
+  const updated = JSON.parse(await session.execute({ kind: "getMetadata", id: 0, channel: 0 }));
+  assert.equal(updated.waveformRevision, metadata.waveformRevision);
+  assert.ok(updated.spectrogramRevision > metadata.spectrogramRevision);
+
+  const reloadPath = join(directory, "reload.wav");
+  copyFileSync(resolve("samples/stereo/sample_48k.wav"), reloadPath);
+  await session.execute({ kind: "addTrack", id: 2, path: reloadPath });
+  copyFileSync(resolve("samples/sample_24k.wav"), reloadPath);
+  const reloaded = JSON.parse(await session.execute({ kind: "reloadTrack", id: 2 }));
+  assert.equal(reloaded.sampleRate, 24000);
+  assert.equal(reloaded.channels, 1);
+  copyFileSync(resolve("samples/invalid_audio.wav"), reloadPath);
+  await assert.rejects(session.execute({ kind: "reloadTrack", id: 2 }));
+  const retained = JSON.parse(await session.execute({ kind: "getMetadata", id: 2, channel: 0 }));
+  assert.equal(retained.sampleRate, 24000);
+
+  const beforeNormalization = JSON.parse(
+    await session.execute({
+      kind: "getMetadata",
+      id: 0,
+      channel: 0,
+    }),
+  );
+  await session.execute({
+    kind: "setUserSettings",
+    specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Linear" },
+    dBRange: 80,
+    commonNormalize: { type: "LUFS", target: -20 },
+    commonGuardClipping: "Limiter",
+  });
+  const summary = JSON.parse(await session.execute({ kind: "getTrackSummary", id: 0 }));
+  assert.equal(typeof summary.format, "string");
+  assert.ok(Math.abs(summary.loudness - -20) < 0.5);
+  const normalized = JSON.parse(await session.execute({ kind: "getMetadata", id: 0, channel: 0 }));
+  assert.ok(normalized.waveformRevision > beforeNormalization.waveformRevision);
+  const limiterGain = JSON.parse(await session.execute({ kind: "getLimiterGain", id: 0 }));
+  assert.ok(limiterGain === null || limiterGain.length <= 4096);
+
+  await session.execute({
+    kind: "setUserSettings",
+    specSetting: { winMillisec: 1, tOverlap: 32, fOverlap: 1, freqScale: "Linear" },
+    dBRange: 80,
+  });
+  const shortWindow = JSON.parse(
+    await session.execute({
+      kind: "addTrack",
+      id: 3,
+      path: resolve("samples/1kHz_100samples_sr8kHz.wav"),
+    }),
+  );
+  assert.equal(shortWindow.sampleRate, 8000);
+  assert.ok(JSON.parse(await session.execute({ kind: "getAnalysisBounds" })).max <= 0);
+
+  const other = new NapiSession(palette);
+  try {
+    assert.equal(JSON.parse(await other.execute({ kind: "getMetadata", id: 0, channel: 0 })), null);
+  } finally {
+    other.close();
+  }
+  await session.execute({ kind: "removeTrack", id: 0 });
+  assert.equal(JSON.parse(await session.execute({ kind: "getMetadata", id: 0, channel: 0 })), null);
+} finally {
+  session.close();
+  rmSync(directory, { recursive: true, force: true });
+}
+assert.throws(() => session.execute({ kind: "getMetadata", id: 0, channel: 0 }), /closed/i);

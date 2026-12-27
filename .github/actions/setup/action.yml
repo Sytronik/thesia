@@ -1,0 +1,43 @@
+name: Set up Thesia
+description: Install the shared toolchain and optional native desktop dependencies
+inputs:
+  desktop:
+    description: Install Tauri and platform BLAS dependencies
+    default: "false"
+  targets:
+    description: Rust build targets
+    default: wasm32-unknown-unknown
+  target-dir:
+    description: Cargo output directory to cache
+    default: target
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: clippy
+        targets: ${{ inputs.targets }}
+    - uses: swatinem/rust-cache@v2
+      with:
+        workspaces: ". -> ${{ inputs.target-dir }}"
+    - run: npm ci
+      shell: bash
+
+    - name: Install Tauri, ALSA and OpenBLAS
+      if: inputs.desktop == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libopenblas-dev
+
+    - name: Install OpenBLAS
+      if: inputs.desktop == 'true' && runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        vcpkg install openblas:x64-windows-static openblas:x64-windows-static-md
+        "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV

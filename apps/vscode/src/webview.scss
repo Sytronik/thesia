@@ -1,0 +1,75 @@
+@use "../../../packages/viewer/src/styles/variables/box-sizes";
+@use "../../../packages/viewer/src/styles/variables/colors";
+@use "../../../packages/viewer/src/styles/variables/layout";
+@use "../../../packages/viewer/src/styles/variables/typography";
+
+// Bundle only the desktop weights used by the viewer. Chromium supports WOFF2.
+@each $weight, $name in (400: Regular, 500: Medium, 600: SemiBold, 700: Bold) {
+  @font-face {
+    font-family: "Pretendard";
+    font-weight: $weight;
+    font-display: swap;
+    src:
+      local("Pretendard #{$name}"),
+      url("../../desktop/src/assets/fonts/pretendard/woff2/Pretendard-#{$name}.woff2")
+        format("woff2");
+  }
+}
+
+body {
+  color-scheme: dark;
+  color: colors.$text-white;
+  font-weight: normal;
+  line-height: normal;
+}
+
+.viewer-layout {
+  min-height: 0;
+  min-width: 0;
+}
+
+.upload,
+.errors {
+  margin: box-sizes.$component-gap * 0.5;
+  padding: layout.$spacer;
+  background-color: colors.$bg-primary;
+  font-size: typography.$body-font-size;
+}
+
+.upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: layout.$spacer;
+  button {
+    padding: layout.$spacer-1 layout.$spacer-2;
+    color: colors.$button-white;
+    background: colors.$button-primary;
+    &:hover {
+      background: colors.$button-primary-hover;
+    }
+  }
+}
+
+.errors {
+  max-height: 9rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+// A split editor can be narrower than the desktop window's minimum width.
+@media (max-width: 700px) {
+  .viewer-layout {
+    flex-direction: column;
+
+    > :first-child {
+      width: auto;
+      height: min(22vh, 156px);
+    }
+
+    > :last-child {
+      width: 100%;
+    }
+  }
+}

@@ -1,17 +1,29 @@
 {
-  "name": "thesia",
+  "name": "thesia-workspace",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview",
-    "tauri": "tauri",
-    "build:wasm": "wasm-pack build src-wasm --release --target web",
-    "build:wasm.debug": "wasm-pack build src-wasm --dev --target web",
-    "clean": "cargo clean && shx rm -rf src-wasm/pkg node_modules",
-    "lint": "eslint ."
+    "dev:desktop": "npm run tauri -- dev",
+    "dev:vscode": "npm run build:vscode",
+    "build": "npm run build:desktop && npm run build:vscode",
+    "build:desktop": "npm run tauri -- build --no-bundle",
+    "build:vscode": "npm run build:wasm && npm run build:addon && npm run build:webview && npm run build:extension",
+    "package:desktop": "npm run tauri -- build",
+    "package:vscode": "node scripts/package-vscode.mjs",
+    "preview:desktop": "npm run preview --workspace @thesia/desktop",
+    "tauri": "npm run tauri --workspace @thesia/desktop --",
+    "build:webview": "vite build --config apps/vscode/vite.config.ts",
+    "build:extension": "esbuild apps/vscode/src/extension.ts --bundle --platform=node --format=cjs --external:vscode --outfile=apps/vscode/dist/extension.cjs",
+    "build:addon": "node scripts/build-addon.mjs",
+    "build:wasm": "wasm-pack build crates/wasm --release --target web",
+    "build:wasm.debug": "wasm-pack build crates/wasm --dev --target web",
+    "clean": "cargo clean && shx rm -rf crates/wasm/pkg node_modules apps/vscode/dist apps/desktop/dist",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "check": "npm run build:wasm && npm run lint && npm run typecheck",
+    "test:desktop": "cargo test --locked -p thesia -p thesia-core",
+    "test:vscode": "node scripts/smoke-addon.mjs && node scripts/smoke-restore.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -29,7 +41,7 @@
     "react-router-dom": "^7.18.1",
     "react-tooltip": "^6.0.8",
     "react-use-event-hook": "^0.9.6",
-    "thesia-wasm-module": "file:./src-wasm/pkg",
+    "thesia-wasm-module": "file:./crates/wasm/pkg",
     "throttle-debounce": "^5.0.2",
     "use-device-pixel-ratio": "^1.1.2"
   },
@@ -54,12 +66,21 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.63.0",
     "vite": "^8.1.4",
-    "wasm-pack": "^0.15.0"
+    "wasm-pack": "^0.15.0",
+    "@types/node": "^24",
+    "@types/vscode": "~1.96.0",
+    "@vscode/vsce": "^3",
+    "esbuild": "0.28.1"
   },
   "allowScripts": {
     "@parcel/watcher@2.5.6": true,
     "esbuild@0.28.1": true,
     "fsevents@2.3.3": true,
     "wasm-pack@0.15.0": true
-  }
+  },
+  "workspaces": [
+    "apps/desktop",
+    "apps/vscode",
+    "packages/*"
+  ]
 }

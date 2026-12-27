@@ -1,0 +1,22 @@
+{
+  "name": "@thesia/viewer",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    "./*.scss": "./src/*.scss",
+    "./*": "./src/*.ts",
+    "./modules/FloatRangeInput": "./src/modules/FloatRangeInput.tsx",
+    "./modules/FloatingUserInput": "./src/modules/FloatingUserInput.tsx",
+    "./prototypes/Overview/Overview": "./src/prototypes/Overview/Overview.tsx",
+    "./prototypes/Control/Control": "./src/prototypes/Control/Control.tsx",
+    "./modules/AudioTrackViewport": "./src/modules/AudioTrackViewport.tsx",
+    "./modules/AxisCanvas": "./src/modules/AxisCanvas.tsx",
+    "./modules/Draggable": "./src/modules/Draggable.tsx",
+    "./prototypes/MainViewer/AmpAxis": "./src/prototypes/MainViewer/AmpAxis.tsx",
+    "./prototypes/MainViewer/FreqAxis": "./src/prototypes/MainViewer/FreqAxis.tsx",
+    "./prototypes/MainViewer/TimeAxis": "./src/prototypes/MainViewer/TimeAxis.tsx",
+    "./prototypes/MainViewer/MainViewer": "./src/prototypes/MainViewer/MainViewer.tsx",
+    "./prototypes/NavigationBar/NavigationBar": "./src/prototypes/NavigationBar/NavigationBar.tsx"
+  }
+}

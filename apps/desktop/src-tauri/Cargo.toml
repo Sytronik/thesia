@@ -1,0 +1,62 @@
+[package]
+authors = { workspace = true }
+description = "Thesia's backend"
+edition = { workspace = true }
+license = { workspace = true }
+name = "thesia"
+repository = { workspace = true }
+version = { workspace = true }
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+crate-type = ["cdylib", "rlib", "staticlib"]
+name = "thesia_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = ["codegen"] }
+
+[dependencies]
+# console-subscriber = "0.4.0"
+anyhow = "1"
+atomic_float = { workspace = true }
+audioadapter-buffers = { workspace = true }
+const_format = "0.2.35"
+cpal = "0.18.1"
+crossbeam-channel = "0.5.15"
+log = "0.4"
+num_cpus = "1.17.0"
+parking_lot = { workspace = true }
+rayon = "1.11.0"
+rubato = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-log = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-os = "2"
+tauri-plugin-store = "2"
+thesia-common = { path = "../../../crates/common" }
+thesia-core = { path = "../../../crates/core", features = ["desktop-blas"] }
+tokio = "1"
+tokio-rayon = "2.1.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(all(any(windows, unix), target_arch = "x86_64", not(target_env = "musl")))'.dependencies]
+mimalloc = "0.1.48"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-window-state = "2"
