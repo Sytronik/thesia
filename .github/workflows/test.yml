@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches-ignore: [release]
+    branches: [main]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -13,6 +13,11 @@ on:
 
 permissions:
   contents: read
+
+# Keep manual and release verification independent of newer pushes.
+concurrency:
+  group: ci-${{ (inputs.release || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: ${{ !inputs.release && github.event_name != 'workflow_dispatch' }}
 
 jobs:
   shared:

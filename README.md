@@ -80,7 +80,8 @@ using the downloaded installers and VSIX files.
 | macOS Apple silicon | `darwin-arm64` | Mount the DMG, copy the app and launch it with XCUITest |
 | macOS Intel | `darwin-x64` | Mount the DMG, copy the app and launch it with XCUITest |
 
-Each regular push or pull request runs one desktop and VS Code pair per platform.
+Each push to `main` or pull request update runs one desktop and VS Code pair
+per platform. A newer run cancels older checks for the same PR or `main`.
 Manual CI runs and [release builds](.github/workflows/publish.yml) require three
 consecutive pairs on every platform. The release draft reuses the packages from
 these jobs. Linux ARM64 remains a separate desktop-only release build.
