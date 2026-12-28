@@ -31,6 +31,18 @@ jobs:
       - run: cargo clippy --locked -p thesia-common -p thesia-core -p thesia-wasm-module
       - run: cargo test --locked -p thesia-common -p thesia-core -p thesia-wasm-module
 
+  webgl:
+    name: WebKit WebGL 2 pixels (arm64)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          rust-workspaces: . -> target/vscode
+      - run: npm run build:wasm
+      - run: npm run build:addon
+      - run: node tests/ui/webgl/run.mjs
+
   native:
     strategy:
       fail-fast: false

@@ -109,8 +109,18 @@ under `target/release`. Close any running Thesia instance before testing.
   If the runner has no audio endpoint, the desktop test checks seeking while
   paused and reports that playback could not be tested.
 - macOS needs Xcode 16 or later and the Ruby `xcodeproj` gem. The test launches
-  the installed app, opens mono and stereo files, checks rendered pixels,
-  exercises playback and seeking, switches tracks and removes one.
+  the installed app, opens mono and stereo files, exercises playback and
+  seeking, switches tracks and removes one. Local runs and the macOS 15 arm64
+  CI job also check the spectrogram in the actual window. Hosted Intel and
+  macOS 26 interaction jobs omit this screenshot assertion because Intel
+  cannot create shaders and macOS 26 captures omit the WebGL layers.
+
+On macOS 26 arm64 CI, a separate WKWebView test checks WebGL 2 pixels before
+presentation. It renders waveform and spectrogram tiles from `samples/sample_48k.wav`
+using the shared viewer modules. To run it locally on a Mac with Xcode and
+the project dependencies, run `npm run build:wasm`, `npm run build:addon`, then
+`node tests/ui/webgl/run.mjs`. The native addon supplies audio tiles only.
+The installed app uses the same DMG for both arm64 window tests.
 
 Run `npm run test:ui:desktop` or `npm run test:ui:vscode` to test one app.
 ExTester installs the VSIX in a fresh profile for each run. The VS Code tests
