@@ -6,7 +6,7 @@ license.workspace = true
 
 [features]
 blas = ["ndarray/blas"]
-desktop-blas = ["blas", "dep:blas-src", "dep:openblas-src"]
+system-blas = ["blas", "dep:blas-src", "dep:openblas-src"]
 
 [dependencies]
 anyhow = "1"

@@ -22,9 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
-          rust-workspaces: |
-            . -> target/vscode
-            ${{ runner.os == 'Linux' && '. -> target/vscode-linux-x64' || '' }}
+          rust-workspaces: . -> target/vscode
       - run: cargo clippy --locked -p thesia-napi --target-dir target/vscode
       - run: npm run build:vscode
         if: runner.os == 'Linux'
@@ -43,13 +41,17 @@ jobs:
           test -f dist/vsix/extension/dist/extension.cjs
           test -f dist/vsix/extension/dist/webview/index.html
           test -n "$(find dist/vsix/extension/dist/webview -name '*.wasm' -print -quit)"
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            nm -m dist/vsix/extension/dist/thesia.node | grep -F '_cblas_sgemm (from Accelerate)'
+          else
+            test -s dist/vsix/extension/dist/LICENSE-OpenBLAS.txt
+          fi
       - name: Smoke-test the packaged addon
         if: runner.os != 'Linux'
         run: node scripts/smoke-addon.mjs dist/vsix/extension/dist/thesia.node
       - name: Check the packaged addon without Rust or system OpenBLAS
         if: runner.os == 'Linux'
         run: |
-          test -f dist/vsix/extension/dist/LICENSE-OpenBLAS.txt
           if readelf -d dist/vsix/extension/dist/thesia.node | grep -i 'NEEDED.*openblas'; then
             exit 1
           fi

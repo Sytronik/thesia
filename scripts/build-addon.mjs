@@ -4,11 +4,9 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const staticBlas = process.argv.includes("--linux-static-blas");
-if (staticBlas && (process.platform !== "linux" || process.arch !== "x64")) {
-  throw new Error("Build the Linux x64 VSIX on a Linux x64 build host.");
-}
-const target = join(root, "target", staticBlas ? "vscode-linux-x64" : "vscode");
+const linuxX64 = process.platform === "linux" && process.arch === "x64";
+const bundleOpenBlas = linuxX64 || process.platform === "win32";
+const target = join(root, "target", "vscode");
 const result = spawnSync(
   "cargo",
   [
@@ -19,16 +17,15 @@ const result = spawnSync(
     "thesia-napi",
     "--target-dir",
     target,
-    ...(staticBlas
-      ? ["--features", "linux-static-blas", "--message-format=json-render-diagnostics"]
-      : []),
+    ...(linuxX64 ? ["--features", "linux-static-blas"] : []),
+    ...(bundleOpenBlas ? ["--message-format=json-render-diagnostics"] : []),
   ],
   {
     cwd: root,
-    stdio: staticBlas ? ["inherit", "pipe", "inherit"] : "inherit",
+    stdio: bundleOpenBlas ? ["inherit", "pipe", "inherit"] : "inherit",
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
-    env: staticBlas
+    env: linuxX64
       ? {
           ...process.env,
           OPENBLAS_TARGET: "CORE2",
@@ -61,7 +58,7 @@ try {
   rmSync(staging, { recursive: true, force: true });
 }
 
-if (staticBlas) {
+if (bundleOpenBlas) {
   // Cargo's build directory layout varies across toolchains. Use the active
   // build script's output so a cached OpenBLAS from an older build cannot win.
   const build = result.stdout
@@ -73,7 +70,18 @@ if (staticBlas) {
         message.reason === "build-script-executed" && message.package_id.includes("#openblas-src@"),
     );
   if (!build) throw new Error("Cargo did not report the OpenBLAS build directory.");
-  const [license] = globSync("OpenBLAS-*/LICENSE", { cwd: build.out_dir });
-  if (!license) throw new Error(`The OpenBLAS source license is missing from ${build.out_dir}.`);
-  copyFileSync(join(build.out_dir, license), join(destination, "LICENSE-OpenBLAS.txt"));
+  const destinationLicense = join(destination, "LICENSE-OpenBLAS.txt");
+  if (linuxX64) {
+    const [license] = globSync("OpenBLAS-*/LICENSE", { cwd: build.out_dir });
+    if (!license) throw new Error(`The OpenBLAS source license is missing from ${build.out_dir}.`);
+    copyFileSync(join(build.out_dir, license), destinationLicense);
+  } else {
+    // Use the same vcpkg triplet that openblas-src actually linked.
+    const lib = build.linked_paths.find((path) => path.startsWith("native="));
+    if (!lib) throw new Error("Cargo did not report the vcpkg OpenBLAS library directory.");
+    copyFileSync(
+      join(lib.slice("native=".length), "..", "share", "openblas", "copyright"),
+      destinationLicense,
+    );
+  }
 }

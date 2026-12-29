@@ -1,5 +1,5 @@
 #[cfg(all(
-    feature = "desktop-blas",
+    feature = "system-blas",
     any(target_os = "macos", target_os = "linux", target_os = "windows")
 ))]
 extern crate blas_src;

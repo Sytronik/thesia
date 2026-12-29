@@ -16,10 +16,7 @@ function run(program, args, cwd = root) {
   if (result.status !== 0) throw new Error(`${program} exited with status ${result.status}`);
 }
 
-run(process.execPath, [
-  "scripts/build-addon.mjs",
-  ...(target === "linux-x64" ? ["--linux-static-blas"] : []),
-]);
+run(process.execPath, ["scripts/build-addon.mjs"]);
 for (const task of ["build:wasm", "build:webview", "build:extension"]) {
   if (process.env.npm_execpath) {
     run(process.execPath, [process.env.npm_execpath, "run", task]);

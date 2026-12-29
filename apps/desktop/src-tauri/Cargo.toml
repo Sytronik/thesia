@@ -41,7 +41,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-os = "2"
 tauri-plugin-store = "2"
 thesia-common = { path = "../../../crates/common" }
-thesia-core = { path = "../../../crates/core", features = ["desktop-blas"] }
+thesia-core = { path = "../../../crates/core", features = ["system-blas"] }
 tokio = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]

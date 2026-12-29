@@ -28,7 +28,8 @@ root. Both apps build the shared WASM module automatically.
 Select either configuration in **Run and Debug** and press **F5**. Each runs
 the corresponding development command. Use `npm run build` to build both apps
 locally. Desktop and extension builds run separately so Cargo can resolve each
-app's BLAS features independently.
+app's BLAS features independently. Both apps use Accelerate on macOS and
+OpenBLAS on Windows and Linux for Mel spectrogram matrix multiplication.
 
 ### Desktop app
 
@@ -45,6 +46,11 @@ playback and file associations for opening audio files from the file manager.
 
 ### VS Code extension
 
+Local builds and VSIX packages use the same native addon. On Windows x64,
+install `openblas:x64-windows-static-md` through vcpkg. On Linux x64, install
+a C build toolchain to compile OpenBLAS. Both targets link OpenBLAS statically,
+so extension users do not need to install it. macOS provides Accelerate.
+
 `dev:vscode` builds the local extension host, Webview and native addon.
 F5 runs this build before starting the Extension Development Host. Select audio
 files in Explorer and choose **Open in Thesia**. Relaunch after changing the
@@ -60,8 +66,7 @@ time and extension host memory usage.
 `npm run package:vscode` builds a VSIX for the host OS and CPU. It writes
 `dist/thesia-<target>.vsix`. Choose the package that matches the machine running
 the extension host. For Remote SSH, install that package in the SSH workspace
-using **Extensions: Install from VSIX…**. Linux x64 requires a C build toolchain
-to link OpenBLAS statically.
+using **Extensions: Install from VSIX…**.
 
 ### Checks and release artifacts
 
