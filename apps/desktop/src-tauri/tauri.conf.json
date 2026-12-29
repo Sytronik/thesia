@@ -7,7 +7,10 @@
     "beforeDevCommand": "npm --prefix ../.. run build:wasm && npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm --prefix ../.. run build:wasm && npm run build",
-    "frontendDist": "../dist"
+    "frontendDist": "../dist",
+    "windows": {
+      "staticVCRuntime": true
+    }
   },
   "app": {
     "windows": [
