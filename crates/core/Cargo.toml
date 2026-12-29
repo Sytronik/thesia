@@ -16,7 +16,7 @@ fast_image_resize = "6.0.0"
 identity-hash = "0.1.0"
 itertools = { workspace = true }
 log = "0.4"
-ndarray = { workspace = true, features = ["approx", "rayon"] }
+ndarray = { workspace = true, features = ["rayon"] }
 ndarray-stats = "0.7.0"
 num-traits = { workspace = true }
 parking_lot = { workspace = true }

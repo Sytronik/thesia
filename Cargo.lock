@@ -94,15 +94,6 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "approx"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cab112f0a86d568ea0e627cc1d6be74a1e9cd55214684db5561995f6dad897c6"
-dependencies = [
- "num-traits",
-]
-
-[[package]]
-name = "approx"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28ac12ddbd5e72509982e9f80db596a54bbf212bf464cfffd33a91c19f210c49"
@@ -2598,7 +2589,6 @@ version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "520080814a7a6b4a6e9070823bb24b4531daac8c4627e08ba5de8c5ef2f2752d"
 dependencies = [
- "approx 0.5.1",
  "cblas-sys",
  "libc",
  "matrixmultiply",
@@ -4983,7 +4973,7 @@ dependencies = [
 name = "thesia-common"
 version = "0.1.0"
 dependencies = [
- "approx 0.7.2",
+ "approx",
  "itertools 0.16.0",
  "ndarray",
  "num-traits",
@@ -4995,7 +4985,7 @@ name = "thesia-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "approx 0.7.2",
+ "approx",
  "blas-src",
  "dunce",
  "ebur128",
@@ -5036,7 +5026,7 @@ dependencies = [
 name = "thesia-wasm-module"
 version = "0.1.0"
 dependencies = [
- "approx 0.7.2",
+ "approx",
  "chrono",
  "num-traits",
  "serde-wasm-bindgen",
