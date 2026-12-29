@@ -54,7 +54,7 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(all(any(windows, unix), target_arch = "x86_64", not(target_env = "musl")))'.dependencies]
-mimalloc = "0.1.48"
+mimalloc = "3.7.3"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-window-state = "2"
