@@ -215,7 +215,10 @@ async function exercise(driver, resize, playAudio = true) {
   await range.click();
   await range.sendKeys(Key.SPACE);
   assert.equal((await driver.findElements(By.css(playAudio ? pause : play))).length, 1);
-  await driver.executeScript((input) => input.select(), range);
+  // Clear in place. WebDriver can move the caret when sending keys, and blur commits the edit.
+  await driver.executeScript((input) => {
+    input.value = "";
+  }, range);
   await range.sendKeys("80", Key.ENTER);
   // The text field updates the slider immediately. Wait for React to receive
   // the host's effective setting as well before sending the next edits.

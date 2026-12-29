@@ -39,7 +39,9 @@ async function test() {
       return waitForWorkbench.call(this, timeout, check);
     };
   }
-  const status = await tester.runTests(join(__dirname, "webview.cjs"), {
+  // ExTester treats backslashes in its glob pattern as escapes on Windows.
+  const suite = join(__dirname, "webview.cjs").replaceAll("\\", "/");
+  const status = await tester.runTests(suite, {
     vscodeVersion,
     resources: [process.env.THESIA_AUDIO],
     locale: "en",
