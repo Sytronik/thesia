@@ -47,3 +47,7 @@ codegen-units = 1
 lto = true
 panic = "abort"
 strip = "symbols"
+
+[profile.release.package.thesia-wasm-module]
+# Keep target_features until wasm-bindgen generates the JS bindings.
+strip = false
