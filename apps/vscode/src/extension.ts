@@ -664,7 +664,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const { globalState, workspaceState } = context;
   await migrateUserSettings(globalState, workspaceState);
   const settingsStore = globalUserSettings(globalState);
-  const tabs = new Map<number, ThesiaPanel>();
+  let tabs = new Map<number, ThesiaPanel>();
   const logError = (error: unknown) => output.appendLine(errorText(error));
 
   // VS Code restores the layout, but only deserializes a panel when it becomes
@@ -710,7 +710,9 @@ export async function activate(context: vscode.ExtensionContext) {
       workspaceState,
       key,
     );
-    tabs.set(number, editor);
+    // Restoring an inactive group must not count as using that tab.
+    if (panel.active) tabs.set(number, editor);
+    else tabs = new Map([[number, editor], ...tabs]);
     panel.onDidChangeViewState(() => {
       if (!panel.active || !tabs.has(number)) return;
       // Keep the most recently active tab last, even when a file editor takes focus.

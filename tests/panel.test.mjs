@@ -178,6 +178,51 @@ async function openPanel(t, execute, globalState) {
 }
 
 const track = JSON.stringify({ channels: 1, sampleRate: 48000, durationSec: 2 });
+
+test("Open With prefers the active restored panel even if another group restores last", async (t) => {
+  const revealed = [];
+  const subscriptions = [];
+  let serializer, provider;
+  const { activate } = await loadModule("apps/vscode/src/extension.ts", {
+    "@thesia/viewer/api/settings": settings,
+    "@thesia/vscode-protocol": protocol,
+    "node:fs": { readFileSync: () => "" },
+    vscode: {
+      commands: { registerCommand() {} },
+      Uri: { joinPath: () => ({ fsPath: "index.html" }) },
+      window: {
+        createOutputChannel: () => ({ appendLine() {} }),
+        tabGroups: { all: [], onDidChangeTabs() {} },
+        registerWebviewPanelSerializer(_, handler) {
+          serializer = handler;
+        },
+        registerCustomEditorProvider(_, handler) {
+          provider = handler;
+        },
+      },
+    },
+  });
+  const state = { get() {}, keys: () => [], async update() {} };
+  await activate({ subscriptions, globalState: state, workspaceState: state });
+  t.after(() => {
+    for (const subscription of subscriptions) subscription?.dispose?.();
+  });
+  for (const number of [1, 2]) {
+    await serializer.deserializeWebviewPanel({
+      title: `Thesia ${number}`,
+      active: number === 1,
+      visible: true,
+      onDidDispose() {},
+      onDidChangeViewState() {},
+      webview: { onDidReceiveMessage() {} },
+      reveal: () => revealed.push(number),
+    });
+  }
+  provider.resolveCustomEditor({ uri: new URL("file:///new.wav") }, { dispose() {} });
+  await tick();
+  assert.deepEqual(revealed, [1]);
+});
+
 test("closing a tab clears its files, but shutting down the workspace keeps them", async (t) => {
   const closed = await openPanel(t, () => track);
   assert.deepEqual(closed.session().uris, ["file:///a.wav"]);
