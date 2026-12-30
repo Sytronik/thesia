@@ -22,8 +22,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
-          rust-workspaces: . -> target/vscode
-      - run: cargo clippy --locked -p thesia-napi --target-dir target/vscode
+          target-dir: target/vscode
+      - run: cargo clippy --locked -p thesia-napi
       - run: npm run build:vscode
         if: runner.os == 'Linux'
       - run: npm run test:vscode

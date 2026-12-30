@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
-          rust-workspaces: . -> target/vscode
+          target-dir: target/vscode
       - run: npm run build:wasm
       - run: npm run build:addon
       - run: node tests/ui/webgl/run.mjs
