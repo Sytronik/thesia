@@ -515,7 +515,7 @@ fn build_sample_stream<T: SizedSample>(
     convert: impl Fn(f32) -> T + Send + 'static,
 ) -> Result<Stream, cpal::Error> {
     let n_out_channels = config.channels as usize;
-    let sample_rate = config.sample_rate;
+    let sr = config.sample_rate;
     let shared_for_error = Arc::clone(shared);
     let err_fn = move |err: cpal::Error| {
         log::error!("audio stream error: {}", err);
@@ -530,7 +530,7 @@ fn build_sample_stream<T: SizedSample>(
             fill_output(
                 data,
                 n_out_channels,
-                sample_rate,
+                sr,
                 &shared,
                 &mut render_state,
                 &convert,
@@ -543,12 +543,13 @@ fn build_sample_stream<T: SizedSample>(
 
 fn build_output_stream(
     shared: &Arc<SharedPlayback>,
-    requested_sr: Option<u32>,
+    requested_sample_rate: Option<u32>,
 ) -> Result<OutputStreamState, String> {
     let device = default_output_device()?;
     let device_identity = device_identity(&device)?;
 
-    let (config, sample_format, selected_sr) = choose_stream_config(&device, requested_sr)?;
+    let (config, sample_format, selected_sr) =
+        choose_stream_config(&device, requested_sample_rate)?;
     let n_out_channels = config.channels as usize;
 
     let stream = match sample_format {
@@ -597,11 +598,11 @@ fn build_output_stream(
 
 pub(super) fn rebuild_stream(
     shared: &Arc<SharedPlayback>,
-    requested_sr: Option<u32>,
+    requested_sample_rate: Option<u32>,
     stream_state: &mut Option<OutputStreamState>,
     current_error: &mut String,
 ) -> bool {
-    match build_output_stream(shared, requested_sr) {
+    match build_output_stream(shared, requested_sample_rate) {
         Ok(new_stream_state) => {
             *stream_state = Some(new_stream_state);
             set_error(current_error, None)

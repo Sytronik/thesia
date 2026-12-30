@@ -166,11 +166,11 @@ async fn mutate_tracks(job: impl FnOnce() -> TrackListChange + Send + 'static) -
         } else {
             Default::default()
         };
-        let rate = tracks.max_sr();
+        let sr = tracks.max_sample_rate();
         drop(tracks);
         if names_changed || !change.updated.is_empty() {
             player::send_from_worker(PlayerCommand::TracksChanged {
-                sample_rate: rate,
+                sample_rate: sr,
                 changed_ids: playback_changed_ids(&change),
             });
         }

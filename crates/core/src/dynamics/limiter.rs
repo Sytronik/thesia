@@ -56,19 +56,25 @@ pub struct PerfectLimiter {
 }
 
 impl PerfectLimiter {
-    pub fn new(sr: u32, threshold: f64, attack_ms: f64, hold_ms: f64, release_ms: f64) -> Self {
+    pub fn new(
+        sample_rate: u32,
+        threshold: f64,
+        attack_ms: f64,
+        hold_ms: f64,
+        release_ms: f64,
+    ) -> Self {
         debug_assert!(threshold > f32::EPSILON as f64);
         debug_assert!(attack_ms >= 0.);
         debug_assert!(hold_ms >= 0.);
         debug_assert!(release_ms >= 0.);
-        let ms_to_samples = |x: f64| x * sr as f64 / 1000.;
+        let ms_to_samples = |x: f64| x * sample_rate as f64 / 1000.;
         let attack = ms_to_samples(attack_ms).round() as usize;
         let mut smoother = BoxStackFilter::with_n_layers(attack, 3);
         smoother.reset(1.);
         PerfectLimiter {
             threshold,
             attack,
-            peakhold: PeakHold::new(sr, attack_ms + hold_ms),
+            peakhold: PeakHold::new(sample_rate, attack_ms + hold_ms),
             release: ExponentialRelease::new(ms_to_samples(release_ms)),
             smoother,
             buffer: Array2::zeros((attack, 0)),
@@ -77,8 +83,8 @@ impl PerfectLimiter {
     }
 
     #[inline]
-    pub fn with_default(sr: u32) -> Self {
-        Self::new(sr, 1., 5., 15., 40.)
+    pub fn with_default(sample_rate: u32) -> Self {
+        Self::new(sample_rate, 1., 5., 15., 40.)
     }
 
     pub fn reset(&mut self, n_channels: usize) {
@@ -178,10 +184,10 @@ impl LimiterManager {
         LimiterManager(Default::default())
     }
 
-    pub fn get_or_insert(&mut self, sr: u32) -> &mut PerfectLimiter {
+    pub fn get_or_insert(&mut self, sample_rate: u32) -> &mut PerfectLimiter {
         self.0
-            .entry(sr)
-            .or_insert_with(|| PerfectLimiter::with_default(sr))
+            .entry(sample_rate)
+            .or_insert_with(|| PerfectLimiter::with_default(sample_rate))
     }
 }
 
@@ -196,8 +202,8 @@ mod tests {
         let (mut wavs, format_info) = open_audio_file(path).unwrap();
         let n_frames = wavs.ncols();
         assert_eq!(wavs.nrows(), 1);
-        assert_eq!(format_info.sr, 48_000);
-        let mut limiter = PerfectLimiter::new(format_info.sr, 1., 5., 15., 40.);
+        assert_eq!(format_info.sample_rate, 48_000);
+        let mut limiter = PerfectLimiter::new(format_info.sample_rate, 1., 5., 15., 40.);
         wavs *= 8.;
         let gain_seq = limiter.process_inplace(&mut wavs);
         assert_eq!(gain_seq.len(), n_frames);
@@ -211,7 +217,7 @@ mod tests {
 
         let spec = hound::WavSpec {
             channels: 1,
-            sample_rate: format_info.sr,
+            sample_rate: format_info.sample_rate,
             bits_per_sample: 32,
             sample_format: hound::SampleFormat::Float,
         };

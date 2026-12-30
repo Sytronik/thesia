@@ -25,7 +25,7 @@ type SrNfft = (u32, usize);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct SrWinNfft {
-    pub sr: u32,
+    pub sample_rate: u32,
     pub win_length: usize,
     pub n_fft: usize,
 }
@@ -76,31 +76,31 @@ impl SpecSetting {
     }
 
     #[inline]
-    pub fn win_length(&self, sr: u32) -> usize {
-        self.hop_length(sr) * self.t_overlap as usize
+    pub fn win_length(&self, sample_rate: u32) -> usize {
+        self.hop_length(sample_rate) * self.t_overlap as usize
     }
 
     #[inline]
-    pub fn hop_length(&self, sr: u32) -> usize {
+    pub fn hop_length(&self, sample_rate: u32) -> usize {
         let max_hop_length = self.max_win_length() / self.t_overlap as usize;
-        let requested = (self.win_length_float(sr) / self.t_overlap as f64).round();
+        let requested = (self.win_length_float(sample_rate) / self.t_overlap as f64).round();
         (requested as usize).clamp(1, max_hop_length)
     }
 
     #[inline]
-    pub fn framing_params(&self, sr: u32) -> FramingParams {
-        let hop_length = self.hop_length(sr);
+    pub fn framing_params(&self, sample_rate: u32) -> FramingParams {
+        let hop_length = self.hop_length(sample_rate);
         let win_length = self.win_length_from_hop_length(hop_length);
         let n_fft = self.n_fft_from_win_length(win_length);
         (hop_length, win_length, n_fft)
     }
 
     #[inline]
-    pub fn sr_win_nfft(&self, sr: u32) -> SrWinNfft {
-        let win_length = self.win_length(sr);
+    pub fn sr_win_nfft(&self, sample_rate: u32) -> SrWinNfft {
+        let win_length = self.win_length(sample_rate);
         let n_fft = self.n_fft_from_win_length(win_length);
         SrWinNfft {
-            sr,
+            sample_rate,
             win_length,
             n_fft,
         }
@@ -112,8 +112,8 @@ impl SpecSetting {
     }
 
     #[inline]
-    fn win_length_float(&self, sr: u32) -> f64 {
-        self.win_ms * sr as f64 / 1000.
+    fn win_length_float(&self, sample_rate: u32) -> f64 {
+        self.win_ms * sample_rate as f64 / 1000.
     }
 
     #[inline]
@@ -161,9 +161,9 @@ impl SpectrogramAnalyzer {
             let new_mel_fbs: Vec<_> = params
                 .par_iter()
                 .filter_map(|param| {
-                    let k = (param.sr, param.n_fft);
+                    let k = (param.sample_rate, param.n_fft);
                     if !self.mel_fbs.contains_key(&k) {
-                        let v = mel::default_mel_filterbanks(param.sr, param.n_fft);
+                        let v = mel::default_mel_filterbanks(param.sample_rate, param.n_fft);
                         Some((k, v))
                     } else {
                         None
@@ -197,7 +197,7 @@ impl SpectrogramAnalyzer {
             self.mel_fbs.retain(|&(sr, n_fft), _| {
                 params
                     .iter()
-                    .any(|param| sr == param.sr && n_fft == param.n_fft)
+                    .any(|param| sr == param.sample_rate && n_fft == param.n_fft)
             });
             if self.mel_fbs.capacity() > 2 * self.mel_fbs.len() {
                 self.mel_fbs.shrink_to(1);
@@ -211,11 +211,11 @@ impl SpectrogramAnalyzer {
     pub fn analyze(
         &self,
         wav: &ArrayRef1<f32>,
-        sr: u32,
+        sample_rate: u32,
         setting: &SpecSetting,
         parallel: bool,
     ) -> Array2<f32> {
-        let (hop_length, win_length, n_fft) = setting.framing_params(sr);
+        let (hop_length, win_length, n_fft) = setting.framing_params(sample_rate);
         let window = self.window(win_length, n_fft);
         let fft_module = self.fft_module(n_fft);
         let stft = perform_stft(
@@ -228,7 +228,7 @@ impl SpectrogramAnalyzer {
                 linspec
             }
             FreqScale::Mel => {
-                let mut melspec = linspec.dot(&self.mel_filterbanks(sr, n_fft));
+                let mut melspec = linspec.dot(&self.mel_filterbanks(sample_rate, n_fft));
                 melspec.dB_from_amp_inplace_default();
                 melspec
             }
@@ -262,14 +262,14 @@ impl SpectrogramAnalyzer {
         )
     }
 
-    fn mel_filterbanks(&'_ self, sr: u32, n_fft: usize) -> CowArray<'_, f32, Ix2> {
-        self.mel_fbs.get(&(sr, n_fft)).map_or_else(
+    fn mel_filterbanks(&'_ self, sample_rate: u32, n_fft: usize) -> CowArray<'_, f32, Ix2> {
+        self.mel_fbs.get(&(sample_rate, n_fft)).map_or_else(
             || {
                 eprintln!(
                     "AnalysisParamManager hasn't prepare a mel filterbank for ({}, {})!",
-                    sr, n_fft
+                    sample_rate, n_fft
                 );
-                mel::default_mel_filterbanks(sr, n_fft).into()
+                mel::default_mel_filterbanks(sample_rate, n_fft).into()
             },
             |a| a.view().into(),
         )
@@ -324,9 +324,9 @@ mod tests {
         };
         setting.validate().unwrap();
 
-        for sr in [8_000, 48_000, 192_000] {
-            let (hop, window, fft) = setting.framing_params(sr);
-            let cached = setting.sr_win_nfft(sr);
+        for sample_rate in [8_000, 48_000, 192_000] {
+            let (hop, window, fft) = setting.framing_params(sample_rate);
+            let cached = setting.sr_win_nfft(sample_rate);
             assert_eq!(window, hop * 3);
             assert_eq!(window, cached.win_length);
             assert_eq!(fft, cached.n_fft);

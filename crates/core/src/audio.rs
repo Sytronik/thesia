@@ -23,20 +23,20 @@ use super::dynamics::{
 #[derive(PartialEq, Clone)]
 pub struct Audio {
     wavs: Array2<f32>,
-    pub sr: u32,
+    pub sample_rate: u32,
     pub stats: AudioStats,
     guard_clip_result: GuardClippingResult<Ix2>,
     guard_clip_stats: Array1<GuardClippingStats>,
 }
 
 impl Audio {
-    pub fn new(wavs: Array2<f32>, sr: u32, stat_calculator: &mut StatCalculator) -> Self {
+    pub fn new(wavs: Array2<f32>, sample_rate: u32, stat_calculator: &mut StatCalculator) -> Self {
         let stats = stat_calculator.calc(wavs.view());
         let guard_clip_result = GuardClippingResult::GlobalGain((1., wavs.raw_dim()));
         let guard_clip_stats = Array1::default(wavs.shape()[0]);
         Self {
             wavs,
-            sr,
+            sample_rate,
             stats,
             guard_clip_result,
             guard_clip_stats,
@@ -122,7 +122,7 @@ impl Audio {
 
     #[inline]
     pub fn sec(&self) -> f64 {
-        self.wavs.shape()[1] as f64 / self.sr as f64
+        self.wavs.shape()[1] as f64 / self.sample_rate as f64
     }
 
     fn update_stats(&mut self, stat_calculator: &mut StatCalculator) {
@@ -167,7 +167,7 @@ impl GuardClipping<Ix2> for Audio {
         let gain_shape = (1, self.wavs.shape()[1]);
         let gain_seq = if peak > 1. {
             let gain_seq = LIMITER_MANAGER.with_borrow_mut(|manager| {
-                let limiter = manager.get_or_insert(self.sr);
+                let limiter = manager.get_or_insert(self.sample_rate);
                 limiter.process_inplace(&mut self.wavs)
             });
             gain_seq.into_shape_with_order(gain_shape).unwrap()
@@ -196,7 +196,7 @@ impl Audio {
 #[serde(rename_all = "camelCase")]
 pub struct AudioFormatInfo {
     pub name: String,
-    pub sr: u32,
+    pub sample_rate: u32,
     pub bit_depth: String,
     pub bitrate: String,
 }
@@ -206,7 +206,7 @@ impl AudioFormatInfo {
         format_name: &str,
         codec_name: &str,
         codec_params: &AudioCodecParameters,
-        found_sr: u32,
+        found_sample_rate: u32,
         found_sample_format: &str,
         n_packet_bytes: usize,
         decoded_wav_len: usize,
@@ -220,7 +220,7 @@ impl AudioFormatInfo {
         if codec_name == "alac" {
             return Self {
                 name,
-                sr: found_sr,
+                sample_rate: found_sample_rate,
                 bit_depth: found_sample_format.into(),
                 bitrate: "".into(),
             };
@@ -228,7 +228,7 @@ impl AudioFormatInfo {
         if name.starts_with("wav") {
             return Self {
                 name,
-                sr: found_sr,
+                sample_rate: found_sample_rate,
                 ..Default::default()
             };
         }
@@ -240,18 +240,20 @@ impl AudioFormatInfo {
             (Some(sample_format), _, _) => (format!("{:?}", sample_format), "".into()),
             (None, Some(bits_per_sample), _) => (format!("{} bit", bits_per_sample), "".into()),
             (None, None, Some(bits_per_coded_sample)) => {
-                let kbps = (bits_per_coded_sample as usize * found_sr as usize) as f64 / 1000.0;
+                let kbps =
+                    (bits_per_coded_sample as usize * found_sample_rate as usize) as f64 / 1000.0;
                 ("".into(), format!("{} kbps", kbps.round() as usize))
             }
             (None, None, None) => {
-                let kbps =
-                    (n_packet_bytes * 8) as f64 * found_sr as f64 / decoded_wav_len as f64 / 1000.;
+                let kbps = (n_packet_bytes * 8) as f64 * found_sample_rate as f64
+                    / decoded_wav_len as f64
+                    / 1000.;
                 ("".into(), format!("{} kbps", kbps.round() as usize))
             }
         };
         Self {
             name,
-            sr: found_sr,
+            sample_rate: found_sample_rate,
             bit_depth,
             bitrate,
         }
@@ -456,7 +458,7 @@ mod tests {
     ) -> Audio {
         Audio {
             wavs,
-            sr: 1000,
+            sample_rate: 1000,
             stats: test_stats(),
             guard_clip_result,
             guard_clip_stats,
@@ -472,13 +474,13 @@ mod tests {
         let format_infos = [
             AudioFormatInfo {
                 name: "wav - pcm_s16le".into(),
-                sr: 48000,
+                sample_rate: 48000,
                 bit_depth: "".into(),
                 bitrate: "".into(),
             },
             AudioFormatInfo {
                 name: "wav - pcm_s16le".into(),
-                sr: 48000,
+                sample_rate: 48000,
                 bit_depth: "".into(),
                 bitrate: "".into(),
             },

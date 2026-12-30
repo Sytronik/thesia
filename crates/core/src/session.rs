@@ -75,9 +75,10 @@ impl MultiTrackSession {
             .collect();
         let mut analysis_changed = false;
         if !added.is_empty() || !removed_ids.is_empty() || !reload.changed_ids.is_empty() {
-            let before = (analyzer.min_dB, analyzer.max_dB, analyzer.max_sr);
+            let before = (analyzer.min_dB, analyzer.max_dB, analyzer.max_sample_rate);
             analyzer.apply_track_list_changes(tracks);
-            analysis_changed = before != (analyzer.min_dB, analyzer.max_dB, analyzer.max_sr);
+            analysis_changed =
+                before != (analyzer.min_dB, analyzer.max_dB, analyzer.max_sample_rate);
             let mut changed = added.clone();
             changed.extend_from_slice(&reload.changed_ids);
             self.tiles
@@ -122,7 +123,7 @@ impl MultiTrackSession {
                     Some(tiles.metadata(
                         id,
                         wav.as_slice().unwrap(),
-                        track.sr(),
+                        track.sample_rate(),
                         track.sec(),
                         clipped,
                         shape,
@@ -147,7 +148,7 @@ impl MultiTrackSession {
             .get(id)
             .ok_or_else(|| anyhow::anyhow!("Track {id} does not exist"))?;
         let n_bytes_per_frame = track.n_ch() * size_of::<f32>();
-        let n_frames = (track.sr() as usize)
+        let n_frames = (track.sample_rate() as usize)
             .min(MAX_BYTES / n_bytes_per_frame)
             .min(track.channel(0).len().saturating_sub(i_start_frame));
         if n_frames == 0 {

@@ -44,13 +44,13 @@ impl AudioStats {
 pub struct StatCalculator(EbuR128);
 
 impl StatCalculator {
-    pub fn new(n_channels: u32, sr: u32) -> Self {
-        let loudness_analyzer = EbuR128::new(n_channels, sr, LoudnessMode::all()).unwrap();
+    pub fn new(n_channels: u32, sample_rate: u32) -> Self {
+        let loudness_analyzer = EbuR128::new(n_channels, sample_rate, LoudnessMode::all()).unwrap();
         StatCalculator(loudness_analyzer)
     }
 
-    pub fn change_parameters(&mut self, n_channels: u32, sr: u32) {
-        self.0.change_parameters(n_channels, sr).unwrap();
+    pub fn change_parameters(&mut self, n_channels: u32, sample_rate: u32) {
+        self.0.change_parameters(n_channels, sample_rate).unwrap();
     }
 
     pub fn calc(&mut self, wavs: ArrayView2<f32>) -> AudioStats {

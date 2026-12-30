@@ -64,14 +64,18 @@ pub async fn send(msg: PlayerCommand) {
 fn main_loop(mut msg_rx: mpsc::Receiver<PlayerCommand>, app: AppHandle) {
     let shared = Arc::new(SharedPlayback::default());
 
-    let mut requested_sr: Option<u32> = None;
+    let mut requested_sample_rate: Option<u32> = None;
     let mut stream_state: Option<OutputStreamState> = None;
     let mut current_error = String::new();
     let mut state_emitter = StateEmitter::default();
     let mut last_device_check = Instant::now();
 
-    let mut should_emit =
-        rebuild_stream(&shared, requested_sr, &mut stream_state, &mut current_error);
+    let mut should_emit = rebuild_stream(
+        &shared,
+        requested_sample_rate,
+        &mut stream_state,
+        &mut current_error,
+    );
 
     loop {
         loop {
@@ -80,26 +84,26 @@ fn main_loop(mut msg_rx: mpsc::Receiver<PlayerCommand>, app: AppHandle) {
                     PlayerCommand::Initialize => {
                         should_emit |= rebuild_stream(
                             &shared,
-                            requested_sr,
+                            requested_sample_rate,
                             &mut stream_state,
                             &mut current_error,
                         );
                     }
                     PlayerCommand::TracksChanged {
-                        sample_rate: sr,
+                        sample_rate,
                         changed_ids,
                     } => {
-                        let new_requested_sr = (sr != 0).then_some(sr);
-                        if new_requested_sr != requested_sr || stream_state.is_none() {
-                            requested_sr = new_requested_sr;
+                        let new_requested_sr = (sample_rate != 0).then_some(sample_rate);
+                        if new_requested_sr != requested_sample_rate || stream_state.is_none() {
+                            requested_sample_rate = new_requested_sr;
                             should_emit |= rebuild_stream(
                                 &shared,
-                                requested_sr,
+                                requested_sample_rate,
                                 &mut stream_state,
                                 &mut current_error,
                             );
                         } else {
-                            info!("sr no change");
+                            info!("sample rate no change");
                         }
                         let (current, position, playing) = {
                             let playback = shared.data.lock();
@@ -156,8 +160,12 @@ fn main_loop(mut msg_rx: mpsc::Receiver<PlayerCommand>, app: AppHandle) {
 
         if let Some(stream_error) = shared.take_stream_error() {
             should_emit |= set_error(&mut current_error, Some(stream_error));
-            should_emit |=
-                rebuild_stream(&shared, requested_sr, &mut stream_state, &mut current_error);
+            should_emit |= rebuild_stream(
+                &shared,
+                requested_sample_rate,
+                &mut stream_state,
+                &mut current_error,
+            );
         }
 
         if last_device_check.elapsed() >= DEVICE_CHECK_INTERVAL {
@@ -172,7 +180,7 @@ fn main_loop(mut msg_rx: mpsc::Receiver<PlayerCommand>, app: AppHandle) {
                         );
                         should_emit |= rebuild_stream(
                             &shared,
-                            requested_sr,
+                            requested_sample_rate,
                             &mut stream_state,
                             &mut current_error,
                         );
@@ -185,8 +193,12 @@ fn main_loop(mut msg_rx: mpsc::Receiver<PlayerCommand>, app: AppHandle) {
                     }
                 }
             } else {
-                should_emit |=
-                    rebuild_stream(&shared, requested_sr, &mut stream_state, &mut current_error);
+                should_emit |= rebuild_stream(
+                    &shared,
+                    requested_sample_rate,
+                    &mut stream_state,
+                    &mut current_error,
+                );
             }
         }
 

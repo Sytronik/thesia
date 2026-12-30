@@ -354,7 +354,7 @@ where
     f64: AsPrimitive<A>,
     usize: AsPrimitive<A>,
 {
-    pub fn new(sr: u32, hold_ms: f64) -> Self {
+    pub fn new(sample_rate: u32, hold_ms: f64) -> Self {
         let mut out = PeakHold {
             buffer: Vec::new(),
             buf_mask: 0,
@@ -367,13 +367,13 @@ where
             working_max: A::neg_infinity(),
             middle_max: A::neg_infinity(),
         };
-        out.resize(sr, hold_ms);
+        out.resize(sample_rate, hold_ms);
         out
     }
 
-    pub fn resize(&mut self, sr: u32, hold_ms: f64) {
+    pub fn resize(&mut self, sample_rate: u32, hold_ms: f64) {
         debug_assert!(hold_ms > 0.);
-        let hold_length = (sr as f64 * hold_ms / 1000.).round() as usize;
+        let hold_length = (sample_rate as f64 * hold_ms / 1000.).round() as usize;
         let buf_length = hold_length.next_power_of_two();
         if buf_length > self.buffer.capacity() {
             self.buffer

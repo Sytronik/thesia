@@ -65,8 +65,13 @@ impl AudioTrack {
     }
     fn from_path(path: PathBuf, cancelled: impl Fn() -> bool) -> anyhow::Result<Self> {
         let (wavs, format_info) = open_audio_file_until(&path, cancelled)?;
-        let mut stat_calculator = StatCalculator::new(wavs.shape()[0] as u32, format_info.sr);
-        let original = Arc::new(Audio::new(wavs, format_info.sr, &mut stat_calculator));
+        let mut stat_calculator =
+            StatCalculator::new(wavs.shape()[0] as u32, format_info.sample_rate);
+        let original = Arc::new(Audio::new(
+            wavs,
+            format_info.sample_rate,
+            &mut stat_calculator,
+        ));
 
         let audio = Arc::clone(&original);
 
@@ -85,8 +90,12 @@ impl AudioTrack {
             return Ok(false);
         }
         self.stat_calculator
-            .change_parameters(wavs.shape()[0] as u32, format_info.sr);
-        let original = Arc::new(Audio::new(wavs, format_info.sr, &mut self.stat_calculator));
+            .change_parameters(wavs.shape()[0] as u32, format_info.sample_rate);
+        let original = Arc::new(Audio::new(
+            wavs,
+            format_info.sample_rate,
+            &mut self.stat_calculator,
+        ));
 
         self.format_info = format_info;
         self.original = original;
@@ -115,8 +124,8 @@ impl AudioTrack {
     }
 
     #[inline]
-    pub fn sr(&self) -> u32 {
-        self.audio.sr
+    pub fn sample_rate(&self) -> u32 {
+        self.audio.sample_rate
     }
 
     #[inline]
@@ -178,7 +187,7 @@ impl fmt::Debug for AudioTrack {
                 path: {},\n sr: {} Hz, n_ch: {}, length: {}, sec: {}\n\
             }}",
             self.path.to_str().unwrap_or("err on path-to-str"),
-            self.sr(),
+            self.sample_rate(),
             self.n_ch(),
             self.audio.len(),
             self.sec(),
@@ -223,7 +232,7 @@ impl TrackList {
         crate::TrackInfo {
             track_id,
             n_channels: track.n_ch(),
-            sample_rate: track.sr(),
+            sample_rate: track.sample_rate(),
             duration_sec: track.sec(),
             audio_revision: self.revisions[&track_id],
         }
@@ -447,9 +456,9 @@ impl TrackList {
     }
 
     #[inline]
-    pub fn max_sr(&self) -> u32 {
+    pub fn max_sample_rate(&self) -> u32 {
         iter_filtered!(self.tracks)
-            .map(|track| track.sr())
+            .map(|track| track.sample_rate())
             .max()
             .unwrap_or(0)
     }
@@ -461,7 +470,7 @@ impl TrackList {
         setting: &SpecSetting,
     ) -> TupleIntSet<SrWinNfft> {
         ids.iter()
-            .map(|&id| setting.sr_win_nfft(self[id].sr()))
+            .map(|&id| setting.sr_win_nfft(self[id].sample_rate()))
             .collect()
     }
 
@@ -573,7 +582,7 @@ mod tests {
         let sec_0 = tracklist[0].sec();
         let sec_2 = tracklist[2].sec();
         assert_abs_diff_eq!(tracklist.max_sec, sec_0.max(sec_2));
-        assert_eq!(tracklist.max_sr(), 24_000);
+        assert_eq!(tracklist.max_sample_rate(), 24_000);
 
         let (max_id, other_id) = if sec_0 >= sec_2 { (0, 2) } else { (2, 0) };
         let removed = tracklist.remove_tracks(&[max_id]);
@@ -582,13 +591,16 @@ mod tests {
         assert!(!tracklist.has(max_id));
         assert!(tracklist.has(other_id));
         assert_abs_diff_eq!(tracklist.max_sec, tracklist[other_id].sec());
-        assert_eq!(tracklist.max_sr(), tracklist[other_id].sr());
+        assert_eq!(
+            tracklist.max_sample_rate(),
+            tracklist[other_id].sample_rate()
+        );
 
         let removed = tracklist.remove_tracks(&[other_id]);
 
         assert_eq!(removed, vec![(other_id, 0)]);
         assert!(tracklist.is_empty());
         assert_abs_diff_eq!(tracklist.max_sec, 0.0);
-        assert_eq!(tracklist.max_sr(), 0);
+        assert_eq!(tracklist.max_sample_rate(), 0);
     }
 }

@@ -14,7 +14,7 @@ use crate::{
 pub struct MultiTrackAnalyzer {
     pub max_dB: f32,
     pub min_dB: f32,
-    pub max_sr: u32,
+    pub max_sample_rate: u32,
     pub spec_imgs: IdChMap<Array2<u16>>,
     pub setting: SpecSetting,
     pub dB_range: f32,
@@ -29,7 +29,7 @@ impl MultiTrackAnalyzer {
         MultiTrackAnalyzer {
             max_dB: -f32::INFINITY,
             min_dB: f32::INFINITY,
-            max_sr: 0,
+            max_sample_rate: 0,
             spec_imgs: IdChMap::with_capacity_and_hasher(2, Default::default()),
             setting: Default::default(),
             dB_range: 100.,
@@ -91,7 +91,7 @@ impl MultiTrackAnalyzer {
 
     pub fn apply_track_list_changes(&mut self, tracklist: &TrackList) -> (IntSet<usize>, u32) {
         let set = self.update_spec_imgs(tracklist, false);
-        (set, self.max_sr)
+        (set, self.max_sample_rate)
     }
 
     pub(crate) fn configure(
@@ -151,7 +151,7 @@ impl MultiTrackAnalyzer {
                 let track = &tracklist[id];
                 let spec = self.spec_analyzer.analyze(
                     &track.channel(i_ch),
-                    track.sr(),
+                    track.sample_rate(),
                     &self.setting,
                     parallel,
                 );
@@ -184,9 +184,9 @@ impl MultiTrackAnalyzer {
             need_update_all = true;
         }
 
-        let max_sr = tracklist.max_sr();
-        if self.max_sr != max_sr {
-            self.max_sr = max_sr;
+        let max_sr = tracklist.max_sample_rate();
+        if self.max_sample_rate != max_sr {
+            self.max_sample_rate = max_sr;
             need_update_all = true;
         }
         let ids_need_update: IntSet<usize> = if need_update_all {
@@ -202,9 +202,9 @@ impl MultiTrackAnalyzer {
                 .par_iter()
                 .filter(|((id, _), _)| ids_need_update.contains(id))
                 .map(|(&(id, i_ch), spec)| {
-                    let sr = tracklist[id].sr();
+                    let sr = tracklist[id].sample_rate();
                     let i_freq_range = self.setting.freq_scale.hz_range_to_idx(
-                        (0., self.max_sr as f32 / 2.),
+                        (0., self.max_sample_rate as f32 / 2.),
                         sr,
                         spec.shape()[1],
                     );

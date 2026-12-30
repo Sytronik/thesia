@@ -42,7 +42,7 @@ fn nearest_sample_rate(range: &SupportedStreamConfigRange, target: u32) -> u32 {
 
 pub(super) fn choose_stream_config(
     device: &Device,
-    requested_sr: Option<u32>,
+    requested_sample_rate: Option<u32>,
 ) -> Result<(StreamConfig, SampleFormat, u32), String> {
     let default_config = device
         .default_output_config()
@@ -50,12 +50,12 @@ pub(super) fn choose_stream_config(
     let default_format = default_config.sample_format();
     let n_default_channels = default_config.channels();
 
-    if requested_sr.is_none() {
+    if requested_sample_rate.is_none() {
         let config = default_config.config();
         return Ok((config, default_format, config.sample_rate));
     }
 
-    let target_sr = requested_sr.unwrap();
+    let target_sr = requested_sample_rate.unwrap();
     let ranges: Vec<_> = device
         .supported_output_configs()
         .map_err(|e| format!("Failed to query supported output configs: {}", e))?

@@ -202,7 +202,7 @@ pub(super) fn set_track(
                 id,
                 track.interleaved_samples(),
                 track.n_ch(),
-                track.sr(),
+                track.sample_rate(),
                 track.sec(),
             )
         })
@@ -210,13 +210,13 @@ pub(super) fn set_track(
 
     let mut playback = shared.data.lock();
     match loaded_track {
-        Some((track_id, samples, n_ch, sample_rate, max_sec)) => {
+        Some((track_id, samples, n_ch, sr, max_sec)) => {
             let start_sec = start_time_sec.clamp(0., max_sec.max(0.));
             playback.track_id = Some(track_id);
             playback.samples = samples;
             playback.n_input_channels = n_ch;
-            playback.sample_rate = sample_rate;
-            playback.position_frame = start_sec * sample_rate as f64;
+            playback.sample_rate = sr;
+            playback.position_frame = start_sec * sr as f64;
             playback.cursor_version = playback.cursor_version.wrapping_add(1);
             playback.is_playing = is_playing;
             log::info!("set track {}", track_id);
