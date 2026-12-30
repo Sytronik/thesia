@@ -183,31 +183,31 @@ describe("Installed native VSIX", function () {
       await open("other", "mono.wav");
       await driver.wait(() => lastRowVisible(), 10000, "Reopening must reveal the selected track");
       await leave();
-      await (await fileMenu("stereo.wav")).select("Open in New Thesia Tab");
-      await enter();
-      await waitForTracks(driver, [stereo48]);
-      await leave();
-      await runCommand("View: Move Editor into Right Group");
-      const firstTab = By.css('.editor-group-container.inactive .tab[aria-label^="Thesia 1"]');
-      await driver.wait(until.elementLocated(firstTab), 15000).click();
+      // Open settings while there is only one group. Moving a webview can
+      // take focus back before a subsequent command opens settings.
       await runCommand("Preferences: Open User Settings (JSON)");
       const activeSettings = By.css(
         '.editor-group-container.active .tab.active[aria-label^="settings.json"]',
       );
       await driver.wait(until.elementLocated(activeSettings), 15000);
+      await (await fileMenu("stereo.wav")).select("Open in New Thesia Tab");
+      await enter();
+      await waitForTracks(driver, [stereo48]);
+      await leave();
+      await runCommand("View: Move Editor into Right Group");
+      // The restored webview can take focus. Check the selected tab in
+      // each group independently of which group has keyboard focus.
+      const leftGroup = By.css(
+        '.editor-group-container:has(.tab[aria-label^="Thesia 1"]) .tab.active[aria-label^="settings.json"]',
+      );
+      const secondTab = By.css('.tab.active[aria-label^="Thesia 2"]');
+      await driver.wait(until.elementLocated(leftGroup), 15000);
+      await driver.wait(until.elementLocated(secondTab), 15000);
       const windowStart = () => driver.executeScript(() => performance.timeOrigin);
       const oldWindow = await windowStart();
       await runCommand("Developer: Reload Window");
       await driver.wait(async () => (await windowStart()) !== oldWindow, 30000);
-      await driver.wait(until.elementLocated(activeSettings), 60000);
-      await driver.wait(
-        until.elementLocated(By.css('.editor-group-container.active .tab[aria-label^="Thesia 1"]')),
-        15000,
-      );
-      // The tab can exist before VS Code restores its group's active editor.
-      const secondTab = By.css(
-        '.editor-group-container:not(.active) .tab.active[aria-label^="Thesia 2"]',
-      );
+      await driver.wait(until.elementLocated(leftGroup), 60000);
       await driver.wait(until.elementLocated(secondTab), 60000).click();
       await runCommand("View: Move Editor into Left Group");
       await enter();
