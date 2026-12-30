@@ -526,6 +526,27 @@ test("open tabs keep their blend while new tabs inherit merged window settings",
   assert.equal(c.snapshot().userSettings.dBRange, 80);
 });
 
+test("a panel retries failed preferences only when explicitly requested", async (t) => {
+  let saved;
+  const { send } = await openPanel(t, () => track, {
+    get: () => saved,
+    async update(_, value) {
+      saved = value;
+      if (value.blend === defaultUserSettings.blend) throw Error("write failed");
+    },
+  });
+  const edit = { kind: "updateUserSettings", dBRange: 70, specSetting: { tOverlap: 8 } };
+  await assert.rejects(send(edit), /write failed/);
+  await send({ kind: "updateUserSettings", blend: 0, specSetting: { fOverlap: 2 } });
+  assert.equal(saved.blend, 0);
+  assert.equal(saved.dBRange, defaultUserSettings.dBRange);
+  assert.equal(saved.specSetting.tOverlap, defaultUserSettings.specSetting.tOverlap);
+  assert.equal(saved.specSetting.fOverlap, 2);
+  await send(edit);
+  assert.equal(saved.dBRange, 70);
+  assert.equal(saved.specSetting.tOverlap, 8);
+});
+
 test("twenty blend inputs send one save, no snapshots and no addon configuration", async (t) => {
   const calls = [];
   const { send, posts, writes, snapshot, failSave } = await openPanel(t, (op) => {

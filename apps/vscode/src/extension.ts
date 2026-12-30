@@ -475,10 +475,14 @@ class ThesiaPanel implements vscode.Disposable {
       }
       this.#userSettings = effective;
       this.#publish();
-      const dirty = settingsDiff(this.#persisted, effective);
+      // The live panel can still contain unsaved edits. Persist this request
+      // and any adjustments made by the addon, including explicit retries.
+      const requested = mergeUserSettings(this.#persisted, request);
+      const next = mergeUserSettings(requested, settingsDiff(config, effective));
+      const dirty = settingsDiff(this.#persisted, next);
       if (Object.keys(dirty).length) {
         await this.settingsStore.update(dirty);
-        this.#persisted = effective;
+        this.#persisted = next;
       }
       return effective;
     }, affectsAudio);

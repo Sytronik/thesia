@@ -131,6 +131,32 @@ test("queued writes merge against the last success and recover from rejection", 
   assert.equal(queue.read().specSetting.tOverlap, 8);
 });
 
+test("optimistic Memento reads cannot publish a pending or rejected write", async () => {
+  const store = settings(defaultUserSettings);
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const queue = globalUserSettings({
+    get: (k) => structuredClone(store.get(k)),
+    async update(k, value) {
+      await store.update(k, value);
+      if (value.dBRange === 70) {
+        started.resolve();
+        await gate.promise;
+      }
+    },
+  });
+  const failed = assert.rejects(queue.update({ dBRange: 70 }), /write failed/);
+  await started.promise;
+  const during = queue.read();
+  gate.reject(Error("write failed"));
+  await failed;
+  assert.equal(during.dBRange, 100);
+  assert.equal(queue.read().dBRange, 100);
+  await queue.update({ blend: 0 });
+  assert.equal(store.get(key).dBRange, 100);
+  assert.equal(store.get(key).blend, 0);
+});
+
 test("new tabs read other windows' changes and writes refresh without a prior read", async () => {
   const store = settings(defaultUserSettings);
   const a = globalUserSettings(store);

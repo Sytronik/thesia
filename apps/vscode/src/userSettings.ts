@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import type { Memento } from "vscode";
 import type { UserSettings } from "@thesia/viewer/api/host";
 import type { UserSettingsPatch } from "@thesia/viewer/api/host";
 
 const settingsKey = "thesia.userSettings";
-type StoredUserSettings = UserSettings & { revision?: number };
+type StoredUserSettings = UserSettings & { revision?: number; writerId?: string };
 
 export const defaultUserSettings: UserSettings = {
   specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Mel" },
@@ -24,6 +25,7 @@ export function mergeUserSettings(current: UserSettings, patch: UserSettingsPatc
 }
 
 export function globalUserSettings(store: Memento) {
+  const writerId = randomUUID();
   let latest = store.get<StoredUserSettings>(settingsKey);
   let pending = Promise.resolve();
 
@@ -37,7 +39,10 @@ export function globalUserSettings(store: Memento) {
   }
 
   function readLatest() {
-    return remember(store.get<StoredUserSettings>(settingsKey));
+    // Memento exposes local writes before they settle, even after rejection.
+    // Only the successful update below can advance our own saved settings.
+    const value = store.get<StoredUserSettings>(settingsKey);
+    return value?.writerId === writerId ? latest : remember(value);
   }
 
   return {
@@ -48,6 +53,7 @@ export function globalUserSettings(store: Memento) {
         const next = {
           ...mergeUserSettings(current ?? defaultUserSettings, patch),
           revision: (current?.revision ?? 0) + 1,
+          writerId,
         };
         await store.update(settingsKey, next);
         remember(next);

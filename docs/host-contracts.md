@@ -99,6 +99,9 @@ their own settings. Each window serializes writes and merges patches (including
 partial `specSetting`) into the latest observed settings. Check global storage
 when opening a tab and before each write. Increment `revision` on each write
 and ignore older revisions, treating unversioned settings as revision zero.
+Use a per-window `writerId` to recognize local writes in Memento. Only accept
+those writes after storage succeeds. A failed edit stays in the open panel,
+but later unrelated changes must not save it. Explicit retries are allowed.
 Migrate the legacy workspace value only if global settings are
 absent, then clear the legacy key. Workspace `thesia.session` stores ordered URIs and timeline position for tab 1.
 Additional tabs use `thesia.session.<number>`. Drop temporary
