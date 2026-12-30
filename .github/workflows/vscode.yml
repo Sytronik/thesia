@@ -24,11 +24,9 @@ jobs:
         with:
           target-dir: target/vscode
       - run: cargo clippy --locked -p thesia-napi
-      - run: npm run build:vscode
-        if: runner.os == 'Linux'
+      - run: npm run package:vscode
       - run: npm run test:vscode
         if: runner.os == 'Linux'
-      - run: npm run package:vscode
       - name: Verify native VSIX contents
         shell: bash
         run: |
