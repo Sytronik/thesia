@@ -60,8 +60,15 @@ describe("Installed native VSIX", function () {
           if (
             (await item.getAttribute("aria-level")) === String(names.length) &&
             (await item.getLabel()) === names.at(-1)
-          )
-            return item.openContextMenu();
+          ) {
+            // VS Code can dismiss the first context menu while the workbench starts.
+            try {
+              return await item.openContextMenu();
+            } catch (err) {
+              if (err.name !== "TimeoutError") throw err;
+              return item.openContextMenu();
+            }
+          }
         }
         throw Error("Missing Explorer entry " + names.join("/"));
       };
@@ -192,17 +199,16 @@ describe("Installed native VSIX", function () {
       const oldWindow = await windowStart();
       await runCommand("Developer: Reload Window");
       await driver.wait(async () => (await windowStart()) !== oldWindow, 30000);
-      await driver.wait(until.elementLocated(By.css('.tab[aria-label^="Thesia 2"]')), 60000);
-      await driver.wait(until.elementLocated(activeSettings), 15000);
+      await driver.wait(until.elementLocated(activeSettings), 60000);
       await driver.wait(
         until.elementLocated(By.css('.editor-group-container.active .tab[aria-label^="Thesia 1"]')),
         15000,
       );
-      await driver
-        .findElement(
-          By.css('.editor-group-container:not(.active) .tab.active[aria-label^="Thesia 2"]'),
-        )
-        .click();
+      // The tab can exist before VS Code restores its group's active editor.
+      const secondTab = By.css(
+        '.editor-group-container:not(.active) .tab.active[aria-label^="Thesia 2"]',
+      );
+      await driver.wait(until.elementLocated(secondTab), 60000).click();
       await runCommand("View: Move Editor into Left Group");
       await enter();
       await waitForTracks(driver, [stereo48]);
