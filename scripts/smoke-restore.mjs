@@ -3,6 +3,7 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { mock } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compileFunction } from "node:vm";
 
@@ -18,12 +19,14 @@ const offline = join(directory, "offline.wav");
 const missing = join(directory, "missing.wav");
 const present = resolve("samples/1kHz_1sec_sr24kHz.wav");
 const uris = [offline, present, missing].map((path) => pathToFileURL(path).href);
+const position = { startSec: 0.25, zoom: 2, scrollTop: 10 };
 const state = new Map([
-  ["thesia.session", { uris }],
+  ["thesia.session", { uris, position }],
   ["thesia.session.2", { uris: [] }],
+  ["thesia.session.3", { uris, position }],
   ["thesia.session.other", true],
 ]);
-let receive, snapshot, reply, serializer, show, groupsChanged;
+let receive, snapshot, reply, serializer, show, groupsChanged, tabsChanged;
 class TabInputWebview {
   viewType = "mainThreadWebview-thesia.panel";
 }
@@ -82,7 +85,9 @@ const vscode = {
         groupsChanged = listener;
         return { dispose: () => (groupsChanged = undefined) };
       },
-      onDidChangeTabs() {},
+      onDidChangeTabs(listener) {
+        tabsChanged = listener;
+      },
     },
     async showQuickPick(items) {
       assert.equal(items.length, 1);
@@ -108,6 +113,7 @@ function send(request) {
 }
 
 try {
+  mock.timers.enable({ apis: ["setTimeout"] });
   const groups = vscode.window.tabGroups;
   const layout = groups.all;
   groups.all = [];
@@ -122,13 +128,29 @@ try {
     globalState: { get() {} },
   });
 
-  // Wait for the initial layout before discarding closed sessions.
-  assert.deepEqual(state.get("thesia.session"), { uris });
+  // The first group can arrive before the window containing Thesia.
+  groups.all = [layout[0]];
+  groupsChanged();
+  mock.timers.tick(750);
+  assert.deepEqual(state.get("thesia.session"), { uris, position });
   groups.all = layout;
   groupsChanged();
-  assert.equal(groupsChanged, undefined);
+  mock.timers.tick(500);
+  assert.deepEqual(state.get("thesia.session.2"), { uris: [] }, "layout still settling");
+  mock.timers.runAll();
+  mock.timers.reset();
   assert.equal(state.get("thesia.session.2"), undefined, "tab closed before activation");
   assert.equal(state.get("thesia.session.other"), true);
+
+  // Even a window arriving after cleanup can recover its background tab.
+  const lateTab = { label: "Thesia 3", input: new TabInputWebview() };
+  groups.all = [...layout, { isActive: false, viewColumn: 3, tabs: [lateTab] }];
+  groupsChanged();
+  assert.deepEqual(state.get("thesia.session.3"), { uris, position });
+  groups.all = layout;
+  tabsChanged({ closed: [lateTab] });
+  groupsChanged();
+  assert.equal(state.get("thesia.session.3"), undefined);
 
   // No focus changes on startup. Only an explicit picker action reveals the
   // restored background tab, which VS Code has not deserialized yet.
@@ -141,6 +163,7 @@ try {
   await serializer.deserializeWebviewPanel(panel);
   await send({ kind: "ready", colormap: [0, 0, 0, 255, 255, 255, 255, 255] });
   await opening.promise;
+  assert.deepEqual(snapshot.position, position);
   assert.deepEqual(errors, []);
   assert.deepEqual(
     snapshot.tracks.map((t) => t.channels),
@@ -196,6 +219,7 @@ try {
     48000,
   );
 } finally {
+  mock.timers.reset();
   disposers.forEach((dispose) => dispose());
   rmSync(directory, { recursive: true, force: true });
 }

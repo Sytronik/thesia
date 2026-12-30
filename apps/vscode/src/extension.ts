@@ -687,34 +687,50 @@ export async function activate(context: vscode.ExtensionContext) {
     return [...numbers];
   }
 
-  // Background tabs can close before the extension starts listening for closes.
-  const savedKeys = workspaceState
-    .keys()
-    .filter((key) => /^thesia\.session(?:\.[1-9]\d*)?$/.test(key));
-  function clearClosedSessions() {
-    const openKeys = new Set(openTabs().map(tabKey));
-    for (const key of savedKeys) {
-      if (!openKeys.has(key)) void workspaceState.update(key, undefined).then(undefined, logError);
-    }
+  // Groups and their tabs can arrive separately, even if some groups are
+  // already present at activation. Keep their IDs reserved for this run.
+  const unclaimed = new Map<string, WorkspaceSession>();
+  for (const key of workspaceState.keys()) {
+    if (!/^thesia\.session(?:\.[1-9]\d*)?$/.test(key)) continue;
+    const saved = workspaceState.get<WorkspaceSession>(key);
+    if (saved) unclaimed.set(key, saved);
   }
-  if (savedKeys.length) {
-    const groups = vscode.window.tabGroups;
-    if (groups.all.length) clearClosedSessions();
-    else {
-      // The initial tab model may arrive after activation.
-      const listener = groups.onDidChangeTabGroups(() => {
-        if (!groups.all.length) return;
-        listener.dispose();
-        clearClosedSessions();
-      });
-      context.subscriptions.push(listener);
-    }
+  let layoutSettled = false;
+  let cleanupTimer: NodeJS.Timeout | undefined;
+  function claimSession(number: number) {
+    const key = tabKey(number);
+    const saved = unclaimed.get(key);
+    if (!saved) return;
+    unclaimed.delete(key);
+    // There is no layout-complete event. A late window can still claim a
+    // session removed from workspace state after the quiet period.
+    if (layoutSettled) void workspaceState.update(key, saved).then(undefined, logError);
+    return saved;
+  }
+  function layoutChanged() {
+    if (!unclaimed.size) return;
+    for (const number of openTabs()) claimSession(number);
+    if (layoutSettled) return;
+    clearTimeout(cleanupTimer);
+    if (!unclaimed.size || !vscode.window.tabGroups.all.length) return;
+    cleanupTimer = setTimeout(() => {
+      layoutSettled = true;
+      for (const key of unclaimed.keys()) {
+        void workspaceState.update(key, undefined).then(undefined, logError);
+      }
+    }, 1000);
+  }
+  if (unclaimed.size) {
+    context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabGroups(layoutChanged), {
+      dispose: () => clearTimeout(cleanupTimer),
+    });
+    layoutChanged();
   }
 
   function createTab(uris: vscode.Uri[]) {
     const numbers = openTabs();
     let number = 1;
-    while (numbers.includes(number)) number++;
+    while (numbers.includes(number) || unclaimed.has(tabKey(number))) number++;
     const panel = vscode.window.createWebviewPanel(
       viewType,
       `Thesia ${number}`,
@@ -838,7 +854,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.window.registerWebviewPanelSerializer(viewType, {
       async deserializeWebviewPanel(panel) {
         const number = tabNumber(panel.title);
-        const saved = session(number);
+        const saved = claimSession(number) ?? session(number);
         // The webview must become visible to send ready and finish opening.
         void attachPanel(panel, number, [], saved).catch(logError);
         for (const uris of pending.get(number) ?? [])
@@ -850,9 +866,11 @@ export async function activate(context: vscode.ExtensionContext) {
       for (const tab of closed) {
         const number = panelNumber(tab);
         if (!number || tabs.has(number) || openTabs().includes(number)) continue;
+        unclaimed.delete(tabKey(number));
         pending.delete(number);
         void workspaceState.update(tabKey(number), undefined).then(undefined, logError);
       }
+      layoutChanged();
     }),
     vscode.window.registerCustomEditorProvider(viewType, {
       openCustomDocument(uri) {
