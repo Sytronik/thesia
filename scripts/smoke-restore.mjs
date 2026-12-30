@@ -18,8 +18,12 @@ const offline = join(directory, "offline.wav");
 const missing = join(directory, "missing.wav");
 const present = resolve("samples/1kHz_1sec_sr24kHz.wav");
 const uris = [offline, present, missing].map((path) => pathToFileURL(path).href);
-const state = new Map([["thesia.session", { uris }]]);
-let receive, snapshot, reply, serializer, show;
+const state = new Map([
+  ["thesia.session", { uris }],
+  ["thesia.session.2", { uris: [] }],
+  ["thesia.session.other", true],
+]);
+let receive, snapshot, reply, serializer, show, groupsChanged;
 class TabInputWebview {
   viewType = "mainThreadWebview-thesia.panel";
 }
@@ -74,6 +78,10 @@ const vscode = {
           tabs: [{ label: "other.ts" }, { label: panel.title, input: new TabInputWebview() }],
         },
       ],
+      onDidChangeTabGroups(listener) {
+        groupsChanged = listener;
+        return { dispose: () => (groupsChanged = undefined) };
+      },
       onDidChangeTabs() {},
     },
     async showQuickPick(items) {
@@ -100,6 +108,9 @@ function send(request) {
 }
 
 try {
+  const groups = vscode.window.tabGroups;
+  const layout = groups.all;
+  groups.all = [];
   await extension.exports.activate({
     subscriptions: [],
     extensionUri: { fsPath: resolve("apps/vscode") },
@@ -110,6 +121,14 @@ try {
     },
     globalState: { get() {} },
   });
+
+  // Wait for the initial layout before discarding closed sessions.
+  assert.deepEqual(state.get("thesia.session"), { uris });
+  groups.all = layout;
+  groupsChanged();
+  assert.equal(groupsChanged, undefined);
+  assert.equal(state.get("thesia.session.2"), undefined, "tab closed before activation");
+  assert.equal(state.get("thesia.session.other"), true);
 
   // No focus changes on startup. Only an explicit picker action reveals the
   // restored background tab, which VS Code has not deserialized yet.

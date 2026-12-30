@@ -683,6 +683,30 @@ export async function activate(context: vscode.ExtensionContext) {
     return [...numbers];
   }
 
+  // Background tabs can close before the extension starts listening for closes.
+  const savedKeys = workspaceState
+    .keys()
+    .filter((key) => /^thesia\.session(?:\.[1-9]\d*)?$/.test(key));
+  function clearClosedSessions() {
+    const openKeys = new Set(openTabs().map(tabKey));
+    for (const key of savedKeys) {
+      if (!openKeys.has(key)) void workspaceState.update(key, undefined).then(undefined, logError);
+    }
+  }
+  if (savedKeys.length) {
+    const groups = vscode.window.tabGroups;
+    if (groups.all.length) clearClosedSessions();
+    else {
+      // The initial tab model may arrive after activation.
+      const listener = groups.onDidChangeTabGroups(() => {
+        if (!groups.all.length) return;
+        listener.dispose();
+        clearClosedSessions();
+      });
+      context.subscriptions.push(listener);
+    }
+  }
+
   function createTab(uris: vscode.Uri[]) {
     const numbers = openTabs();
     let number = 1;
