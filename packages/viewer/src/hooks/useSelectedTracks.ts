@@ -52,8 +52,8 @@ function useSelectedTracks(isApple: boolean, initial?: TimelinePosition) {
       if (addingIds.length > 0) setSelectionIsAdded(true);
       return newSelected;
     }
-    // with nothing pressed
-    if (selectedTrackIds.length === 1 && selectedTrackIds[0] === id) {
+    // Programmatic opens need a fresh selection to reveal even the same row again.
+    if (e && selectedTrackIds.length === 1 && selectedTrackIds[0] === id) {
       return selectedTrackIds;
     }
     // just select the id

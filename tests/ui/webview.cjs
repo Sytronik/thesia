@@ -149,6 +149,18 @@ describe("Installed native VSIX", function () {
         15000,
       );
       await save(driver, "duplicates");
+      await waitForSelection(2);
+      const lastRowVisible = (reset = false) =>
+        driver.executeScript((reset) => {
+          const row = document.querySelectorAll("[data-track-id][data-handler-id]")[2];
+          const viewport = row.closest("[data-overlayscrollbars-viewport]");
+          if (reset) viewport.scrollTo({ top: 0, behavior: "instant" });
+          const rect = row.getBoundingClientRect();
+          return rect.top + rect.height / 2 < viewport.getBoundingClientRect().bottom;
+        }, reset);
+      if (await lastRowVisible(true)) throw Error("Expected the selected track below the viewport");
+      await open("other", "mono.wav");
+      await driver.wait(() => lastRowVisible(), 10000, "Reopening must reveal the selected track");
       await leave();
       await (await fileMenu("stereo.wav")).select("Open in New Thesia Tab");
       await enter();
