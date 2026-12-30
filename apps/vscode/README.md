@@ -1,16 +1,20 @@
 # Thesia
 
-Compare waveforms and spectrograms with a shared time axis. Select audio files in
-Explorer and choose **Open in Thesia** to append them to the Thesia tab.
-Drop audio files between tracks or use the **+** button below the track list.
-If VS Code does not forward an Explorer drop, use **Open in Thesia**.
+Compare waveforms and spectrograms on a shared time axis. In Explorer, select
+audio files and choose **Open in Thesia...** to pick a destination tab or
+**Open in New Thesia Tab** to start a separate comparison. If no tabs are
+open, either action creates one. You can also drop files between tracks or
+use the **+** button below the track list.
 
-To open an audio file in its own Thesia tab, right-click it in Explorer and
-choose **Open With… → Thesia**. To make Thesia the default for that extension,
+Use **Thesia: New Tab** in the Command Palette to start with an empty tab.
+**Thesia: Show Tab...** lets you find a tab by its number or file names.
+
+**Open With… → Thesia** adds files to the most recently used Thesia tab.
+To make this the default for a file type,
 choose **Open With… → Configure default editor for '*.ext'… → Thesia**.
 Thesia supports AAC, FLAC, M4A, MP3, OGA, OGG, and WAV.
 
-Alt/Option-click the time ruler or run **Thesia: Fit Timeline** to show the full
+Alt/Option-click the time ruler or choose **Fit Timeline** from the context menu to show the full
 timeline. Drag the time ruler or the overview lens to pan. Vertical scrolling
 moves through tracks.
 Horizontal scrolling or Shift+wheel pans the timeline.
@@ -29,10 +33,9 @@ The analysis controls adjust waveform and spectrogram blend, dynamic range,
 STFT window and time overlap, frequency scale, loudness normalization, and
 clipping guard. New tabs use the latest analysis settings across workspaces.
 
-VS Code restores open Thesia tabs when it restores the workspace.
-Running **Open in Thesia** again also restores the track list,
-display order, timeline position and zoom. Files selected in Explorer are
-added to that list. Individual audio editors remember separate sessions.
+Reopening the workspace restores all open Thesia tabs with their own file
+lists, display order, timeline position and zoom. Closing a tab discards its
+saved list without deleting the audio files.
 If a saved file cannot be opened, its row stays in place. Choose **Reload**
 to try again or **Close** to remove it from the session.
 Temporary uploads cannot be restored after the tab closes.
@@ -71,9 +74,6 @@ The volume control ranges from −36 to 0 dB. Enter a value or drag the slider.
 Double-click or Alt/Option-click the slider to reset it to 0 dB. Playback
 includes normalization and clipping protection. On Remote SSH the extension
 streams the processed audio to your local machine. Hiding the tab stops playback.
-
-The Command Palette also offers **Thesia: Play or Pause**, **Thesia: Go to
-Beginning**, and commands to rewind or fast-forward by one or five seconds.
 
 Use Left/Right to pan and Up/Down to select tracks. Add Shift for larger
 pan steps or to extend track selection. Ctrl/Command with Left/Right adjusts

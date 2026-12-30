@@ -79,7 +79,7 @@ class ThesiaPanel implements vscode.Disposable {
     readonly output: vscode.OutputChannel,
     readonly settingsStore: ReturnType<typeof globalUserSettings>,
     readonly workspace: vscode.Memento,
-    readonly key = sessionKey,
+    readonly key: string,
   ) {
     this.#visible = panel.visible;
     const webview = panel.webview;
@@ -121,8 +121,16 @@ class ThesiaPanel implements vscode.Disposable {
     }
   }
 
-  async open(inputs: vscode.Uri[]) {
-    const saved = this.workspace.get<WorkspaceSession>(this.key);
+  get description() {
+    const names = [...this.#tracks.values()].map((track) => track.name);
+    if (this.#opening && !names.length) {
+      const saved = this.workspace.get<WorkspaceSession>(this.key);
+      return saved?.uris.map((uri) => basename(vscode.Uri.parse(uri).fsPath)).join(", ");
+    }
+    return names.join(", ") || "Empty";
+  }
+
+  async open(inputs: vscode.Uri[], saved?: WorkspaceSession) {
     this.#position = saved?.position;
     const uris = restoreUris(
       saved,
@@ -139,8 +147,9 @@ class ThesiaPanel implements vscode.Disposable {
   #writes = Promise.resolve();
   #saveSession() {
     if (this.#closed) return;
-    const value = serializeSession(this.#tracks, this.#tempTracks, this.#position);
+    const value = serializeSession(this.#tracks, this.#tempTracks, this.#position) ?? { uris: [] };
     const write = this.#writes.then(async () => {
+      if (this.#closed) return;
       if (JSON.stringify(this.workspace.get(this.key)) === JSON.stringify(value)) return;
       await this.workspace.update(this.key, value);
     });
@@ -244,7 +253,7 @@ class ThesiaPanel implements vscode.Disposable {
           this.#report({ source, message: errorText(error) });
         }
       }
-      if (addedIds.length) await this.#saveSession();
+      if (addedIds.length || restoring) await this.#saveSession();
       return addedIds;
     });
   }
@@ -623,86 +632,123 @@ class ThesiaPanel implements vscode.Disposable {
 
 export async function activate(context: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel("Thesia");
-  let thesiaPanel: ThesiaPanel | undefined;
-  const panels = new Set<ThesiaPanel>();
   const { globalState, workspaceState } = context;
   await migrateUserSettings(globalState, workspaceState);
   const settingsStore = globalUserSettings(globalState);
-  function registerPanel(editor: ThesiaPanel) {
-    panels.add(editor);
-    editor.panel.onDidDispose(() => panels.delete(editor));
-    return editor;
-  }
-  function openPanel(panel: vscode.WebviewPanel, uris: vscode.Uri[]) {
-    const editor = registerPanel(
-      new ThesiaPanel(panel, context.extensionUri, output, settingsStore, workspaceState),
+  const tabs = new Map<number, ThesiaPanel>();
+  const logError = (error: unknown) => output.appendLine(errorText(error));
+
+  // The first tab keeps the original workspace key. A stored empty list represents
+  // an open, empty tab. Only an explicit close removes the entry.
+  function createTab(uris: vscode.Uri[], number = 1, saved?: WorkspaceSession) {
+    while (tabs.has(number)) number++;
+    const key = number === 1 ? sessionKey : `${sessionKey}.${number}`;
+    const panel = vscode.window.createWebviewPanel(
+      "thesia.panel",
+      `Thesia ${number}`,
+      vscode.ViewColumn.Active,
     );
-    thesiaPanel = editor;
-    panel.onDidDispose(() => {
-      if (thesiaPanel === editor) thesiaPanel = undefined;
+    const editor = new ThesiaPanel(
+      panel,
+      context.extensionUri,
+      output,
+      settingsStore,
+      workspaceState,
+      key,
+    );
+    tabs.set(number, editor);
+    panel.onDidChangeViewState(() => {
+      if (!panel.active || !tabs.has(number)) return;
+      // Keep the most recently active tab last, even when a file editor takes focus.
+      tabs.delete(number);
+      tabs.set(number, editor);
     });
-    return editor.open(uris);
+    panel.onDidDispose(() => {
+      if (tabs.delete(number)) void workspaceState.update(key, undefined).then(undefined, logError);
+    });
+    if (!saved) {
+      // Record the tab before its webview is ready, including background tabs.
+      void workspaceState.update(key, { uris: uris.map(String) }).then(undefined, logError);
+    }
+    return editor.open(uris, saved);
   }
+
+  async function chooseTab(title: string) {
+    const items = [...tabs.values()].reverse().map((editor) => ({
+      label: editor.panel.title,
+      description: editor.description,
+      editor,
+    }));
+    if (!items.length) {
+      void vscode.window.showInformationMessage("No Thesia tabs are open.");
+      return;
+    }
+    const item = await vscode.window.showQuickPick(items, {
+      title,
+      matchOnDescription: true,
+      ignoreFocusOut: true,
+    });
+    if (item && [...tabs.values()].includes(item.editor)) return item.editor;
+  }
+
+  async function openFiles(uris: vscode.Uri[], choose = false) {
+    if (!tabs.size) return createTab(uris);
+    const editor = choose ? await chooseTab("Open in Thesia") : [...tabs.values()].at(-1);
+    if (!editor) return;
+    editor.panel.reveal(editor.panel.viewColumn);
+    await editor.append(uris);
+  }
+
+  function selectedFiles(uri: vscode.Uri, selection?: vscode.Uri[]) {
+    return selection?.length ? selection : [uri];
+  }
+
   context.subscriptions.push(
-    output,
     ...VIEWER_ACTIONS.map((action) =>
       vscode.commands.registerCommand(`thesia.${action}`, () => {
-        const active = [...panels].find((editor) => editor.panel.active);
+        const active = [...tabs.values()].find((editor) => editor.panel.active);
         active?.runAction(action);
       }),
     ),
-    vscode.window.registerWebviewPanelSerializer("thesia.panel", {
-      async deserializeWebviewPanel(panel) {
-        if (thesiaPanel) {
-          panel.dispose();
-          return;
-        }
-        // Finish wiring up the panel before waiting for the webview's ready message.
-        void openPanel(panel, []).catch((error) => output.appendLine(errorText(error)));
-      },
-    }),
     vscode.window.registerCustomEditorProvider("thesia.panel", {
       openCustomDocument(uri) {
         return { uri, dispose() {} };
       },
       resolveCustomEditor(document, panel) {
-        const editor = registerPanel(
-          new ThesiaPanel(
-            panel,
-            context.extensionUri,
-            output,
-            settingsStore,
-            workspaceState,
-            `${sessionKey}:${document.uri}`,
-          ),
-        );
-        // The webview must be shown before it can initialize the napi session.
-        void editor.open([document.uri]).catch((error) => output.appendLine(errorText(error)));
+        // Let VS Code finish resolving the file editor before closing it.
+        setImmediate(() => {
+          void openFiles([document.uri]).catch(logError);
+          panel.dispose();
+        });
       },
     } satisfies vscode.CustomReadonlyEditorProvider),
-    vscode.commands.registerCommand(
-      "thesia.open",
-      async (uri?: vscode.Uri, selection?: vscode.Uri[]) => {
-        const uris = selection?.length
-          ? selection
-          : uri
-            ? [uri]
-            : !thesiaPanel && workspaceState.get<WorkspaceSession>(sessionKey)?.uris.length
-              ? []
-              : await vscode.window.showOpenDialog({ canSelectMany: true });
-        if (!uris) return;
-        if (!thesiaPanel) {
-          const panel = vscode.window.createWebviewPanel(
-            "thesia.panel",
-            "Thesia",
-            vscode.ViewColumn.Active,
-          );
-          return openPanel(panel, uris);
-        }
-        thesiaPanel.panel.reveal();
-        await thesiaPanel.append(uris);
-      },
+    vscode.commands.registerCommand("thesia.new", () => createTab([])),
+    vscode.commands.registerCommand("thesia.show", async () => {
+      const editor = await chooseTab("Show Thesia Tab");
+      editor?.panel.reveal(editor.panel.viewColumn);
+    }),
+    vscode.commands.registerCommand("thesia.open", (uri, selection) =>
+      openFiles(selectedFiles(uri, selection), true),
     ),
-    { dispose: () => thesiaPanel?.panel.dispose() },
+    vscode.commands.registerCommand("thesia.openNew", (uri, selection) =>
+      createTab(selectedFiles(uri, selection)),
+    ),
+    {
+      dispose() {
+        // Extension shutdown is not a user closing the tabs.
+        const open = [...tabs.values()];
+        tabs.clear();
+        for (const editor of open) editor.dispose();
+      },
+    },
+    output,
   );
+
+  // Restore all tabs eagerly so even background tabs are available in both pickers.
+  for (const key of workspaceState.keys()) {
+    const number = key === sessionKey ? 1 : Number(key.match(/^thesia\.session\.([1-9]\d*)$/)?.[1]);
+    if (!Number.isSafeInteger(number) || number < 1) continue;
+    const saved = workspaceState.get<WorkspaceSession>(key);
+    if (saved) void createTab([], number, saved).catch(logError);
+  }
 }

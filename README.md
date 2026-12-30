@@ -53,7 +53,7 @@ so extension users do not need to install it. macOS provides Accelerate.
 
 `dev:vscode` builds the local extension host, Webview and native addon.
 F5 runs this build before starting the Extension Development Host. Select audio
-files in Explorer and choose **Open in Thesia**. Relaunch after changing the
+files in Explorer and choose **Open in Thesia...**. Relaunch after changing the
 extension or addon. See the [extension guide](apps/vscode/README.md) for controls
 and Remote SSH support.
 

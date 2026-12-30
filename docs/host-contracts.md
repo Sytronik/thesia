@@ -96,9 +96,9 @@ queue and limit concurrent tile requests to four.
 
 Global `thesia.userSettings` merges patches including partial specSetting in
 write order. Migrate the legacy workspace value only if global settings are
-absent, then clear the legacy key. Workspace `thesia.session` and
-`thesia.session:<document URI>` store ordered URIs and position. Drop temporary
-tracks, trackOrder, selectedTrackIds and selectionAnchorId. Clear empty sessions.
+absent, then clear the legacy key. Workspace `thesia.session` stores ordered URIs and timeline position for tab 1.
+Additional tabs use `thesia.session.<number>`. Drop temporary
+tracks, trackOrder, selectedTrackIds and selectionAnchorId. Keep empty lists for open tabs. Clear the key when a user closes a tab.
 Restore saved URIs first and deduplicate additional inputs in insertion order.
 
 ## Revisions and binary layouts
@@ -137,8 +137,9 @@ and a `disable_` command. Keep `show_play_menu`, `show_pause_menu`,
 
 ## Panel lifetime and request ordering
 
-`thesia.open` reuses the shared `thesia.panel`. Custom read-only editors own
-independent panels. Commands named `thesia.<action>` forward the protocol's
+`thesia.open` targets a chosen tab. Custom editor opens target the most recently active tab.
+Workspace startup restores one panel per saved tab, including empty tabs.
+Commands named `thesia.<action>` forward the protocol's
 `VIEWER_ACTIONS` to the active panel. Each `ready` selects the client and
 replays accumulated errors (last 100). Only the first initializes the addon.
 Allow `viewerError` from old clients to resolve pending initialization. Suppress stale replies and

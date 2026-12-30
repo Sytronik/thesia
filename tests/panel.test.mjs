@@ -20,7 +20,8 @@ async function openPanel(t, execute) {
   let failSave = false;
   const store = {
     get: (key) => state.get(key),
-    update: (key, value) => {
+    keys: () => [...state.keys()],
+    update: async (key, value) => {
       writes.push(key);
       if (failSave) {
         failSave = false;
@@ -33,11 +34,16 @@ async function openPanel(t, execute) {
   let receive,
     viewChanged,
     open,
+    provider,
     closeCount = 0;
   const panel = {
     visible: true,
+    reveal() {
+      panel.visible = true;
+      viewChanged();
+    },
     onDidDispose: (callback) => disposers.push(callback),
-    onDidChangeViewState: (callback) => (viewChanged = callback),
+    onDidChangeViewState: (callback) => (viewChanged ??= callback),
     webview: {
       onDidReceiveMessage: (callback) => (receive = callback),
       postMessage(message) {
@@ -75,8 +81,9 @@ async function openPanel(t, execute) {
       window: {
         createOutputChannel: () => ({ appendLine() {} }),
         createWebviewPanel: () => panel,
-        registerWebviewPanelSerializer() {},
-        registerCustomEditorProvider() {},
+        registerCustomEditorProvider(_, handler) {
+          provider = handler;
+        },
       },
     },
     "node:os": { tmpdir: () => directory },
@@ -117,7 +124,8 @@ async function openPanel(t, execute) {
       }),
     },
   });
-  await activate({ subscriptions: [], globalState: store, workspaceState: store });
+  const subscriptions = [];
+  await activate({ subscriptions, globalState: store, workspaceState: store });
   let requestId = 0;
   function send(request, client = "first") {
     const deferred = Promise.withResolvers();
@@ -132,6 +140,23 @@ async function openPanel(t, execute) {
     send,
     posts,
     dispose,
+    session: () => state.get("thesia.session"),
+    shutdown() {
+      for (const subscription of subscriptions) subscription?.dispose?.();
+    },
+    async openWith(path) {
+      const uri = { scheme: "file", fsPath: path, toString: () => "file://" + path };
+      let disposed = false;
+      provider.resolveCustomEditor(provider.openCustomDocument(uri), {
+        dispose() {
+          disposed = true;
+        },
+      });
+      assert.equal(disposed, false);
+      await tick();
+      assert.ok(disposed);
+      assert.ok(panel.visible);
+    },
     closeCount: () => closeCount,
     files: () => readdirSync(directory),
     hide() {
@@ -151,6 +176,32 @@ async function openPanel(t, execute) {
 }
 
 const track = JSON.stringify({ channels: 1, sampleRate: 48000, durationSec: 2 });
+test("closing a tab clears its files, but shutting down the workspace keeps them", async (t) => {
+  const closed = await openPanel(t, () => track);
+  assert.deepEqual(closed.session().uris, ["file:///a.wav"]);
+  closed.dispose();
+  assert.equal(closed.session(), undefined);
+
+  const restored = await openPanel(t, () => track);
+  restored.shutdown();
+  restored.dispose();
+  assert.deepEqual(restored.session().uris, ["file:///a.wav"]);
+});
+
+test("Open With reveals the most recent tab, adds new files and reloads duplicates", async (t) => {
+  const { hide, openWith, snapshot } = await openPanel(t, () => track);
+  hide();
+  await openWith("/b.wav");
+  await openWith("/a.wav");
+  assert.deepEqual(
+    snapshot().tracks.map(({ name, audioRevision }) => [name, audioRevision]),
+    [
+      ["a.wav", 1],
+      ["b.wav", 0],
+    ],
+  );
+});
+
 test("panel forwards addon operations, copies binary slices and drops stale clients", async (t) => {
   const calls = [];
   const bytes = Buffer.from([99, 1, 2, 99]);
@@ -479,7 +530,7 @@ test("disposing during a batch suppresses later replies and session writes", asy
   job.resolve(track);
   await tick();
   assert.equal(posts.length, count);
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, ["thesia.session"]); // Only the close removes the session.
 });
 
 test("a delayed position echo after removal skips a second write, and a failed reorder can retry", async (t) => {

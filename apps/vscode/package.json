@@ -20,13 +20,27 @@
     "Visualization"
   ],
   "activationEvents": [
-    "onWebviewPanel:thesia.panel"
+    "onStartupFinished"
   ],
   "contributes": {
     "commands": [
       {
+        "command": "thesia.new",
+        "title": "New Tab",
+        "category": "Thesia"
+      },
+      {
+        "command": "thesia.show",
+        "title": "Show Tab...",
+        "category": "Thesia"
+      },
+      {
         "command": "thesia.open",
-        "title": "Open in Thesia"
+        "title": "Open in Thesia..."
+      },
+      {
+        "command": "thesia.openNew",
+        "title": "Open in New Thesia Tab"
       },
       {
         "command": "thesia.togglePlay",
@@ -140,6 +154,11 @@
           "command": "thesia.open",
           "when": "!explorerResourceIsFolder",
           "group": "navigation@20"
+        },
+        {
+          "command": "thesia.openNew",
+          "when": "!explorerResourceIsFolder",
+          "group": "navigation@21"
         }
       ],
       "webview/context": [
@@ -194,6 +213,86 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "thesia.open",
+          "when": "false"
+        },
+        {
+          "command": "thesia.openNew",
+          "when": "false"
+        },
+        {
+          "command": "thesia.togglePlay",
+          "when": "false"
+        },
+        {
+          "command": "thesia.rewind",
+          "when": "false"
+        },
+        {
+          "command": "thesia.fastForward",
+          "when": "false"
+        },
+        {
+          "command": "thesia.rewindBig",
+          "when": "false"
+        },
+        {
+          "command": "thesia.fastForwardBig",
+          "when": "false"
+        },
+        {
+          "command": "thesia.rewindToFront",
+          "when": "false"
+        },
+        {
+          "command": "thesia.selectAll",
+          "when": "false"
+        },
+        {
+          "command": "thesia.removeSelected",
+          "when": "false"
+        },
+        {
+          "command": "thesia.reloadSelected",
+          "when": "false"
+        },
+        {
+          "command": "thesia.fitTimeline",
+          "when": "false"
+        },
+        {
+          "command": "thesia.moveUp",
+          "when": "false"
+        },
+        {
+          "command": "thesia.moveDown",
+          "when": "false"
+        },
+        {
+          "command": "thesia.resetAmpRange",
+          "when": "false"
+        },
+        {
+          "command": "thesia.resetHzRange",
+          "when": "false"
+        },
+        {
+          "command": "thesia.freqZoomIn",
+          "when": "false"
+        },
+        {
+          "command": "thesia.freqZoomOut",
+          "when": "false"
+        },
+        {
+          "command": "thesia.timeZoomIn",
+          "when": "false"
+        },
+        {
+          "command": "thesia.timeZoomOut",
+          "when": "false"
+        },
         {
           "command": "thesia.editAmpRange",
           "when": "false"

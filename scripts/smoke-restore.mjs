@@ -19,7 +19,8 @@ const missing = join(directory, "missing.wav");
 const present = resolve("samples/1kHz_1sec_sr24kHz.wav");
 const uris = [offline, present, missing].map((path) => pathToFileURL(path).href);
 const state = new Map([["thesia.session", { uris }]]);
-let open, receive, snapshot, reply;
+let receive, snapshot, reply;
+const opening = Promise.withResolvers();
 let errors = [];
 const disposers = [];
 const panel = {
@@ -32,6 +33,7 @@ const panel = {
     postMessage(message) {
       if (message.snapshot || message.delta)
         snapshot = panelState.receive(message, () => assert.fail("Missing panel state"));
+      if (message.snapshot) opening.resolve();
       if (message.errors) errors = message.errors;
       if (message.requestId) {
         if (message.error) reply.reject(Error(message.error));
@@ -48,14 +50,11 @@ const vscode = {
     parse: (uri) => ({ scheme: "file", fsPath: fileURLToPath(uri) }),
   },
   commands: {
-    registerCommand(name, handler) {
-      if (name === "thesia.open") open = handler;
-    },
+    registerCommand() {},
   },
   window: {
     createOutputChannel: () => ({ appendLine() {} }),
     createWebviewPanel: () => panel,
-    registerWebviewPanelSerializer() {},
     registerCustomEditorProvider() {},
   },
 };
@@ -72,12 +71,16 @@ try {
   await extension.exports.activate({
     subscriptions: [],
     extensionUri: { fsPath: resolve("apps/vscode") },
-    workspaceState: { get: (key) => state.get(key), update: (key, value) => state.set(key, value) },
+    workspaceState: {
+      keys: () => [...state.keys()],
+      get: (key) => state.get(key),
+      update: async (key, value) => state.set(key, value),
+    },
     globalState: { get() {} },
   });
-  const opening = open();
+
   await send({ kind: "ready", colormap: [0, 0, 0, 255, 255, 255, 255, 255] });
-  await opening;
+  await opening.promise;
   assert.deepEqual(errors, []);
   assert.deepEqual(
     snapshot.tracks.map((t) => t.channels),
