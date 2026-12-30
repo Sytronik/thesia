@@ -68,7 +68,7 @@ pub fn calc_amp_axis_markers(
 }
 
 #[allow(non_snake_case)]
-#[wasm_bindgen(js_name = calcDbAxisMarkers)]
+#[wasm_bindgen(js_name = calcdBAxisMarkers)]
 pub fn calc_dB_axis_markers(
     max_n_ticks: u32,
     max_n_labels: u32,

@@ -2,7 +2,7 @@ import init, {
   calcTimeAxisMarkers as _calcTimeAxisMarkers,
   calcFreqAxisMarkers as _calcFreqAxisMarkers,
   calcAmpAxisMarkers as _calcAmpAxisMarkers,
-  calcDbAxisMarkers as _calcDbAxisMarkers,
+  calcdBAxisMarkers as _calcdBAxisMarkers,
   secondsToLabel,
   timeLabelToSeconds,
   hzToLabel,
@@ -102,7 +102,7 @@ export function calcAmpAxisMarkers(
   return _calcAmpAxisMarkers(maxNumTicks, maxNumLabels, ampRange[0], ampRange[1]);
 }
 
-export function calcDbAxisMarkers(
+export function calcdBAxisMarkers(
   maxNumTicks: number,
   maxNumLabels: number,
   markerDrawOptions?: MarkerDrawOption,
@@ -114,7 +114,7 @@ export function calcDbAxisMarkers(
     return [];
   }
 
-  return _calcDbAxisMarkers(maxNumTicks, maxNumLabels, mindB, maxdB);
+  return _calcdBAxisMarkers(maxNumTicks, maxNumLabels, mindB, maxdB);
 }
 
 const getValueAndResolution = (
@@ -163,7 +163,7 @@ export default {
   calcTimeAxisMarkers,
   calcFreqAxisMarkers,
   calcAmpAxisMarkers,
-  calcDbAxisMarkers,
+  calcdBAxisMarkers,
   secondsToLabel,
   timeLabelToSeconds,
   hzToLabel,

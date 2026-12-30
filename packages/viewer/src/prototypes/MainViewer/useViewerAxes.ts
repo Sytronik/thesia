@@ -92,7 +92,7 @@ export function useViewerAxes({
   const dBMarkersAndLength = useAxisMarkers({
     scaleTable: DB_TICK_NUM,
     boundaries: DB_BOUNDARIES,
-    getMarkers: WasmAPI.calcDbAxisMarkers,
+    getMarkers: WasmAPI.calcdBAxisMarkers,
     canvasLength: trackIds.length > 0 ? colorBarHeight : 0,
     scaleDeterminant: colorBarHeight,
     drawOptions: minMaxdB,
