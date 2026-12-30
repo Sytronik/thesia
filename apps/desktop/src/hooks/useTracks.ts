@@ -31,7 +31,7 @@ function useTracks(userSettings: UserSettings) {
   const [settingsError, setSettingsError] = useState("");
   const [controlRevision, resetControls] = useState(0);
 
-  const mutate = useEvent(async (work: () => Promise<DesktopChange>, index?: number) => {
+  const mutate = useEvent(async (work: () => Promise<DesktopChange>, insertionIdx?: number) => {
     setPending((n) => n + 1);
     try {
       const change = await work();
@@ -57,7 +57,7 @@ function useTracks(userSettings: UserSettings) {
         });
         setTrackIds((previous) => {
           const next = difference(previous, removedIds);
-          next.splice(index ?? next.length, 0, ...added.map((t) => t.trackId));
+          next.splice(insertionIdx ?? next.length, 0, ...added.map((t) => t.trackId));
           return next;
         });
         setHiddenTrackIds((previous) => difference(previous, removedIds));
@@ -73,8 +73,8 @@ function useTracks(userSettings: UserSettings) {
       setPending((n) => n - 1);
     }
   });
-  const addTracks = useEvent((paths: string[], index?: number) =>
-    mutate(() => desktopViewerHost.addTracks(paths.map((path) => ({ path }))), index),
+  const addTracks = useEvent((paths: string[], insertionIdx?: number) =>
+    mutate(() => desktopViewerHost.addTracks(paths.map((path) => ({ path }))), insertionIdx),
   );
   const reloadTracks = useEvent(async (ids: number[]) => {
     await mutate(() => BackendAPI.reloadTracks(ids));
@@ -88,27 +88,27 @@ function useTracks(userSettings: UserSettings) {
 
   const hideTracks = useEvent((dragId: number, ids: number[]) => {
     const newTrackIds = trackIds.filter((id) => !ids.includes(id));
-    const dragIndex = newTrackIds.indexOf(dragId);
+    const dragIdx = newTrackIds.indexOf(dragId);
     setTimeout(() => {
       setTrackIds(newTrackIds);
       setHiddenTrackIds(ids);
     });
-    return dragIndex;
+    return dragIdx;
   });
 
-  const changeTrackOrder = useEvent((dragIndex: number, hoverIndex: number) =>
+  const changeTrackOrder = useEvent((dragIdx: number, hoverIdx: number) =>
     setTrackIds((previous) => {
       const next = [...previous];
-      next.splice(dragIndex, 1);
-      next.splice(hoverIndex, 0, previous[dragIndex]);
+      next.splice(dragIdx, 1);
+      next.splice(hoverIdx, 0, previous[dragIdx]);
       return next;
     }),
   );
 
-  const showHiddenTracks = useEvent((hoverIndex: number) => {
+  const showHiddenTracks = useEvent((hoverIdx: number) => {
     setTrackIds((previous) => {
       const next = [...previous];
-      next.splice(hoverIndex + 1, 0, ...hiddenTrackIds);
+      next.splice(hoverIdx + 1, 0, ...hiddenTrackIds);
       return next;
     });
     setHiddenTrackIds([]);

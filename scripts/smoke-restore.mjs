@@ -166,7 +166,7 @@ try {
   assert.deepEqual(snapshot.position, position);
   assert.deepEqual(errors, []);
   assert.deepEqual(
-    snapshot.tracks.map((t) => t.channels),
+    snapshot.tracks.map((t) => t.numChannels),
     [0, 1, 0],
   );
   const [offlineId, presentId, missingId] = snapshot.tracks.map((t) => t.trackId);
@@ -181,7 +181,10 @@ try {
   assert.ok(snapshot.reloadErrors[offlineId]);
   assert.equal(
     (
-      await send({ kind: "getAudioRenderMetadata", channels: [{ trackId: offlineId, channel: 0 }] })
+      await send({
+        kind: "getAudioRenderMetadata",
+        channels: [{ trackId: offlineId, channelIdx: 0 }],
+      })
     )[0],
     null,
   );
@@ -193,7 +196,7 @@ try {
   await send({ kind: "reloadTracks", trackIds: [offlineId] });
   assert.deepEqual(snapshot.reloadErrors, {});
   assert.deepEqual(
-    snapshot.tracks.map((t) => [t.trackId, t.channels]),
+    snapshot.tracks.map((t) => [t.trackId, t.numChannels]),
     [
       [offlineId, 2],
       [presentId, 1],
@@ -201,7 +204,10 @@ try {
   );
   assert.equal(
     (
-      await send({ kind: "getAudioRenderMetadata", channels: [{ trackId: offlineId, channel: 1 }] })
+      await send({
+        kind: "getAudioRenderMetadata",
+        channels: [{ trackId: offlineId, channelIdx: 1 }],
+      })
     )[0].sampleRate,
     48000,
   );
@@ -214,7 +220,10 @@ try {
   assert.deepEqual(snapshot.reloadErrors, {});
   assert.equal(
     (
-      await send({ kind: "getAudioRenderMetadata", channels: [{ trackId: offlineId, channel: 1 }] })
+      await send({
+        kind: "getAudioRenderMetadata",
+        channels: [{ trackId: offlineId, channelIdx: 1 }],
+      })
     )[0].sampleRate,
     48000,
   );

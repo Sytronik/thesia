@@ -109,13 +109,13 @@ type MainViewerProps = ViewerBindings & {
     seek?: (sec: number) => void;
   };
   openAudioTracksHandler: () => void | Promise<void>;
-  addDroppedFile?: (paths: string[], index: number) => void | Promise<void>;
+  addDroppedFile?: (paths: string[], trackIdx: number) => void | Promise<void>;
   reloadTracks: (ids: number[]) => void | Promise<void>;
   ignoreError: (id: number) => void;
   removeTracks: (ids: number[]) => void;
   hideTracks: (dragId: number, ids: number[]) => number;
-  changeTrackOrder: (dragIndex: number, hoverIndex: number) => void;
-  showHiddenTracks: (hoverIndex: number) => void;
+  changeTrackOrder: (dragIdx: number, hoverIdx: number) => void;
+  showHiddenTracks: (hoverIdx: number) => void;
   selectTrack: (e: MouseOrKeyboardEvent | null, id: number, trackIds: number[]) => number[];
   selectAllTracks: (trackIds: number[]) => void;
 };
@@ -200,7 +200,7 @@ function MainViewer(props: MainViewerProps) {
 
   const needFollowCursor = useRef<boolean>(true);
   const {
-    fileDropIndex,
+    fileDropIdx,
     draggingTrackId,
     trackIdsWithFileDropIndicator,
     dragOver,
@@ -652,13 +652,13 @@ function MainViewer(props: MainViewerProps) {
       },
       id: number,
     ) => {
-      const chCount = displayRows(channelsByTrack.get(id))?.length ?? 0;
-      if (chCount <= 0) return prev;
+      const numChannels = displayRows(channelsByTrack.get(id))?.length ?? 0;
+      if (numChannels <= 0) return prev;
       const trackInfoElem = trackInfosRef.current[`${id}`];
       if (!trackInfoElem) return prev;
       const infoRect = trackInfoElem.getBoundingClientRect();
       if (infoRect === null) return prev;
-      let currTopPlusHalf = infoRect.top + infoRect.height / chCount / 2;
+      let currTopPlusHalf = infoRect.top + infoRect.height / numChannels / 2;
       let currTopElem = prev.topElem;
       let currTopId = prev.topId;
       if (currTopPlusHalf < prev.topPlusHalf) {
@@ -667,7 +667,7 @@ function MainViewer(props: MainViewerProps) {
       } else {
         currTopPlusHalf = prev.topPlusHalf;
       }
-      let currBottomMinusHalf = infoRect.bottom - infoRect.height / chCount / 2;
+      let currBottomMinusHalf = infoRect.bottom - infoRect.height / numChannels / 2;
       let currBottomElem = prev.bottomElem;
       let currBottomId = prev.bottomId;
       if (currBottomMinusHalf > prev.bottomMinusHalf) {
@@ -759,7 +759,7 @@ function MainViewer(props: MainViewerProps) {
       </div>
       <div className={styles.dummyBoxForStickyHeader} />
       <TrackInfoDragLayer />
-      {trackIdsWithFileDropIndicator.map((trackId, iWithIndicator) => {
+      {trackIdsWithFileDropIndicator.map((trackId, trackWithIndicatorIdx) => {
         if (trackId === -1) {
           return (
             <div
@@ -769,10 +769,10 @@ function MainViewer(props: MainViewerProps) {
             />
           );
         }
-        const i =
-          fileDropIndex > -1 && iWithIndicator > fileDropIndex
-            ? iWithIndicator - 1
-            : iWithIndicator;
+        const trackIdx =
+          fileDropIdx > -1 && trackWithIndicatorIdx > fileDropIdx
+            ? trackWithIndicatorIdx - 1
+            : trackWithIndicatorIdx;
         const isSelected = selectedTrackIds.includes(trackId);
         return (
           <TrackLabel
@@ -781,7 +781,7 @@ function MainViewer(props: MainViewerProps) {
             ref={registerTrackInfos(`${trackId}`)}
             key={trackId}
             id={trackId}
-            index={i}
+            trackIdx={trackIdx}
             trackChannels={channelsByTrack.get(trackId) || []}
             selectedTrackIds={selectedTrackIds}
             channelHeight={height}

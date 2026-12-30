@@ -93,7 +93,7 @@ test("viewport draws clipped rows, stops idle frames and releases composite text
         },
         waveformKey: (id, revision, level) => [id, revision, level].join(),
         waveformLevel: (_, scale) => (scale > 100 ? 1 : 2),
-        waveformTileRange: () => ({ firstTile: 0, lastTile: 0 }),
+        waveformTileRange: () => ({ firstTileIdx: 0, lastTileIdx: 0 }),
         renderWaveformTiles: ({ layer, clampValues, color }) => {
           draws.push([color, clampValues]);
           layer.addChild({});
@@ -122,7 +122,7 @@ test("viewport draws clipped rows, stops idle frames and releases composite text
     delete globalThis.document;
   });
   const props = {
-    rows: [{ rowKey: "0_0", trackId: 0, channel: 0, top: 0, hidden: false }],
+    rows: [{ rowKey: "0_0", trackId: 0, channelIdx: 0, top: 0, hidden: false }],
     getViewportRect: () => ({ left: 0, top: 0, width: 500, height: 300 }),
     getScrollTop: () => 0,
     width: 500,

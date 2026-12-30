@@ -6,8 +6,8 @@ type TextureCacheEntry = {
   texture: Texture;
   originX: number;
   originY: number;
-  bytes: number;
-  sourceBytes: number;
+  numBytes: number;
+  numSourceBytes: number;
   touched: number;
 };
 
@@ -18,16 +18,16 @@ type ReleasableTextureSource = Texture["source"] & {
 
 type WaveformCacheEntry = {
   tile: WaveformTile;
-  bytes: number;
+  numBytes: number;
   touched: number;
 };
 
 export class WaveformTileCache {
   private entries = new Map<string, WaveformCacheEntry>();
   private touched = 0;
-  private _bytes = 0;
+  private _numBytes = 0;
 
-  constructor(private readonly budgetBytes: number) {}
+  constructor(private readonly numBudgetBytes: number) {}
 
   get(key: string) {
     const entry = this.entries.get(key);
@@ -38,16 +38,16 @@ export class WaveformTileCache {
 
   set(key: string, tile: WaveformTile) {
     if (this.entries.has(key)) return;
-    const bytes = tile.min.byteLength + tile.max.byteLength + tile.representative.byteLength;
-    this.entries.set(key, { tile, bytes, touched: ++this.touched });
-    this._bytes += bytes;
+    const numBytes = tile.min.byteLength + tile.max.byteLength + tile.representative.byteLength;
+    this.entries.set(key, { tile, numBytes, touched: ++this.touched });
+    this._numBytes += numBytes;
     this.evict();
   }
 
   invalidate(channels: Set<string>) {
     for (const [key, entry] of this.entries) {
       if (!channels.has(key.split(":", 3)[1])) continue;
-      this._bytes -= entry.bytes;
+      this._numBytes -= entry.numBytes;
 
       this.entries.delete(key);
     }
@@ -55,15 +55,15 @@ export class WaveformTileCache {
 
   clear() {
     this.entries.clear();
-    this._bytes = 0;
+    this._numBytes = 0;
   }
 
   private evict() {
-    while (this._bytes > this.budgetBytes) {
+    while (this._numBytes > this.numBudgetBytes) {
       const oldest = [...this.entries.entries()].reduce((a, b) =>
         a[1].touched <= b[1].touched ? a : b,
       );
-      this._bytes -= oldest[1].bytes;
+      this._numBytes -= oldest[1].numBytes;
       this.entries.delete(oldest[0]);
     }
   }
@@ -73,13 +73,13 @@ export class GpuTextureCache {
   private entries = new Map<string, TextureCacheEntry>();
   private retiredTextures = new Set<Texture>();
   private touched = 0;
-  private _bytes = 0;
-  private _sourceBytes = 0;
+  private _numBytes = 0;
+  private _numSourceBytes = 0;
 
-  constructor(private readonly budgetBytes: number) {}
+  constructor(private readonly numBudgetBytes: number) {}
 
-  get bytes() {
-    return this._bytes;
+  get numBytes() {
+    return this._numBytes;
   }
 
   get(key: string) {
@@ -105,18 +105,18 @@ export class GpuTextureCache {
       autoGarbageCollect: false,
     });
     const texture = new Texture({ source });
-    const bytes = tile.rgba.byteLength;
+    const numBytes = tile.rgba.byteLength;
     const entry = {
       texture,
       originX: tile.originX,
       originY: tile.originY,
-      bytes,
-      sourceBytes: bytes,
+      numBytes,
+      numSourceBytes: numBytes,
       touched: ++this.touched,
     };
     this.entries.set(key, entry);
-    this._bytes += bytes;
-    this._sourceBytes += bytes;
+    this._numBytes += numBytes;
+    this._numSourceBytes += numBytes;
     this.evict();
     return entry;
   }
@@ -124,8 +124,8 @@ export class GpuTextureCache {
   invalidate(channels: Set<string>) {
     for (const [key, entry] of this.entries) {
       if (!channels.has(key.split(":", 3)[1])) continue;
-      this._bytes -= entry.bytes;
-      this._sourceBytes -= entry.sourceBytes;
+      this._numBytes -= entry.numBytes;
+      this._numSourceBytes -= entry.numSourceBytes;
       this.retiredTextures.add(entry.texture);
       this.entries.delete(key);
     }
@@ -134,8 +134,8 @@ export class GpuTextureCache {
   clear() {
     this.entries.forEach(({ texture }) => this.retiredTextures.add(texture));
     this.entries.clear();
-    this._bytes = 0;
-    this._sourceBytes = 0;
+    this._numBytes = 0;
+    this._numSourceBytes = 0;
   }
 
   destroyRetired() {
@@ -145,27 +145,27 @@ export class GpuTextureCache {
 
   releaseUploadedResources() {
     this.entries.forEach((entry) => {
-      if (entry.sourceBytes === 0) return;
+      if (entry.numSourceBytes === 0) return;
       const source = entry.texture.source as ReleasableTextureSource;
       const hasGpuUpload = source._gpuData && Object.keys(source._gpuData).length > 0;
       if (!hasGpuUpload || !source.resource) return;
       source.resource = null;
-      this._sourceBytes -= entry.sourceBytes;
-      entry.sourceBytes = 0;
+      this._numSourceBytes -= entry.numSourceBytes;
+      entry.numSourceBytes = 0;
     });
-    if (this._sourceBytes < 0) this._sourceBytes = 0;
+    if (this._numSourceBytes < 0) this._numSourceBytes = 0;
   }
 
   private evict() {
-    while (this._bytes > this.budgetBytes) {
+    while (this._numBytes > this.numBudgetBytes) {
       const oldest = [...this.entries.entries()].reduce((a, b) =>
         a[1].touched <= b[1].touched ? a : b,
       );
       this.retiredTextures.add(oldest[1].texture);
-      this._bytes -= oldest[1].bytes;
-      this._sourceBytes -= oldest[1].sourceBytes;
+      this._numBytes -= oldest[1].numBytes;
+      this._numSourceBytes -= oldest[1].numSourceBytes;
       this.entries.delete(oldest[0]);
     }
-    if (this._sourceBytes < 0) this._sourceBytes = 0;
+    if (this._numSourceBytes < 0) this._numSourceBytes = 0;
   }
 }

@@ -52,11 +52,11 @@ impl MultiTrackAnalyzer {
     }
 
     pub fn reload_tracks(&mut self, tracklist: &TrackList, reloaded_ids: &[usize]) {
-        let keep_channel = |&(id, channel): &IdCh| {
+        let keep_channel = |&(id, i_channel): &IdCh| {
             !reloaded_ids.contains(&id)
                 || tracklist
                     .get(id)
-                    .is_some_and(|track| channel < track.n_ch())
+                    .is_some_and(|track| i_channel < track.n_ch())
         };
         self.specs.retain(|id_channel, _| keep_channel(id_channel));
         self.spec_imgs
@@ -126,8 +126,8 @@ impl MultiTrackAnalyzer {
         self.update_spec_imgs(tracklist, true);
     }
 
-    pub fn get_spectrogram(&'_ self, (id, ch): IdCh) -> Option<ArrayView2<'_, u16>> {
-        self.spec_imgs.get(&(id, ch)).map(|spec| spec.view())
+    pub fn get_spectrogram(&'_ self, (id, i_ch): IdCh) -> Option<ArrayView2<'_, u16>> {
+        self.spec_imgs.get(&(id, i_ch)).map(|spec| spec.view())
     }
 
     fn update_specs<'a>(
@@ -147,15 +147,15 @@ impl MultiTrackAnalyzer {
         }
         let parallel = id_ch_tuples.len() < rayon::current_num_threads();
         self.specs
-            .par_extend(id_ch_tuples.into_par_iter().map(|(id, ch)| {
+            .par_extend(id_ch_tuples.into_par_iter().map(|(id, i_ch)| {
                 let track = &tracklist[id];
                 let spec = self.spec_analyzer.calc_spec(
-                    &track.channel(ch),
+                    &track.channel(i_ch),
                     track.sr(),
                     &self.setting,
                     parallel,
                 );
-                ((id, ch), spec)
+                ((id, i_ch), spec)
             }));
     }
 
@@ -201,7 +201,7 @@ impl MultiTrackAnalyzer {
                 .specs
                 .par_iter()
                 .filter(|((id, _), _)| ids_need_update.contains(id))
-                .map(|(&(id, ch), spec)| {
+                .map(|(&(id, i_ch), spec)| {
                     let sr = tracklist[id].sr();
                     let i_freq_range = self.setting.freq_scale.hz_range_to_idx(
                         (0., self.max_sr as f32 / 2.),
@@ -214,7 +214,7 @@ impl MultiTrackAnalyzer {
                         (self.min_dB, self.max_dB),
                         Some(self.colormap_length),
                     );
-                    ((id, ch), spec_img)
+                    ((id, i_ch), spec_img)
                 });
 
             if need_update_all {

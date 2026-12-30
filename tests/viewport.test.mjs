@@ -8,12 +8,12 @@ test("tile bounds include exact right edges, cap padding and retain a partial fi
     "packages/viewer/src/lib/waveform-renderer.ts",
     { "pixi.js": {} },
   );
-  const metadata = { sampleRate: 1024, waveformTileBins: 512, sampleCount: 4097 };
+  const metadata = { sampleRate: 1024, numWaveformTileBins: 512, numSamples: 4097 };
   const range = (start, end, padding) => waveformTileRange(metadata, 1, start, end, padding);
-  assert.deepEqual(range(0, 1), { firstTile: 0, lastTile: 2 });
-  assert.deepEqual(range(1, 2, 0), { firstTile: 1, lastTile: 2 });
-  assert.deepEqual(range(2, 4), { firstTile: 1, lastTile: 4 });
-  assert.deepEqual(range(5, 10, 0), { firstTile: 5, lastTile: 4 });
+  assert.deepEqual(range(0, 1), { firstTileIdx: 0, lastTileIdx: 2 });
+  assert.deepEqual(range(1, 2, 0), { firstTileIdx: 1, lastTileIdx: 2 });
+  assert.deepEqual(range(2, 4), { firstTileIdx: 1, lastTileIdx: 4 });
+  assert.deepEqual(range(5, 10, 0), { firstTileIdx: 5, lastTileIdx: 4 });
   assert.equal(waveformLevel(48000, 5999, 2), 3);
   assert.equal(waveformLevel(48000, 6000, 2), 0);
   assert.notEqual(waveformKey("0_1", 1, 2, 3), waveformKey("0_1", 2, 2, 3));
@@ -82,7 +82,7 @@ test("tile acceptance checks viewport, track revision, missing metadata and empt
   const { acceptTile } = await loadModule("packages/viewer/src/modules/tileRequests.ts", {});
   const tile = { revision: 4, width: 1, height: 1 };
   assert.ok(acceptTile(tile, 1, 1, 4, 4));
-  assert.ok(acceptTile({ revision: 4, binCount: 0 }, 1, 1, 4, 4));
+  assert.ok(acceptTile({ revision: 4, numBins: 0 }, 1, 1, 4, 4));
   for (const invalid of [
     null,
     { ...tile, width: 0 },
@@ -100,7 +100,7 @@ test("overview requests missing bins in order and draws clipping without borders
     "packages/viewer/src/modules/waveformRow.ts",
     {
       "../lib/waveform-renderer": {
-        waveformTileRange: () => ({ firstTile: 0, lastTile: 2 }),
+        waveformTileRange: () => ({ firstTileIdx: 0, lastTileIdx: 2 }),
         waveformKey: (_, revision, level, index) => [revision, level, index].join(),
         WAV_CLIPPING_COLOR: 1,
         WAV_COLOR: 2,
@@ -149,7 +149,7 @@ test("ten tracks share an in-flight batch, reorder with zero reads and refresh o
   const tracks = new Map(
     Array.from({ length: 10 }, (_, trackId) => [
       trackId,
-      { trackId, channels: 1, audioRevision: 0 },
+      { trackId, numChannels: 1, audioRevision: 0 },
     ]),
   );
   const [main, overview] = await Promise.all([
@@ -170,7 +170,7 @@ test("ten tracks share an in-flight batch, reorder with zero reads and refresh o
   spec++;
   tracks.get(1).audioRevision++;
   const updated = await cache.read(host, tracks, 1);
-  assert.deepEqual(requests.at(-1), [{ trackId: 1, channel: 0 }]);
+  assert.deepEqual(requests.at(-1), [{ trackId: 1, channelIdx: 0 }]);
   assert.deepEqual(staleChannels(display, updated), {
     waveform: new Set(["1_0"]),
     spectrogram: new Set(["1_0"]),
@@ -186,22 +186,22 @@ test("missing metadata retries only missing channels", async () => {
   const host = {
     async getAudioRenderMetadata(channels) {
       requests.push(channels);
-      return channels.map(({ channel }) =>
-        channel === 0 ? null : { spectrogramWidth: 1, spectrogramHeight: 1 },
+      return channels.map(({ channelIdx }) =>
+        channelIdx === 0 ? null : { spectrogramWidth: 1, spectrogramHeight: 1 },
       );
     },
   };
   const cache = new RenderMetadata();
-  const tracks = new Map([[3, { trackId: 3, channels: 2, audioRevision: 1 }]]);
+  const tracks = new Map([[3, { trackId: 3, numChannels: 2, audioRevision: 1 }]]);
   await cache.read(host, tracks, 1);
   await cache.read(host, tracks, 1);
-  assert.deepEqual(requests[1], [{ trackId: 3, channel: 0 }]);
+  assert.deepEqual(requests[1], [{ trackId: 3, channelIdx: 0 }]);
 });
 
 test("pending analysis hides stale spectrograms and preserves only unchanged waveforms", async () => {
   const { metadataForRender, staleChannels } =
     await import("../packages/viewer/src/modules/renderMetadata.ts");
-  const tracks = new Map([[1, { trackId: 1, channels: 1, audioRevision: 3 }]]);
+  const tracks = new Map([[1, { trackId: 1, numChannels: 1, audioRevision: 3 }]]);
   const metadata = new Map([
     [
       "1_0",

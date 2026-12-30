@@ -27,7 +27,7 @@ pub(super) struct OutputStreamState {
 struct RubatoConfigKey {
     input_sample_rate: u32,
     output_sample_rate: u32,
-    output_channels: usize,
+    n_output_channels: usize,
 }
 
 struct RubatoStreamResampler {
@@ -36,22 +36,22 @@ struct RubatoStreamResampler {
     input_buffer: Vec<Vec<f32>>,
     output_buffer: Vec<Vec<f32>>,
     queued_interleaved: Vec<f32>,
-    queued_offset: usize,
-    pending_delay_drop: usize,
-    input_cursor_frame: usize,
-    drain_chunks_left: usize,
+    i_queued_sample: usize,
+    n_delay_frames_to_drop: usize,
+    i_input_frame: usize,
+    n_drain_chunks_left: usize,
 }
 
 impl RubatoStreamResampler {
     fn new(
         input_sample_rate: u32,
         output_sample_rate: u32,
-        output_channels: usize,
+        n_output_channels: usize,
     ) -> Result<Self, String> {
         if input_sample_rate == 0 || output_sample_rate == 0 {
             return Err("Invalid sample rate for resampler".to_string());
         }
-        if output_channels == 0 {
+        if n_output_channels == 0 {
             return Err("Invalid output channel count for resampler".to_string());
         }
 
@@ -68,28 +68,28 @@ impl RubatoStreamResampler {
             1.0,
             &params,
             RUBATO_CHUNK_SIZE,
-            output_channels,
+            n_output_channels,
             FixedAsync::Output,
         )
         .map_err(|e| format!("Failed to build rubato resampler: {}", e))?;
-        let pending_delay_drop = resampler.output_delay();
-        let input_buffer = vec![vec![0.; resampler.input_frames_max()]; output_channels];
-        let output_buffer = vec![vec![0.; resampler.output_frames_max()]; output_channels];
+        let n_delay_frames_to_drop = resampler.output_delay();
+        let input_buffer = vec![vec![0.; resampler.input_frames_max()]; n_output_channels];
+        let output_buffer = vec![vec![0.; resampler.output_frames_max()]; n_output_channels];
 
         Ok(Self {
             key: RubatoConfigKey {
                 input_sample_rate,
                 output_sample_rate,
-                output_channels,
+                n_output_channels,
             },
             resampler,
             input_buffer,
             output_buffer,
-            queued_interleaved: Vec::with_capacity(output_channels * RUBATO_CHUNK_SIZE * 4),
-            queued_offset: 0,
-            pending_delay_drop,
-            input_cursor_frame: 0,
-            drain_chunks_left: 0,
+            queued_interleaved: Vec::with_capacity(n_output_channels * RUBATO_CHUNK_SIZE * 4),
+            i_queued_sample: 0,
+            n_delay_frames_to_drop,
+            i_input_frame: 0,
+            n_drain_chunks_left: 0,
         })
     }
 
@@ -97,72 +97,73 @@ impl RubatoStreamResampler {
         &self,
         input_sample_rate: u32,
         output_sample_rate: u32,
-        output_channels: usize,
+        n_output_channels: usize,
     ) -> bool {
         self.key
             == RubatoConfigKey {
                 input_sample_rate,
                 output_sample_rate,
-                output_channels,
+                n_output_channels,
             }
     }
 
     fn reset_for_cursor(&mut self, position_frame: f64) {
         self.resampler.reset();
-        self.pending_delay_drop = self.resampler.output_delay();
-        self.input_cursor_frame = position_frame.max(0.).floor() as usize;
-        self.drain_chunks_left = 0;
+        self.n_delay_frames_to_drop = self.resampler.output_delay();
+        self.i_input_frame = position_frame.max(0.).floor() as usize;
+        self.n_drain_chunks_left = 0;
         self.queued_interleaved.clear();
-        self.queued_offset = 0;
+        self.i_queued_sample = 0;
     }
 
-    fn output_frames_available(&self) -> usize {
-        let available_samples = self
+    fn n_available_output_frames(&self) -> usize {
+        let n_available_samples = self
             .queued_interleaved
             .len()
-            .saturating_sub(self.queued_offset);
-        available_samples / self.key.output_channels
+            .saturating_sub(self.i_queued_sample);
+        n_available_samples / self.key.n_output_channels
     }
 
     fn read_frame(&mut self, dst: &mut [f32]) -> bool {
-        if dst.len() < self.key.output_channels || self.output_frames_available() == 0 {
+        if dst.len() < self.key.n_output_channels || self.n_available_output_frames() == 0 {
             return false;
         }
-        let start = self.queued_offset;
-        let end = start + self.key.output_channels;
-        dst[..self.key.output_channels].copy_from_slice(&self.queued_interleaved[start..end]);
-        self.queued_offset = end;
+        let i_start_sample = self.i_queued_sample;
+        let i_end_sample = i_start_sample + self.key.n_output_channels;
+        dst[..self.key.n_output_channels]
+            .copy_from_slice(&self.queued_interleaved[i_start_sample..i_end_sample]);
+        self.i_queued_sample = i_end_sample;
 
-        if self.queued_offset == self.queued_interleaved.len() {
+        if self.i_queued_sample == self.queued_interleaved.len() {
             self.queued_interleaved.clear();
-            self.queued_offset = 0;
-        } else if self.queued_offset >= RUBATO_QUEUE_COMPACT_THRESHOLD
-            && self.queued_offset * 2 >= self.queued_interleaved.len()
+            self.i_queued_sample = 0;
+        } else if self.i_queued_sample >= RUBATO_QUEUE_COMPACT_THRESHOLD
+            && self.i_queued_sample * 2 >= self.queued_interleaved.len()
         {
-            self.queued_interleaved.drain(..self.queued_offset);
-            self.queued_offset = 0;
+            self.queued_interleaved.drain(..self.i_queued_sample);
+            self.i_queued_sample = 0;
         }
         true
     }
 
-    fn append_output(&mut self, out_frames: usize) {
-        if out_frames == 0 {
+    fn append_output(&mut self, n_output_frames: usize) {
+        if n_output_frames == 0 {
             return;
         }
 
-        let dropped = self.pending_delay_drop.min(out_frames);
-        self.pending_delay_drop -= dropped;
-        let kept_frames = out_frames - dropped;
-        if kept_frames == 0 {
+        let n_dropped_frames = self.n_delay_frames_to_drop.min(n_output_frames);
+        self.n_delay_frames_to_drop -= n_dropped_frames;
+        let n_kept_frames = n_output_frames - n_dropped_frames;
+        if n_kept_frames == 0 {
             return;
         }
 
         self.queued_interleaved
-            .reserve(kept_frames * self.key.output_channels);
-        for frame_idx in dropped..out_frames {
-            for channel in 0..self.key.output_channels {
+            .reserve(n_kept_frames * self.key.n_output_channels);
+        for i_frame in n_dropped_frames..n_output_frames {
+            for i_ch in 0..self.key.n_output_channels {
                 self.queued_interleaved
-                    .push(self.output_buffer[channel][frame_idx]);
+                    .push(self.output_buffer[i_ch][i_frame]);
             }
         }
     }
@@ -170,69 +171,65 @@ impl RubatoStreamResampler {
     fn process_chunk(
         &mut self,
         playback: &PlaybackData,
-        total_frames: usize,
+        n_total_frames: usize,
     ) -> Result<bool, String> {
-        if self.input_cursor_frame >= total_frames && self.drain_chunks_left == 0 {
+        if self.i_input_frame >= n_total_frames && self.n_drain_chunks_left == 0 {
             return Ok(false);
         }
-        let output_channels = self.key.output_channels;
-        let needed_input_frames = self.resampler.input_frames_next();
+        let n_out_channels = self.key.n_output_channels;
+        let n_needed_input_frames = self.resampler.input_frames_next();
 
-        for input_buffer_channel in self.input_buffer.iter_mut().take(output_channels) {
-            if input_buffer_channel.len() < needed_input_frames {
-                input_buffer_channel.resize(needed_input_frames, 0.);
+        for input_channel in self.input_buffer.iter_mut().take(n_out_channels) {
+            if input_channel.len() < n_needed_input_frames {
+                input_channel.resize(n_needed_input_frames, 0.);
             }
-            input_buffer_channel[..needed_input_frames].fill(0.);
+            input_channel[..n_needed_input_frames].fill(0.);
         }
 
-        let available_input_frames = total_frames.saturating_sub(self.input_cursor_frame);
-        let copied_input_frames = available_input_frames.min(needed_input_frames);
-        for frame_offset in 0..copied_input_frames {
-            let source_frame_idx = self.input_cursor_frame + frame_offset;
-            for (output_channel, input_buffer_channel) in self
+        let n_available_input_frames = n_total_frames.saturating_sub(self.i_input_frame);
+        let n_copied_input_frames = n_available_input_frames.min(n_needed_input_frames);
+        for i_frame in 0..n_copied_input_frames {
+            let i_source_frame = self.i_input_frame + i_frame;
+            for (i_out_ch, input_channel) in self
                 .input_buffer
                 .iter_mut()
                 .enumerate()
-                .take(output_channels)
+                .take(n_out_channels)
             {
-                input_buffer_channel[frame_offset] = source_sample_for_output(
-                    playback,
-                    source_frame_idx,
-                    output_channel,
-                    output_channels,
-                );
+                input_channel[i_frame] =
+                    source_sample_for_output(playback, i_source_frame, i_out_ch, n_out_channels);
             }
         }
-        self.input_cursor_frame += copied_input_frames;
-        if self.input_cursor_frame >= total_frames && self.drain_chunks_left == 0 {
-            self.drain_chunks_left = 1;
+        self.i_input_frame += n_copied_input_frames;
+        if self.i_input_frame >= n_total_frames && self.n_drain_chunks_left == 0 {
+            self.n_drain_chunks_left = 1;
         }
-        if copied_input_frames == 0 && self.drain_chunks_left > 0 {
-            self.drain_chunks_left -= 1;
+        if n_copied_input_frames == 0 && self.n_drain_chunks_left > 0 {
+            self.n_drain_chunks_left -= 1;
         }
 
         let output_frames_capacity = self.output_buffer.first().map_or(0, Vec::len);
         let input_adapter = SequentialSliceOfVecs::new(
             self.input_buffer.as_slice(),
-            output_channels,
-            needed_input_frames,
+            n_out_channels,
+            n_needed_input_frames,
         )
         .map_err(|e| format!("rubato input adapter error: {}", e))?;
         let mut output_adapter = SequentialSliceOfVecs::new_mut(
             self.output_buffer.as_mut_slice(),
-            output_channels,
+            n_out_channels,
             output_frames_capacity,
         )
         .map_err(|e| format!("rubato output adapter error: {}", e))?;
-        let (_, out_frames) = self
+        let (_, n_output_frames) = self
             .resampler
             .process_into_buffer(&input_adapter, &mut output_adapter, None)
             .map_err(|e| format!("rubato process error: {}", e))?;
-        self.append_output(out_frames);
+        self.append_output(n_output_frames);
 
-        Ok(self.output_frames_available() > 0
-            || self.input_cursor_frame < total_frames
-            || self.drain_chunks_left > 0)
+        Ok(self.n_available_output_frames() > 0
+            || self.i_input_frame < n_total_frames
+            || self.n_drain_chunks_left > 0)
     }
 }
 
@@ -245,34 +242,34 @@ struct RenderState {
 
 fn source_sample_for_output(
     playback: &PlaybackData,
-    source_frame_idx: usize,
-    output_channel: usize,
-    output_channels: usize,
+    i_source_frame: usize,
+    i_output_channel: usize,
+    n_output_channels: usize,
 ) -> f32 {
-    if playback.input_channels == 0 {
+    if playback.n_input_channels == 0 {
         return 0.;
     }
-    let source_offset = source_frame_idx * playback.input_channels;
-    if source_offset >= playback.samples.len() {
+    let i_source_sample = i_source_frame * playback.n_input_channels;
+    if i_source_sample >= playback.samples.len() {
         return 0.;
     }
 
-    if playback.input_channels == 1 {
-        return playback.samples[source_offset];
+    if playback.n_input_channels == 1 {
+        return playback.samples[i_source_sample];
     }
 
-    if output_channels == 1 {
-        let left = playback.samples[source_offset];
-        let right = playback.samples[source_offset + 1.min(playback.input_channels - 1)];
+    if n_output_channels == 1 {
+        let left = playback.samples[i_source_sample];
+        let right = playback.samples[i_source_sample + 1.min(playback.n_input_channels - 1)];
         return (left + right) * 0.5;
     }
 
-    let source_channel = if playback.input_channels == 2 {
-        output_channel % 2
+    let i_source_channel = if playback.n_input_channels == 2 {
+        i_output_channel % 2
     } else {
-        output_channel.min(playback.input_channels - 1)
+        i_output_channel.min(playback.n_input_channels - 1)
     };
-    playback.samples[source_offset + source_channel]
+    playback.samples[i_source_sample + i_source_channel]
 }
 
 fn fill_silence<T, F>(data: &mut [T], convert: &F)
@@ -285,11 +282,11 @@ where
     }
 }
 
-fn playback_total_frames(playback: &PlaybackData) -> usize {
+fn n_playback_frames(playback: &PlaybackData) -> usize {
     playback
         .samples
         .len()
-        .checked_div(playback.input_channels)
+        .checked_div(playback.n_input_channels)
         .unwrap_or(0)
 }
 
@@ -305,9 +302,9 @@ fn clamp_output<T: SizedSample>(value: f32) -> f32 {
 
 fn fill_output_without_resampler<T, F>(
     data: &mut [T],
-    output_channels: usize,
+    n_output_channels: usize,
     playback: &mut PlaybackData,
-    total_frames: usize,
+    n_total_frames: usize,
     shared: &SharedPlayback,
     convert: &F,
 ) where
@@ -315,9 +312,9 @@ fn fill_output_without_resampler<T, F>(
     F: Fn(f32) -> T,
 {
     let mut reached_end = false;
-    for frame in data.chunks_mut(output_channels) {
-        let source_frame_idx = playback.position_frame.max(0.).floor() as usize;
-        if source_frame_idx >= total_frames {
+    for frame in data.chunks_mut(n_output_channels) {
+        let i_source_frame = playback.position_frame.max(0.).floor() as usize;
+        if i_source_frame >= n_total_frames {
             reached_end = true;
             for sample in frame {
                 *sample = convert(0.);
@@ -325,20 +322,16 @@ fn fill_output_without_resampler<T, F>(
             continue;
         }
 
-        for (output_channel, sample) in frame.iter_mut().enumerate() {
-            let value = source_sample_for_output(
-                playback,
-                source_frame_idx,
-                output_channel,
-                output_channels,
-            );
+        for (i_out_ch, sample) in frame.iter_mut().enumerate() {
+            let value =
+                source_sample_for_output(playback, i_source_frame, i_out_ch, n_output_channels);
             *sample = convert(clamp_output::<T>(value * playback.volume));
         }
-        playback.position_frame = (playback.position_frame + 1.).min(total_frames as f64);
+        playback.position_frame = (playback.position_frame + 1.).min(n_total_frames as f64);
     }
 
     if reached_end {
-        playback.position_frame = total_frames as f64;
+        playback.position_frame = n_total_frames as f64;
         if playback.is_playing {
             playback.is_playing = false;
             shared.mark_track_end();
@@ -348,7 +341,7 @@ fn fill_output_without_resampler<T, F>(
 
 fn fill_output_with_rubato<T, F>(
     data: &mut [T],
-    output_channels: usize,
+    n_output_channels: usize,
     output_sample_rate: u32,
     playback: &mut PlaybackData,
     render_state: &mut RenderState,
@@ -363,13 +356,16 @@ fn fill_output_with_rubato<T, F>(
 
     let needs_new_resampler = match render_state.rubato_resampler.as_ref() {
         Some(resampler) => {
-            !resampler.matches(playback.sample_rate, output_sample_rate, output_channels)
+            !resampler.matches(playback.sample_rate, output_sample_rate, n_output_channels)
         }
         None => true,
     };
     if needs_new_resampler {
-        match RubatoStreamResampler::new(playback.sample_rate, output_sample_rate, output_channels)
-        {
+        match RubatoStreamResampler::new(
+            playback.sample_rate,
+            output_sample_rate,
+            n_output_channels,
+        ) {
             Ok(resampler) => {
                 render_state.rubato_resampler = Some(resampler);
                 cursor_changed = true;
@@ -388,31 +384,32 @@ fn fill_output_with_rubato<T, F>(
     if cursor_changed {
         resampler.reset_for_cursor(playback.position_frame);
     }
-    if render_state.frame_buffer.len() < output_channels {
-        render_state.frame_buffer.resize(output_channels, 0.);
+    if render_state.frame_buffer.len() < n_output_channels {
+        render_state.frame_buffer.resize(n_output_channels, 0.);
     }
 
-    let total_frames = playback_total_frames(playback);
+    let n_total_frames = n_playback_frames(playback);
     let step = playback.sample_rate as f64 / output_sample_rate as f64;
     let mut reached_end = false;
     let mut process_error: Option<(usize, String)> = None;
 
-    for (frame_idx, frame) in data.chunks_mut(output_channels).enumerate() {
-        let mut has_frame = resampler.read_frame(&mut render_state.frame_buffer[..output_channels]);
+    for (i_frame, frame) in data.chunks_mut(n_output_channels).enumerate() {
+        let mut has_frame =
+            resampler.read_frame(&mut render_state.frame_buffer[..n_output_channels]);
         let mut can_generate = true;
-        let mut attempts = 0;
-        while !has_frame && can_generate && attempts < RUBATO_MAX_GENERATE_ATTEMPTS {
-            attempts += 1;
-            match resampler.process_chunk(playback, total_frames) {
+        let mut n_attempts = 0;
+        while !has_frame && can_generate && n_attempts < RUBATO_MAX_GENERATE_ATTEMPTS {
+            n_attempts += 1;
+            match resampler.process_chunk(playback, n_total_frames) {
                 Ok(has_more) => {
                     can_generate = has_more;
                 }
                 Err(err) => {
-                    process_error = Some((frame_idx, err));
+                    process_error = Some((i_frame, err));
                     break;
                 }
             }
-            has_frame = resampler.read_frame(&mut render_state.frame_buffer[..output_channels]);
+            has_frame = resampler.read_frame(&mut render_state.frame_buffer[..n_output_channels]);
         }
 
         if process_error.is_some() {
@@ -427,24 +424,24 @@ fn fill_output_with_rubato<T, F>(
             continue;
         }
 
-        for (output_channel, sample) in frame.iter_mut().enumerate() {
-            let value = render_state.frame_buffer[output_channel] * playback.volume;
+        for (i_out_ch, sample) in frame.iter_mut().enumerate() {
+            let value = render_state.frame_buffer[i_out_ch] * playback.volume;
             *sample = convert(clamp_output::<T>(value));
         }
-        playback.position_frame = (playback.position_frame + step).min(total_frames as f64);
+        playback.position_frame = (playback.position_frame + step).min(n_total_frames as f64);
     }
 
-    if let Some((failed_frame_idx, err)) = process_error {
+    if let Some((i_failed_frame, err)) = process_error {
         log::error!("{}", err);
         playback.is_playing = false;
         shared.mark_stream_error(err);
-        let start = failed_frame_idx * output_channels;
-        fill_silence(&mut data[start..], convert);
+        let i_start_sample = i_failed_frame * n_output_channels;
+        fill_silence(&mut data[i_start_sample..], convert);
         return;
     }
 
     if reached_end {
-        playback.position_frame = total_frames as f64;
+        playback.position_frame = n_total_frames as f64;
         if playback.is_playing {
             playback.is_playing = false;
             shared.mark_track_end();
@@ -454,7 +451,7 @@ fn fill_output_with_rubato<T, F>(
 
 fn fill_output<T, F>(
     data: &mut [T],
-    output_channels: usize,
+    n_output_channels: usize,
     output_sample_rate: u32,
     shared: &SharedPlayback,
     render_state: &mut RenderState,
@@ -465,21 +462,21 @@ fn fill_output<T, F>(
 {
     let mut playback = shared.data.lock();
 
-    if output_channels == 0 || output_sample_rate == 0 {
+    if n_output_channels == 0 || output_sample_rate == 0 {
         return;
     }
 
     if !playback.is_playing
         || playback.samples.is_empty()
-        || playback.input_channels == 0
+        || playback.n_input_channels == 0
         || playback.sample_rate == 0
     {
         fill_silence(data, &convert);
         return;
     }
 
-    let total_frames = playback_total_frames(&playback);
-    if total_frames == 0 {
+    let n_total_frames = n_playback_frames(&playback);
+    if n_total_frames == 0 {
         playback.is_playing = false;
         playback.position_frame = 0.;
         shared.mark_track_end();
@@ -491,9 +488,9 @@ fn fill_output<T, F>(
         render_state.rubato_resampler = None;
         fill_output_without_resampler(
             data,
-            output_channels,
+            n_output_channels,
             &mut playback,
-            total_frames,
+            n_total_frames,
             shared,
             &convert,
         );
@@ -502,7 +499,7 @@ fn fill_output<T, F>(
 
     fill_output_with_rubato(
         data,
-        output_channels,
+        n_output_channels,
         output_sample_rate,
         &mut playback,
         render_state,
@@ -517,7 +514,7 @@ fn build_sample_stream<T: SizedSample>(
     shared: &Arc<SharedPlayback>,
     convert: impl Fn(f32) -> T + Send + 'static,
 ) -> Result<Stream, cpal::Error> {
-    let output_channels = config.channels as usize;
+    let n_out_channels = config.channels as usize;
     let sample_rate = config.sample_rate;
     let shared_for_error = Arc::clone(shared);
     let err_fn = move |err: cpal::Error| {
@@ -532,7 +529,7 @@ fn build_sample_stream<T: SizedSample>(
         move |data: &mut [T], _| {
             fill_output(
                 data,
-                output_channels,
+                n_out_channels,
                 sample_rate,
                 &shared,
                 &mut render_state,
@@ -552,7 +549,7 @@ fn build_output_stream(
     let device_identity = device_identity(&device)?;
 
     let (config, sample_format, selected_sr) = choose_stream_config(&device, requested_sr)?;
-    let output_channels = config.channels as usize;
+    let n_out_channels = config.channels as usize;
 
     let stream = match sample_format {
         SampleFormat::F32 => {
@@ -588,7 +585,7 @@ fn build_output_stream(
         device_identity.name,
         device_identity.id,
         selected_sr,
-        output_channels,
+        n_out_channels,
         sample_format
     );
 
@@ -623,10 +620,10 @@ pub(super) fn rebuild_stream(
 mod tests {
     use super::*;
 
-    fn playback(samples: Vec<f32>, input_channels: usize) -> PlaybackData {
+    fn playback(samples: Vec<f32>, n_input_channels: usize) -> PlaybackData {
         PlaybackData {
             samples,
-            input_channels,
+            n_input_channels,
             sample_rate: 48_000,
             volume: 1.0,
             ..Default::default()
@@ -761,7 +758,7 @@ mod tests {
         {
             let mut playback = shared.data.lock();
             playback.samples = vec![0.5, -0.5];
-            playback.input_channels = 1;
+            playback.n_input_channels = 1;
             playback.sample_rate = 48_000;
             playback.is_playing = false;
         }

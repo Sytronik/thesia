@@ -15,28 +15,28 @@ export type AudioRenderMetadata = {
   waveformRevision: number;
   spectrogramRevision: number;
   sampleRate: number;
-  sampleCount: number;
+  numSamples: number;
   durationSec: number;
   isClipped: boolean;
   spectrogramWidth: number;
   spectrogramHeight: number;
-  waveformTileBins: number;
+  numWaveformTileBins: number;
   spectrogramTileSize: number;
 };
 
 export interface TrackChannel {
   trackId: number;
-  channel: number;
+  channelIdx: number;
 }
 export interface WaveformTileRequest extends TrackChannel {
   level: number;
-  tileIndex: number;
+  tileIdx: number;
 }
 export interface SpectrogramTileRequest extends TrackChannel {
   levelX: number;
   levelY: number;
-  tileX: number;
-  tileY: number;
+  tileXIdx: number;
+  tileYIdx: number;
 }
 
 export interface TileHost {
@@ -45,7 +45,7 @@ export interface TileHost {
   getSpectrogramTile(request: SpectrogramTileRequest): Promise<SpectrogramTile | null>;
   showAxisContextMenu?(kind: AxisKind, trackId: number): Promise<void>;
   getLimiterGainEnvelope?(trackId: number): Promise<Float32Array | null>;
-  maxConcurrentTiles?: number;
+  maxNumConcurrentTiles?: number;
 }
 
 export interface TimelinePosition {
@@ -66,7 +66,7 @@ export interface TimelinePosition {
 export interface TrackInfo {
   trackId: number;
   /** Zero reserves a saved track row until its audio can be loaded. */
-  channels: number;
+  numChannels: number;
   durationSec: number;
   sampleRate: number;
   audioRevision: number;
@@ -155,12 +155,12 @@ export function trackLayout(tracks: Iterable<TrackInfo>) {
   const channelsByTrack = new Map<number, TrackChannel[]>();
   let maxTrackSec = 0,
     maxTrackHz = 0;
-  for (const { trackId, channels, sampleRate, durationSec } of tracks) {
+  for (const { trackId, numChannels, sampleRate, durationSec } of tracks) {
     maxTrackSec = Math.max(maxTrackSec, durationSec);
     maxTrackHz = Math.max(maxTrackHz, sampleRate / 2);
     channelsByTrack.set(
       trackId,
-      Array.from({ length: channels }, (_, channel) => ({ trackId, channel })),
+      Array.from({ length: numChannels }, (_, channelIdx) => ({ trackId, channelIdx })),
     );
   }
   return { maxTrackSec, maxTrackHz, channelsByTrack };

@@ -96,8 +96,8 @@ impl AudioTrack {
     }
 
     #[inline]
-    pub fn channel(&'_ self, ch: usize) -> ArrayView1<'_, f32> {
-        self.audio.channel(ch)
+    pub fn channel(&'_ self, i_ch: usize) -> ArrayView1<'_, f32> {
+        self.audio.channel(i_ch)
     }
 
     pub fn interleaved_samples(&self) -> Vec<f32> {
@@ -105,8 +105,8 @@ impl AudioTrack {
     }
 
     #[inline]
-    pub fn channel_for_drawing(&'_ self, ch: usize) -> (ArrayView1<'_, f32>, bool) {
-        self.audio.channel_for_drawing(ch)
+    pub fn channel_for_drawing(&'_ self, i_ch: usize) -> (ArrayView1<'_, f32>, bool) {
+        self.audio.channel_for_drawing(i_ch)
     }
 
     #[inline]
@@ -222,7 +222,7 @@ impl TrackList {
         let track = &self[track_id];
         crate::TrackInfo {
             track_id,
-            channels: track.n_ch(),
+            n_channels: track.n_ch(),
             sample_rate: track.sr(),
             duration_sec: track.sec(),
             audio_revision: self.revisions[&track_id],
@@ -349,8 +349,8 @@ impl TrackList {
             if id < self.tracks.len()
                 && let Some(removed) = self.tracks[id].take()
             {
-                for ch in 0..removed.n_ch() {
-                    removed_id_ch_tuples.push((id, ch));
+                for i_ch in 0..removed.n_ch() {
+                    removed_id_ch_tuples.push((id, i_ch));
                 }
                 if id == self.id_max_sec {
                     need_update_max_sec = true;
@@ -364,7 +364,7 @@ impl TrackList {
             .iter()
             .enumerate()
             .rev()
-            .find_map(|(i, x)| if x.is_some() { Some(i) } else { None });
+            .find_map(|(i_track, x)| if x.is_some() { Some(i_track) } else { None });
         match last_id {
             Some(last_id) if self.tracks.len() > 2 * (last_id + 1) => {
                 self.tracks.truncate(last_id + 1);
@@ -441,7 +441,7 @@ impl TrackList {
             .filter(|&&id| self.has(id))
             .flat_map(|&id| {
                 let n_ch = self[id].n_ch();
-                (0..n_ch).map(move |ch| (id, ch))
+                (0..n_ch).map(move |i_ch| (id, i_ch))
             })
             .collect()
     }
@@ -498,7 +498,7 @@ impl TrackList {
             .collect();
         let mut filenames = unique_filenames(paths);
         self.filenames = (0..self.tracks.len())
-            .map(|i| filenames.remove(&i))
+            .map(|i_track| filenames.remove(&i_track))
             .collect();
     }
 
@@ -511,8 +511,8 @@ impl TrackList {
 
 impl Index<usize> for TrackList {
     type Output = AudioTrack;
-    fn index(&self, i: usize) -> &Self::Output {
-        self.tracks[i]
+    fn index(&self, i_track: usize) -> &Self::Output {
+        self.tracks[i_track]
             .as_ref()
             .expect("[get_track] Wrong Track ID!")
     }

@@ -9,7 +9,7 @@ import { CHANNEL } from "@thesia/viewer/prototypes/constants/tracks";
 type TrackSummaryProps = {
   trackId: number;
   fetchData: (id: number) => Promise<TrackSummaryData>;
-  chCount: number;
+  numChannels: number;
   className: string;
   commonNormalize: NormalizeTarget;
   commonGuardClipping: GuardClippingMode;
@@ -21,7 +21,8 @@ type TooltipPosition = {
 };
 
 function TrackSummary(props: TrackSummaryProps) {
-  const { fetchData, trackId, chCount, className, commonNormalize, commonGuardClipping } = props;
+  const { fetchData, trackId, numChannels, className, commonNormalize, commonGuardClipping } =
+    props;
   const [tooltipPosition, setTooltipPosition] = useState<TooltipPosition | null>(null);
   const pathNameElem = useRef<HTMLSpanElement>(null);
   const pathElem = useRef<HTMLSpanElement>(null);
@@ -85,8 +86,8 @@ function TrackSummary(props: TrackSummaryProps) {
     );
 
   const createGuardClipStatsTooltip = () => {
-    const guardClipStatsLines = data.guardClipStats.map(([channel, stat]) =>
-      channel >= 0 ? `${CHANNEL[chCount]?.[channel] ?? channel + 1}: ${stat}` : stat,
+    const guardClipStatsLines = data.guardClipStats.map(([channelIdx, stat]) =>
+      channelIdx >= 0 ? `${CHANNEL[numChannels]?.[channelIdx] ?? channelIdx + 1}: ${stat}` : stat,
     );
     return (
       <>
@@ -110,9 +111,9 @@ function TrackSummary(props: TrackSummaryProps) {
           place="bottom"
           positionStrategy="fixed"
         >
-          {guardClipStatsLines.map((line, index) => (
-            <React.Fragment key={`${index}-${line}`}>
-              {index > 0 ? <br /> : null}
+          {guardClipStatsLines.map((line, lineIdx) => (
+            <React.Fragment key={`${lineIdx}-${line}`}>
+              {lineIdx > 0 ? <br /> : null}
               {line}
             </React.Fragment>
           ))}

@@ -9,9 +9,9 @@ const spectrogramKey = (
   revision: number,
   levelX: number,
   levelY: number,
-  tileX: number,
-  tileY: number,
-) => `s:${rowKey}:${revision}:${levelX}:${levelY}:${tileX}:${tileY}`;
+  tileXIdx: number,
+  tileYIdx: number,
+) => `s:${rowKey}:${revision}:${levelX}:${levelY}:${tileXIdx}:${tileYIdx}`;
 const log2Level = (scale: number) => Math.max(0, Math.floor(Math.log2(Math.max(scale, 1))));
 
 export function createRowLayer(
@@ -69,8 +69,8 @@ type SpectrogramOptions = {
     revision: number,
     levelX: number,
     levelY: number,
-    tileX: number,
-    tileY: number,
+    tileXIdx: number,
+    tileYIdx: number,
   ) => void;
   onTile: () => void;
 };
@@ -114,7 +114,7 @@ export function drawSpectrogram(
   const scaleX = 2 ** levelX;
   const tileSize = rowMetadata.spectrogramTileSize;
   const lodWidth = Math.ceil(rowMetadata.spectrogramWidth / scaleX);
-  const maxTileX = Math.max(Math.ceil(lodWidth / tileSize) - 1, 0);
+  const maxTileXIdx = Math.max(Math.ceil(lodWidth / tileSize) - 1, 0);
   const sourceTop =
     rowMetadata.spectrogramHeight -
     WasmAPI.freqHzToPos(freqScale, minHz, rowMetadata.spectrogramHeight, 0, maxTrackHz, maxTrackHz);
@@ -128,26 +128,29 @@ export function drawSpectrogram(
   const levelY = log2Level(sourceHeight / Math.max(imageHeight, 1));
   const scaleY = 2 ** levelY;
   const lodHeight = Math.ceil(rowMetadata.spectrogramHeight / scaleY);
-  const maxTileY = Math.max(Math.ceil(lodHeight / tileSize) - 1, 0);
-  const firstTileX = Math.max(
+  const maxTileYIdx = Math.max(Math.ceil(lodHeight / tileSize) - 1, 0);
+  const firstTileXIdx = Math.max(
     Math.floor((startSec * basePxPerSec) / scaleX / tileSize) - tilePadding,
     0,
   );
-  const lastTileX = Math.min(
+  const lastTileXIdx = Math.min(
     Math.floor(((startSec + width / pxPerSec) * basePxPerSec) / scaleX / tileSize) + tilePadding,
-    maxTileX,
+    maxTileXIdx,
   );
-  const firstTileY = Math.max(Math.floor(sourceTop / scaleY / tileSize) - tilePadding, 0);
-  const lastTileY = Math.min(Math.floor(sourceBottom / scaleY / tileSize) + tilePadding, maxTileY);
-  for (let tileY = firstTileY; tileY <= lastTileY; tileY += 1) {
-    for (let tileX = firstTileX; tileX <= lastTileX; tileX += 1) {
+  const firstTileYIdx = Math.max(Math.floor(sourceTop / scaleY / tileSize) - tilePadding, 0);
+  const lastTileYIdx = Math.min(
+    Math.floor(sourceBottom / scaleY / tileSize) + tilePadding,
+    maxTileYIdx,
+  );
+  for (let tileYIdx = firstTileYIdx; tileYIdx <= lastTileYIdx; tileYIdx += 1) {
+    for (let tileXIdx = firstTileXIdx; tileXIdx <= lastTileXIdx; tileXIdx += 1) {
       const key = spectrogramKey(
         row.rowKey,
         rowMetadata.spectrogramRevision,
         levelX,
         levelY,
-        tileX,
-        tileY,
+        tileXIdx,
+        tileYIdx,
       );
       visibleTileKeys.add(key);
       const cachedTexture = textureCache.get(key);
@@ -158,8 +161,8 @@ export function drawSpectrogram(
           rowMetadata.spectrogramRevision,
           levelX,
           levelY,
-          tileX,
-          tileY,
+          tileXIdx,
+          tileYIdx,
         );
         continue;
       }

@@ -18,7 +18,7 @@ type TrackInfoProps = {
   id: number;
   fetchData: (id: number) => Promise<TrackSummaryData>;
   showTrackContextMenu?: () => void;
-  index: number;
+  trackIdx: number;
   trackChannels: TrackChannels;
   selectedTrackIds: number[];
   channelHeight: number;
@@ -29,13 +29,13 @@ type TrackInfoProps = {
   selectTrack: (e: React.MouseEvent | null, id: number) => number[];
   hideImage: (id: number) => void;
   hideTracks: (dragId: number, ids: number[]) => number;
-  onDnd: (dragIndex: number, hoverIndex: number) => void;
-  showHiddenTracks: (hoverIndex: number) => void;
+  onDnd: (dragIdx: number, hoverIdx: number) => void;
+  showHiddenTracks: (hoverIdx: number) => void;
   showHiddenImage: () => void;
 };
 
 interface DragItem {
-  index: number;
+  trackIdx: number;
   id: string;
   type: string;
 }
@@ -45,7 +45,7 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
     id,
     fetchData,
     showTrackContextMenu,
-    index,
+    trackIdx,
     trackChannels,
     selectedTrackIds,
     channelHeight,
@@ -82,10 +82,10 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
   );
   const channels = useMemo(
     () =>
-      trackChannels.map((source, ch) => {
+      trackChannels.map((source, chIdx) => {
         return (
           <div key={channelKey(source)} className={styles.ch} style={{ height: imgHeight }}>
-            <span>{CHANNEL[trackChannels.length]?.[ch] ?? ch + 1}</span>
+            <span>{CHANNEL[trackChannels.length]?.[chIdx] ?? chIdx + 1}</span>
           </div>
         );
       }),
@@ -97,7 +97,7 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
         trackId={id}
         fetchData={fetchData}
         className={styles.TrackSummary}
-        chCount={trackChannels.length}
+        numChannels={trackChannels.length}
         commonNormalize={commonNormalize}
         commonGuardClipping={commonGuardClipping}
       />
@@ -116,11 +116,11 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
       hover(item: DragItem, monitor) {
         if (!trackInfoElem.current) return;
 
-        const dragIndex = item.index;
-        const hoverIndex = index;
+        const dragIdx = item.trackIdx;
+        const hoverIdx = trackIdx;
 
         // Don't replace items with themselves
-        if (dragIndex === hoverIndex) return;
+        if (dragIdx === hoverIdx) return;
 
         // Determine rectangle on screen
         const hoverBoundingRect = trackInfoElem.current?.getBoundingClientRect();
@@ -139,22 +139,22 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
         // When dragging upwards, only move when the cursor is above 50%
 
         // Dragging downwards
-        if (dragIndex < hoverIndex && hoverClientY < hoverMiddleY) return;
+        if (dragIdx < hoverIdx && hoverClientY < hoverMiddleY) return;
 
         // Dragging upwards
-        if (dragIndex > hoverIndex && hoverClientY > hoverMiddleY) return;
+        if (dragIdx > hoverIdx && hoverClientY > hoverMiddleY) return;
 
         // Time to actually perform the action
-        onDnd(dragIndex, hoverIndex);
+        onDnd(dragIdx, hoverIdx);
 
         // Note: we're mutating the monitor item here!
         // Generally it's better to avoid mutations,
         // but it's good here for the sake of performance
         // to avoid expensive index searches.
-        item.index = hoverIndex;
+        item.trackIdx = hoverIdx;
       },
     },
-    [index, onDnd],
+    [trackIdx, onDnd],
   );
 
   const hasDragged = useRef<boolean>(false);
@@ -174,7 +174,7 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
         hideImage(id);
         return {
           id,
-          index: hideTracks(id, hiddenIds),
+          trackIdx: hideTracks(id, hiddenIds),
           trackSummaryChild: dragPayload.trackSummaryChild,
           style: dragPayload.style,
           channels: dragPayload.channels,
@@ -183,7 +183,7 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
         };
       },
       end: (item) => {
-        showHiddenTracks(item.index);
+        showHiddenTracks(item.trackIdx);
         showHiddenImage();
       },
       collect: (monitor: DragSourceMonitor) => ({

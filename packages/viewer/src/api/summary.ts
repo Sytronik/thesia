@@ -25,19 +25,21 @@ export async function formatTrackSummary(
   formatNumber: (value: number, precision: number) => string,
   mode?: GuardClippingMode,
 ): Promise<TrackSummaryData> {
-  const summary = track.channels ? await track.getSummary() : null;
+  const summary = track.numChannels ? await track.getSummary() : null;
   const prefix = mode
     ? { Clip: "clipped", ReduceGlobalLevel: "globally reduced", Limiter: "reduced" }[mode] + " by "
     : "";
   return {
     fileName: fileName.replaceAll("\\", "/"),
-    time: track.channels ? new Date(track.durationSec * 1000).toISOString().substring(11, 23) : "",
+    time: track.numChannels
+      ? new Date(track.durationSec * 1000).toISOString().substring(11, 23)
+      : "",
     formatName: summary?.format ?? "",
     bitDepth: summary?.bitDepth ?? "",
     bitrate: summary?.bitrate ?? "",
-    sampleRate: track.channels ? track.sampleRate / 1000 + " kHz" : "",
+    sampleRate: track.numChannels ? track.sampleRate / 1000 + " kHz" : "",
     globalLUFS: summary ? formatNumber(summary.globalLUFS ?? -Infinity, 2) + " LUFS" : "",
     guardClipStats:
-      summary?.guardClipStats.map(([channel, text]) => [channel, prefix + text]) ?? [],
+      summary?.guardClipStats.map(([channelIdx, text]) => [channelIdx, prefix + text]) ?? [],
   };
 }

@@ -37,11 +37,11 @@ pub fn calc_freq_axis_markers(
     hz_range_min: f32,
     hz_range_max: f32,
     freq_scale: JsValue,
-    max_num_ticks: u32,
-    max_num_labels: u32,
+    max_n_ticks: u32,
+    max_n_labels: u32,
     max_track_hz: f32,
 ) -> JsValue {
-    assert_axis_params(max_num_ticks, max_num_labels);
+    assert_axis_params(max_n_ticks, max_n_labels);
     assert!(hz_range_min < hz_range_max);
 
     let hz_range = (hz_range_min, hz_range_max.min(max_track_hz));
@@ -49,26 +49,26 @@ pub fn calc_freq_axis_markers(
     to_value(&_calc_freq_axis_markers(
         hz_range,
         freq_scale,
-        max_num_ticks,
-        max_num_labels,
+        max_n_ticks,
+        max_n_labels,
     ))
     .unwrap()
 }
 
 #[wasm_bindgen(js_name = calcAmpAxisMarkers)]
 pub fn calc_amp_axis_markers(
-    max_num_ticks: u32,
-    max_num_labels: u32,
+    max_n_ticks: u32,
+    max_n_labels: u32,
     amp_range_min: f32,
     amp_range_max: f32,
 ) -> JsValue {
-    assert_axis_params(max_num_ticks, max_num_labels);
+    assert_axis_params(max_n_ticks, max_n_labels);
     assert!(amp_range_min < amp_range_max);
 
     let amp_range = (amp_range_min, amp_range_max);
     to_value(&_calc_amp_axis_markers(
-        max_num_ticks,
-        max_num_labels,
+        max_n_ticks,
+        max_n_labels,
         amp_range,
     ))
     .unwrap()
@@ -77,21 +77,16 @@ pub fn calc_amp_axis_markers(
 #[allow(non_snake_case)]
 #[wasm_bindgen(js_name = calcDbAxisMarkers)]
 pub fn calc_dB_axis_markers(
-    max_num_ticks: u32,
-    max_num_labels: u32,
+    max_n_ticks: u32,
+    max_n_labels: u32,
     dB_range_min: f32,
     dB_range_max: f32,
 ) -> JsValue {
-    assert_axis_params(max_num_ticks, max_num_labels);
+    assert_axis_params(max_n_ticks, max_n_labels);
     assert!(dB_range_min <= dB_range_max);
 
     let dB_range = (dB_range_min, dB_range_max);
-    to_value(&_calc_dB_axis_markers(
-        max_num_ticks,
-        max_num_labels,
-        dB_range,
-    ))
-    .unwrap()
+    to_value(&_calc_dB_axis_markers(max_n_ticks, max_n_labels, dB_range)).unwrap()
 }
 
 #[wasm_bindgen(js_name = freqPosToHz)]
@@ -131,10 +126,10 @@ pub fn convert_freq_hz_to_pos(
 }
 
 #[inline]
-fn assert_axis_params(max_num_ticks: u32, max_num_labels: u32) {
-    assert!(max_num_ticks >= 2);
-    assert!(max_num_labels >= 2);
-    assert!(max_num_ticks >= max_num_labels);
+fn assert_axis_params(max_n_ticks: u32, max_n_labels: u32) {
+    assert!(max_n_ticks >= 2);
+    assert!(max_n_labels >= 2);
+    assert!(max_n_ticks >= max_n_labels);
 }
 
 #[cfg(test)]

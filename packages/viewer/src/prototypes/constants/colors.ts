@@ -154,8 +154,8 @@ const COLORMAP_RGBF = [
 ]; // prettier-ignore
 
 const colormapRGBA8 = new Uint8Array(COLORMAP_RGBF.length * 4);
-COLORMAP_RGBF.forEach(([r, g, b], i) => {
-  const o = i * 4;
+COLORMAP_RGBF.forEach(([r, g, b], colorIdx) => {
+  const o = colorIdx * 4;
   colormapRGBA8[o] = Math.min(Math.max(Math.round(r * 255), 0), 255);
   colormapRGBA8[o + 1] = Math.min(Math.max(Math.round(g * 255), 0), 255);
   colormapRGBA8[o + 2] = Math.min(Math.max(Math.round(b * 255), 0), 255);

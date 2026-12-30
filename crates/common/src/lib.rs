@@ -42,11 +42,11 @@ where
     }
 }
 
-/// Returns size (n_fft / 2 + 1, n_mel) array
+/// Returns size (n_fft / 2 + 1, n_mel_bands) array
 pub fn calc_mel_fb<A>(
     sr: u32,
     n_fft: usize,
-    n_mel: usize,
+    n_mel_bands: usize,
     fmin: A,
     fmax: Option<A>,
     do_norm: bool,
@@ -57,16 +57,16 @@ where
     usize: AsPrimitive<A>,
 {
     debug_assert_eq!(n_fft % 2, 0);
-    debug_assert_ne!(n_mel, 0);
+    debug_assert_ne!(n_mel_bands, 0);
     let f_nyquist = ((sr as f64) / 2.).as_();
     let fmax = if let Some(f) = fmax { f } else { f_nyquist };
-    let n_freq = n_fft / 2 + 1;
+    let n_freqs = n_fft / 2 + 1;
 
-    let linear_freqs = Array::linspace(A::zero(), f_nyquist, n_freq);
-    let mut mel_freqs = Array::linspace(from_hz(fmin), from_hz(fmax), n_mel + 2);
+    let linear_freqs = Array::linspace(A::zero(), f_nyquist, n_freqs);
+    let mut mel_freqs = Array::linspace(from_hz(fmin), from_hz(fmax), n_mel_bands + 2);
     mel_freqs.mapv_inplace(to_hz);
 
-    let mut weights = Array2::<A>::zeros((n_mel, n_freq));
+    let mut weights = Array2::<A>::zeros((n_mel_bands, n_freqs));
     for (i_m, mut w) in weights.axis_iter_mut(Axis(0)).enumerate() {
         for (i_f, &f) in linear_freqs.indexed_iter() {
             if f <= mel_freqs[i_m] {
@@ -89,16 +89,16 @@ where
 }
 
 pub fn calc_mel_fb_default(sr: u32, n_fft: usize) -> Array2<f32> {
-    let mut n_mel =
+    let mut n_mel_bands =
         (from_hz(sr as f32 / 2.) / from_hz(sr as f32 / n_fft as f32)).mul_add(2., -1.) as usize;
-    n_mel = n_mel.min(n_fft / 2 + 1);
+    n_mel_bands = n_mel_bands.min(n_fft / 2 + 1);
 
     loop {
-        let mel_fb = calc_mel_fb(sr, n_fft, n_mel, 0f32, None, true);
+        let mel_fb = calc_mel_fb(sr, n_fft, n_mel_bands, 0f32, None, true);
         if mel_fb.sum_axis(Axis(0)).iter().all(|&x| x > 0.) {
             break mel_fb;
         }
-        n_mel -= 1;
+        n_mel_bands -= 1;
     }
 }
 
@@ -152,10 +152,10 @@ impl FreqScale {
         }
         let min_ratio = self.calc_ratio_to_max_freq(hz_range.0, sr);
         let max_ratio = self.calc_ratio_to_max_freq(hz_range.1, sr);
-        let min_idx = (min_ratio * n_freqs_or_mels as f32).floor().max(0.) as usize;
-        let max_idx = (max_ratio * n_freqs_or_mels as f32).ceil() as usize;
+        let i_min = (min_ratio * n_freqs_or_mels as f32).floor().max(0.) as usize;
+        let i_max = (max_ratio * n_freqs_or_mels as f32).ceil() as usize;
 
-        (min_idx, max_idx)
+        (i_min, i_max)
     }
 }
 
@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn mel_works() {
-        let (sr, n_fft, n_mel) = (24000, 2048, 80);
+        let (sr, n_fft, n_mel_bands) = (24000, 2048, 80);
         let mel0_answer = [
             0.0f64,
             0.07852016499598029,
@@ -187,9 +187,9 @@ mod tests {
             0.014439505012059144,
             0.0,
         ];
-        let mel_fb = calc_mel_fb(sr, n_fft, n_mel, 0f64, None, true);
+        let mel_fb = calc_mel_fb(sr, n_fft, n_mel_bands, 0f64, None, true);
         let mel_fb = mel_fb.t();
-        assert_eq!(mel_fb.shape(), &[n_mel, n_fft / 2 + 1]);
+        assert_eq!(mel_fb.shape(), &[n_mel_bands, n_fft / 2 + 1]);
 
         let mel0_answer_iter = itertools::chain(
             mel0_answer,
@@ -211,7 +211,7 @@ mod tests {
                 let mel_fb = calc_mel_fb_default(sr, n_fft);
                 assert!(
                     mel_fb.sum_axis(Axis(0)).iter().all(|&x| x > 0.),
-                    "Empty mel filterbanks were found!\nsr: {}, n_fft: {}, n_mel: {}",
+                    "Empty mel filterbanks were found!\nsr: {}, n_fft: {}, n_mel_bands: {}",
                     sr,
                     n_fft,
                     mel_fb.shape()[1]
@@ -222,7 +222,7 @@ mod tests {
                 let mel_fb_fail = calc_mel_fb(sr, n_fft, mel_fb.shape()[1] + 1, 0f32, None, true);
                 assert!(
                     mel_fb_fail.sum_axis(Axis(0)).iter().any(|&x| x == 0.),
-                    "More mel filterbanks are okay!\nsr: {}, n_fft: {}, n_mel: {}",
+                    "More mel filterbanks are okay!\nsr: {}, n_fft: {}, n_mel_bands: {}",
                     sr,
                     n_fft,
                     mel_fb_fail.shape()[1]

@@ -68,8 +68,8 @@ class ThesiaPanel implements vscode.Disposable {
     () => this.#closed,
     () => this.#publish(),
   );
-  #tileBytes = 0;
-  #tileCount = 0;
+  #numTileBytes = 0;
+  #numTiles = 0;
   #tileLatency = 0;
   #firstRendered = false;
   #userSettings = defaultUserSettings;
@@ -210,7 +210,7 @@ class ThesiaPanel implements vscode.Disposable {
         remaining.delete(track.trackId);
         return (
           !previous ||
-          previous.channels !== track.channels ||
+          previous.numChannels !== track.numChannels ||
           previous.audioRevision !== track.audioRevision ||
           previous.displayName !== track.displayName
         );
@@ -248,7 +248,7 @@ class ThesiaPanel implements vscode.Disposable {
               trackId: this.#nextId++,
               name: basename(uri.fsPath),
               source: uri.fsPath,
-              channels: 0,
+              numChannels: 0,
               durationSec: 0,
               sampleRate: 0,
               audioRevision: 0,
@@ -257,7 +257,7 @@ class ThesiaPanel implements vscode.Disposable {
           const existing = this.#tracks.get(source);
           if (existing) {
             if (!restoring && uris.length === 1) this.#pendingSelection = existing.trackId;
-            if (existing.channels) await this.#reload([existing.trackId]);
+            if (existing.numChannels) await this.#reload([existing.trackId]);
             else await this.#retryRestore(source, existing);
             this.#publish();
             continue;
@@ -284,7 +284,7 @@ class ThesiaPanel implements vscode.Disposable {
 
   async #add(key: string, path: string, name: string, source: string, directory?: string) {
     const existing = this.#tracks.get(key);
-    if (existing?.channels) return;
+    if (existing?.numChannels) return;
     const trackId = existing?.trackId ?? this.#nextId++;
     const {
       added: [track],
@@ -377,9 +377,9 @@ class ThesiaPanel implements vscode.Disposable {
     }
   }
 
-  #hasChannel(trackId: number, channel = 0) {
+  #hasChannel(trackId: number, channelIdx = 0) {
     for (const track of this.#tracks.values()) {
-      if (track.trackId === trackId) return channel < track.channels;
+      if (track.trackId === trackId) return channelIdx < track.numChannels;
     }
     return false;
   }
@@ -392,7 +392,7 @@ class ThesiaPanel implements vscode.Disposable {
       if (client !== this.#client) return;
       const requested = new Set(request.trackIds);
       const offline = [...this.#tracks].filter(
-        ([, track]) => !track.channels && requested.has(track.trackId),
+        ([, track]) => !track.numChannels && requested.has(track.trackId),
       );
       const trackIds = [...requested].filter((id) => this.#hasChannel(id));
       if (!trackIds.length && !offline.length) return;
@@ -511,13 +511,13 @@ class ThesiaPanel implements vscode.Disposable {
   async #tile(request: TileOperation, client: string) {
     return this.#scheduler.tile(async (start) => {
       if (this.#closed || !this.panel.visible || this.#client !== client) return null;
-      if (!this.#hasChannel(request.trackId, request.channel)) return null;
+      if (!this.#hasChannel(request.trackId, request.channelIdx)) return null;
       const tile = await this.#execute(request);
       if (tile instanceof ArrayBuffer && this.panel.visible && this.#client === client) {
-        this.#tileBytes += tile.byteLength;
-        this.#tileCount += 1;
+        this.#numTileBytes += tile.byteLength;
+        this.#numTiles += 1;
         this.#tileLatency += performance.now() - start;
-        if (this.#tileCount % 32 === 0) this.#logMetrics();
+        if (this.#numTiles % 32 === 0) this.#logMetrics();
       }
       return tile;
     });
@@ -548,7 +548,7 @@ class ThesiaPanel implements vscode.Disposable {
       case "importUris":
         return this.append(request.uris, client);
       case "confirmUpload": {
-        const files = request.count === 1 ? "1 local file" : `${request.count} local files`;
+        const files = request.numFiles === 1 ? "1 local file" : `${request.numFiles} local files`;
         const choice = await vscode.window.showWarningMessage(
           `Upload ${files} to ${hostname()}?`,
           {
@@ -605,7 +605,7 @@ class ThesiaPanel implements vscode.Disposable {
         return this.#tile(request, client);
       case "tileTiming":
         this.output.appendLine(
-          `Webview tile round trip: ${(request.milliseconds / request.count).toFixed(1)} ms mean across ${request.count} replies.`,
+          `Webview tile round trip: ${(request.milliseconds / request.numRoundTrips).toFixed(1)} ms mean across ${request.numRoundTrips} replies.`,
         );
         return;
       case "firstRender":
@@ -624,7 +624,7 @@ class ThesiaPanel implements vscode.Disposable {
   #logMetrics() {
     const rssMiB = process.memoryUsage().rss / 1024 ** 2;
     this.output.appendLine(
-      `Tiles: ${this.#tileCount}, binary bytes: ${this.#tileBytes}, mean host response: ${(this.#tileLatency / Math.max(1, this.#tileCount)).toFixed(1)} ms, extension host RSS: ${rssMiB.toFixed(1)} MiB.`,
+      `Tiles: ${this.#numTiles}, binary bytes: ${this.#numTileBytes}, mean host response: ${(this.#tileLatency / Math.max(1, this.#numTiles)).toFixed(1)} ms, extension host RSS: ${rssMiB.toFixed(1)} MiB.`,
     );
   }
 
@@ -818,11 +818,11 @@ export async function activate(context: vscode.ExtensionContext) {
       await vscode.commands.executeCommand(`workbench.action.focus${ordinal}EditorGroup`);
       if (tabs.has(number)) return revealTab(number, uris);
     }
-    const index = group.tabs.findIndex((tab) => panelNumber(tab) === number);
-    if (index < 0) return;
+    const tabIdx = group.tabs.findIndex((tab) => panelNumber(tab) === number);
+    if (tabIdx < 0) return;
     if (uris) pending.set(number, [...(pending.get(number) ?? []), uris]);
     try {
-      await vscode.commands.executeCommand("workbench.action.openEditorAtIndex", index);
+      await vscode.commands.executeCommand("workbench.action.openEditorAtIndex", tabIdx);
     } catch (error) {
       pending.delete(number);
       throw error;

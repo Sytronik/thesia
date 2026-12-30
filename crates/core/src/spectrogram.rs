@@ -296,10 +296,10 @@ pub fn convert_spectrogram_to_img(
     let min_value =
         colormap_length.map_or(1, |l| ((u16::MAX as f64 / l as f64).round() as u16).max(1));
     let u16_span = (u16::MAX - min_value) as f32;
-    Array2::from_shape_fn((height, width), |(i, j)| {
-        let i_freq = i_freq_start + i;
+    Array2::from_shape_fn((height, width), |(i_row, i_frame)| {
+        let i_freq = i_freq_start + i_row;
         if i_freq < spec.raw_dim()[1] {
-            let zero_to_one = (spec[[j, i_freq]] - dB_range.0) / dB_span;
+            let zero_to_one = (spec[[i_frame, i_freq]] - dB_range.0) / dB_span;
             let u16_min_to_max = zero_to_one * u16_span + min_value as f32;
             u16_min_to_max.round().clamp(0., u16::MAX as f32) as u16
         } else {

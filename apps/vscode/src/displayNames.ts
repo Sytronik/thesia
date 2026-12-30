@@ -23,11 +23,11 @@ export function withDisplayNames(tracks: AudioTrack[], uploads: ReadonlyMap<numb
           return [trackId, { directory, parts }] as const;
         }),
     );
-    let uploadIndex = 0;
+    let uploadIdx = 0;
     for (const { trackId } of group) {
       const path = directories.get(trackId);
       if (!path) {
-        labels.set(trackId, `${name} (${++uploadIndex})`);
+        labels.set(trackId, `${name} (${++uploadIdx})`);
         continue;
       }
 

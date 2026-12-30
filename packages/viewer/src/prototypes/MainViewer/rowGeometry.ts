@@ -32,7 +32,7 @@ export function buildRows(
     displayRows(channelsByTrack.get(trackId))?.forEach((source) => {
       rows.push({
         rowKey: source ? channelKey(source) : null,
-        channel: source?.channel ?? 0,
+        channelIdx: source?.channelIdx ?? 0,
         trackId,
         top,
         hidden: trackId === draggingTrackId,
@@ -43,8 +43,8 @@ export function buildRows(
   return rows;
 }
 
-function topAtHeight(row: LayoutRow, index: number, height: number, rowHeight: number) {
-  return row.top + index * (rowHeight - height);
+function topAtHeight(row: LayoutRow, rowIdx: number, height: number, rowHeight: number) {
+  return row.top + rowIdx * (rowHeight - height);
 }
 
 export function scrollAtCursor(
@@ -57,14 +57,14 @@ export function scrollAtCursor(
 ) {
   if (!layoutRows.length) return null;
   const contentY = scrollTopForZoom + cursorY - TRACK_HEADER_HEIGHT;
-  const lastRowIndex = layoutRows.length - 1;
+  const lastRowIdx = layoutRows.length - 1;
   let newContentY = 0;
   let foundAnchor = false;
 
-  for (let rowIndex = 0; rowIndex < layoutRows.length; rowIndex += 1) {
-    const row = layoutRows[rowIndex];
-    const rowTop = topAtHeight(row, rowIndex, height, baseHeight);
-    const newRowTop = topAtHeight(row, rowIndex, height, newHeight);
+  for (let rowIdx = 0; rowIdx < layoutRows.length; rowIdx += 1) {
+    const row = layoutRows[rowIdx];
+    const rowTop = topAtHeight(row, rowIdx, height, baseHeight);
+    const newRowTop = topAtHeight(row, rowIdx, height, newHeight);
     if (contentY < rowTop) {
       newContentY = newRowTop + (contentY - rowTop);
       foundAnchor = true;
@@ -79,9 +79,9 @@ export function scrollAtCursor(
   }
 
   if (!foundAnchor) {
-    const row = layoutRows[lastRowIndex];
-    const rowBottom = topAtHeight(row, lastRowIndex, height, baseHeight) + baseHeight;
-    const newRowTop = topAtHeight(row, lastRowIndex, height, newHeight);
+    const row = layoutRows[lastRowIdx];
+    const rowBottom = topAtHeight(row, lastRowIdx, height, baseHeight) + baseHeight;
+    const newRowTop = topAtHeight(row, lastRowIdx, height, newHeight);
     newContentY = newRowTop + newHeight + (contentY - rowBottom);
   }
 
@@ -97,17 +97,18 @@ export function scrollAtCenter(
   scrollTop: number,
 ) {
   const contentMiddle = scrollTop + splitViewHeight / 2;
-  const rowIndex = layoutRows.findIndex(
-    (row, index) => contentMiddle < topAtHeight(row, index, height, baseHeight) + baseHeight,
+  const rowIdx = layoutRows.findIndex(
+    (row, candidateIdx) =>
+      contentMiddle < topAtHeight(row, candidateIdx, height, baseHeight) + baseHeight,
   );
-  const safeRowIndex = rowIndex === -1 ? Math.max(layoutRows.length - 1, 0) : Math.max(rowIndex, 0);
-  const row = layoutRows[safeRowIndex];
+  const safeRowIdx = rowIdx === -1 ? Math.max(layoutRows.length - 1, 0) : Math.max(rowIdx, 0);
+  const row = layoutRows[safeRowIdx];
   if (!row) return null;
 
-  const rowTop = topAtHeight(row, safeRowIndex, height, baseHeight);
+  const rowTop = topAtHeight(row, safeRowIdx, height, baseHeight);
   const offsetInRow = contentMiddle - rowTop;
   const newOffsetInRow = (offsetInRow / Math.max(baseHeight, 1e-8)) * newHeight;
 
-  const newContentMiddle = topAtHeight(row, safeRowIndex, height, newHeight) + newOffsetInRow;
+  const newContentMiddle = topAtHeight(row, safeRowIdx, height, newHeight) + newOffsetInRow;
   return newContentMiddle - splitViewHeight / 2;
 }

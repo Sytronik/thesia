@@ -46,9 +46,9 @@ function calcAmpRange(rows: OverviewRow[]): [number, number] {
   let max = 1;
   rows.forEach(({ tiles }) => {
     tiles.forEach((tile) => {
-      for (let i = 0; i < tile.binCount; i += 1) {
-        min = Math.min(min, tile.min[i]);
-        max = Math.max(max, tile.max[i]);
+      for (let binIdx = 0; binIdx < tile.numBins; binIdx += 1) {
+        min = Math.min(min, tile.min[binIdx]);
+        max = Math.max(max, tile.max[binIdx]);
       }
     });
   });
@@ -63,32 +63,32 @@ function calcLimiterGainEnvelopes(
 ) {
   if (gainSeq.length === 0 || width <= 0 || height <= 0) return [];
   const xScale = width / gainSeq.length;
-  const idxToX = (i: number) => i * xScale;
+  const idxToX = (gainIdx: number) => gainIdx * xScale;
   const yScale = -height / Math.max(gainRange[1] - gainRange[0], 1e-8);
   const yOffset = -gainRange[1] * yScale;
   const gainToY = (value: number) => value * yScale + yOffset;
   const yUnityGain = gainToY(gainRange[1]);
   const envelopes: [number, number][][] = [];
   let current: [number, number][] = [];
-  let i = 0;
+  let gainIdx = 0;
 
-  while (i < gainSeq.length) {
-    const x = idxToX(i);
+  while (gainIdx < gainSeq.length) {
+    const x = idxToX(gainIdx);
     const xFloor = Math.floor(x);
     const xMid = xFloor + 0.5;
-    let i2 = i;
-    let iNext = gainSeq.length;
-    while (i2 < gainSeq.length) {
-      const x2Floor = Math.floor(idxToX(i2));
-      if (x2Floor > xFloor && iNext === gainSeq.length) iNext = i2;
+    let endGainIdx = gainIdx;
+    let nextGainIdx = gainSeq.length;
+    while (endGainIdx < gainSeq.length) {
+      const x2Floor = Math.floor(idxToX(endGainIdx));
+      if (x2Floor > xFloor && nextGainIdx === gainSeq.length) nextGainIdx = endGainIdx;
       if (x2Floor > xFloor + 1) break;
-      i2 += 1;
+      endGainIdx += 1;
     }
-    if (i2 === i) i2 = Math.min(i + 1, gainSeq.length);
+    if (endGainIdx === gainIdx) endGainIdx = Math.min(gainIdx + 1, gainSeq.length);
 
     let minGain = Infinity;
-    for (let j = i; j < i2; j += 1) {
-      minGain = Math.min(minGain, gainSeq[j]);
+    for (let sampleIdx = gainIdx; sampleIdx < endGainIdx; sampleIdx += 1) {
+      minGain = Math.min(minGain, gainSeq[sampleIdx]);
     }
     const bottom = gainToY(minGain);
     if (bottom > yUnityGain) {
@@ -99,7 +99,7 @@ function calcLimiterGainEnvelopes(
       envelopes.push(current);
       current = [];
     }
-    i = iNext;
+    gainIdx = nextGainIdx;
   }
 
   if (current.length > 0) {
@@ -113,8 +113,8 @@ function calcLimiterGainEnvelopes(
 function addFilledPath(layer: Container, points: [number, number][], color: number) {
   if (points.length < 2) return;
   const graphic = new Graphics();
-  points.forEach(([x, y], i) => {
-    if (i === 0) graphic.moveTo(x, y);
+  points.forEach(([x, y], pointIdx) => {
+    if (pointIdx === 0) graphic.moveTo(x, y);
     else graphic.lineTo(x, y);
   });
   graphic.closePath().fill({ color });
@@ -286,18 +286,18 @@ function OverviewWaveformViewport({
   const requestWaveformTile = useEvent(
     (
       rowKey: string,
-      channel: number,
+      channelIdx: number,
       rowMetadata: AudioRenderMetadata,
       level: number,
-      tileIndex: number,
+      tileIdx: number,
     ) => {
       if (trackId === null) return;
-      const key = waveformKey(rowKey, rowMetadata.waveformRevision, level, tileIndex);
+      const key = waveformKey(rowKey, rowMetadata.waveformRevision, level, tileIdx);
       if (waveformTiles.current.get(key) || pending.current.has(key)) return;
       pending.current.add(key);
       const requestRevision = tileRequestRevision.current;
       void tileHost
-        .getWaveformTile({ trackId, channel, level, tileIndex })
+        .getWaveformTile({ trackId, channelIdx, level, tileIdx })
         .then((tile) => {
           if (!tile || requestRevision !== tileRequestRevision.current) return;
           if (metadataRef.current.get(rowKey)?.waveformRevision !== tile.revision) return;
@@ -342,7 +342,7 @@ function OverviewWaveformViewport({
     const rows: OverviewRow[] = [];
     let hasMissingTiles = false;
 
-    channels.forEach((source, index) => {
+    channels.forEach((source, channelIdx) => {
       const rowKey = channelKey(source);
       const rowMetadata = metadata.get(rowKey);
       if (!rowMetadata) return;
@@ -354,8 +354,8 @@ function OverviewWaveformViewport({
         level,
         startSec: 0,
         endSec: maxTrackSec,
-        requestMissing: (_key, tileIndex) => {
-          requestWaveformTile(rowKey, index, rowMetadata, level, tileIndex);
+        requestMissing: (_key, tileIdx) => {
+          requestWaveformTile(rowKey, channelIdx, rowMetadata, level, tileIdx);
           hasMissingTiles = true;
         },
       });
@@ -363,7 +363,7 @@ function OverviewWaveformViewport({
         rowKey,
         metadata: rowMetadata,
         tiles,
-        y: index * (chHeight + gap) + gainHeight,
+        y: channelIdx * (chHeight + gap) + gainHeight,
         height: waveformHeight,
         trackWidth: Math.min(rowMetadata.durationSec * pxPerSec, width),
       });

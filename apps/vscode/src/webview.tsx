@@ -44,7 +44,7 @@ const pending = new Map<
     tileStarted?: number;
   }
 >();
-let roundTrips = 0;
+let numRoundTrips = 0;
 let roundTripMs = 0;
 
 function send<R extends Request>(request: R): Promise<Responses[R["kind"]]> {
@@ -62,15 +62,15 @@ function send<R extends Request>(request: R): Promise<Responses[R["kind"]]> {
   });
 }
 
-const readPlaybackChunk = (trackId: number, startFrame: number) =>
-  send({ kind: "getPlaybackChunk", trackId, startFrame });
+const readPlaybackChunk = (trackId: number, startFrameIdx: number) =>
+  send({ kind: "getPlaybackChunk", trackId, startFrameIdx });
 
 const host: ViewerHost<string, number[] | undefined> = {
   getLimiterGainEnvelope: async (trackId) => {
     const values = await send({ kind: "getLimiterGainEnvelope", trackId });
     return values ? Float32Array.from(values) : null;
   },
-  maxConcurrentTiles: MAX_TILE_REQUESTS,
+  maxNumConcurrentTiles: MAX_TILE_REQUESTS,
   addTracks: (uris) => send({ kind: "importUris", uris }),
   removeTracks: (trackIds) => send({ kind: "removeTracks", trackIds }),
   updateUserSettings: (config) => send({ kind: "updateUserSettings", ...config }),
@@ -207,10 +207,10 @@ export function Webview() {
         if ("error" in message) entry?.reject(new Error(message.error));
         else {
           if (entry?.tileStarted !== undefined) {
-            roundTrips += 1;
+            numRoundTrips += 1;
             roundTripMs += performance.now() - entry.tileStarted;
-            if (roundTrips % 16 === 0) {
-              void send({ kind: "tileTiming", count: roundTrips, milliseconds: roundTripMs }).catch(
+            if (numRoundTrips % 16 === 0) {
+              void send({ kind: "tileTiming", numRoundTrips, milliseconds: roundTripMs }).catch(
                 report,
               );
             }
@@ -267,14 +267,14 @@ export function Webview() {
   async function drop(event: DragEvent<HTMLElement>) {
     if (!acceptFileDrag(event)) return;
     const target = dropTargetRef.current;
-    let index = target?.dragOver(event.clientY) ?? 0;
+    let insertionIdx = target?.dragOver(event.clientY) ?? 0;
     target?.dragLeave();
     setNotice("");
     const transfer = event.dataTransfer;
     const insert = (ids: number[]) => {
       if (!ids.length) return;
-      target?.insert(ids, index);
-      index += ids.length;
+      target?.insert(ids, insertionIdx);
+      insertionIdx += ids.length;
     };
     const uris = explorerUris(transfer, snapshot?.isRemote ?? false);
     if (uris.length) {
@@ -298,7 +298,7 @@ export function Webview() {
     try {
       // Confirm the whole drop before sending even the first filename to the host.
       if (snapshot?.isRemote) {
-        const confirmed = await send({ kind: "confirmUpload", count: files.length });
+        const confirmed = await send({ kind: "confirmUpload", numFiles: files.length });
         if (!confirmed) return;
       }
       for (const file of files) {
@@ -359,8 +359,8 @@ export function Webview() {
         <details className="errors" open>
           <summary>Thesia messages</summary>
           {notice && <p>{notice}</p>}
-          {hostErrors.map(({ source, message }, index) => (
-            <p key={`${source}:${index}`}>
+          {hostErrors.map(({ source, message }, errorIdx) => (
+            <p key={`${source}:${errorIdx}`}>
               {source} · {message}
             </p>
           ))}

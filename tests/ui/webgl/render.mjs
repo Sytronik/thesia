@@ -64,15 +64,15 @@ async function check() {
         revision !== tile.revision ||
         levelX !== tile.levelX ||
         levelY !== tile.levelY ||
-        x !== tile.tileX ||
-        y !== tile.tileY
+        x !== tile.tileXIdx ||
+        y !== tile.tileYIdx
       )
         throw Error("Unexpected spectrogram tile " + key);
       textureCache.set(key, tile);
     },
     onTile() {},
   };
-  const row = { trackId: 0, channel: 0, rowKey: "0_0" };
+  const row = { trackId: 0, channelIdx: 0, rowKey: "0_0" };
   // Populate the cache on the first pass, then render the resolved tile.
   drawSpectrogram(layer, row, metadata, 0, options);
   drawSpectrogram(layer, row, metadata, 0, options);

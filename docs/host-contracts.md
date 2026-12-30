@@ -6,7 +6,7 @@
 [Rust contracts](../crates/core/src/contracts.rs). Track mutations return a
 `TrackListChange` with `added` and `updated` records, `removedIds`,
 `analysisBounds`, `analysisChanged`, `invalidPaths`, and reload outcomes.
-Each record contains `trackId`, `channels`, `durationSec`, `sampleRate` in Hz
+Each record contains `trackId`, `numChannels`, `durationSec`, `sampleRate` in Hz
 and `audioRevision`. Derive timeline dimensions from these records independently
 of row order. Reload each ID once. Report `changedIds`, `unchangedIds` and
 `failedIds` separately. Missing IDs fail and decode failures retain prior audio.
@@ -17,10 +17,11 @@ A display name change preserves the summary and playback. Encode loudness and
 analysis bounds (`mindB`, `maxdB`) as tagged JSON numbers. Finite values carry
 a numeric `value`. The other tags are `Infinity`, `NegInfinity` and `NaN`.
 
-Use numeric `{ trackId, channel }` pairs. Both viewports share batched metadata
+Use numeric `{ trackId, channelIdx }` pairs. Both viewports share batched metadata
 reads and retry missing entries. Results follow request order with null for
-missing channels. Tile requests add named `level` and `tileIndex` fields for
-waveforms or `levelX`, `levelY`, `tileX` and `tileY` for spectrograms.
+missing channels. Metadata includes `numSamples` and `numWaveformTileBins`.
+Tile requests add named `level` and `tileIdx` fields for
+waveforms or `levelX`, `levelY`, `tileXIdx` and `tileYIdx` for spectrograms.
 Limiter gain is null when absent. Otherwise the envelope preserves minima
 in at most 4,096 bins.
 
@@ -75,7 +76,7 @@ audio options and returns effective analysis settings and bounds.
 `getTrackSummary`, `getLimiterGainEnvelope` and `getAudioRenderMetadata`
 use the shared data formats.
 `getWaveformTile`, `getSpectrogramTile` and `getPlaybackChunk` return bytes. Playback
-uses planar little-endian processed f32 from startFrame, up to one second and
+uses planar little-endian processed f32 from `startFrameIdx`, up to one second and
 1 MiB, empty at EOF. Closing terminates the session and rejects further work.
 
 [Protocol types](../packages/vscode-protocol/src/index.ts) define

@@ -63,17 +63,17 @@ impl Audio {
     }
 
     #[inline]
-    pub fn channel(&'_ self, ch: usize) -> ArrayView1<'_, f32> {
-        self.wavs.slice(s![ch, ..])
+    pub fn channel(&'_ self, i_ch: usize) -> ArrayView1<'_, f32> {
+        self.wavs.slice(s![i_ch, ..])
     }
 
     #[inline]
-    pub fn channel_for_drawing(&'_ self, ch: usize) -> (ArrayView1<'_, f32>, bool) {
+    pub fn channel_for_drawing(&'_ self, i_ch: usize) -> (ArrayView1<'_, f32>, bool) {
         match &self.guard_clip_result {
             GuardClippingResult::WavBeforeClip(before_clip) => {
-                (before_clip.slice(s![ch, ..]), true)
+                (before_clip.slice(s![i_ch, ..]), true)
             }
-            _ => (self.wavs.slice(s![ch, ..]), false),
+            _ => (self.wavs.slice(s![i_ch, ..]), false),
         }
     }
 
@@ -101,7 +101,7 @@ impl Audio {
             GuardClippingMode::Clip => self
                 .guard_clip_stats
                 .indexed_iter()
-                .map(|(ch, stat)| (ch as isize, stat))
+                .map(|(i_ch, stat)| (i_ch as isize, stat))
                 .filter_map(format_ch_stat)
                 .collect(),
             _ => std::iter::once((-1, &self.guard_clip_stats[0]))
@@ -181,11 +181,11 @@ impl GuardClipping<Ix2> for Audio {
 impl Audio {
     pub fn interleaved_samples(&self) -> Vec<f32> {
         let n_ch = self.wavs.shape()[0];
-        let n_sample = self.wavs.shape()[1];
-        let mut samples = Vec::with_capacity(n_ch * n_sample);
-        for i in 0..n_sample {
-            for ch in 0..n_ch {
-                samples.push(self.wavs[(ch, i)]);
+        let n_samples = self.wavs.shape()[1];
+        let mut samples = Vec::with_capacity(n_ch * n_samples);
+        for i_sample in 0..n_samples {
+            for i_ch in 0..n_ch {
+                samples.push(self.wavs[(i_ch, i_sample)]);
             }
         }
         samples
@@ -208,7 +208,7 @@ impl AudioFormatInfo {
         codec_params: &AudioCodecParameters,
         found_sr: u32,
         found_sample_format: &str,
-        total_packets_byte: usize,
+        n_packet_bytes: usize,
         decoded_wav_len: usize,
     ) -> Self {
         let format_name = format_name.replace("wave", "wav");
@@ -244,9 +244,8 @@ impl AudioFormatInfo {
                 ("".into(), format!("{} kbps", kbps.round() as usize))
             }
             (None, None, None) => {
-                let kbps = (total_packets_byte * 8) as f64 * found_sr as f64
-                    / decoded_wav_len as f64
-                    / 1000.;
+                let kbps =
+                    (n_packet_bytes * 8) as f64 * found_sr as f64 / decoded_wav_len as f64 / 1000.;
                 ("".into(), format!("{} kbps", kbps.round() as usize))
             }
         };
@@ -296,7 +295,7 @@ pub(crate) fn open_audio_file_until(
         codec_params,
         language: _,
         time_base,
-        num_frames,
+        num_frames: n_frames,
         ..
     } = format
         .tracks()
@@ -318,17 +317,17 @@ pub(crate) fn open_audio_file_until(
     let mut decoder =
         symphonia::default::get_codecs().make_audio_decoder(codec_params, &Default::default())?;
 
-    let total_duration_secs = match (time_base, num_frames) {
+    let total_duration_sec = match (time_base, n_frames) {
         (Some(tb), Some(nf)) => Timestamp::try_from(nf)
             .ok()
             .and_then(|ts| tb.calc_time(ts))
             .map_or(0.0, |time| time.as_secs_f64()),
         _ => 0.0,
     };
-    let n_samples = (sr as f64 * total_duration_secs).ceil() as usize;
+    let n_samples = (sr as f64 * total_duration_sec).ceil() as usize;
     let mut planes = vec![Vec::with_capacity(n_samples); n_ch];
     let mut found_sample_format = "";
-    let mut total_packets_byte = 0;
+    let mut n_packet_bytes = 0;
     // The decode loop.
     loop {
         if cancelled() {
@@ -374,10 +373,10 @@ pub(crate) fn open_audio_file_until(
                         GenericAudioBufferRef::F64(_) => "64 bit",
                     };
                 }
-                let found_n_ch = _decoded.num_planes();
-                if found_n_ch != n_ch {
-                    planes.resize_with(found_n_ch, || Vec::with_capacity(n_samples));
-                    n_ch = found_n_ch;
+                let n_decoded_channels = _decoded.num_planes();
+                if n_decoded_channels != n_ch {
+                    planes.resize_with(n_decoded_channels, || Vec::with_capacity(n_samples));
+                    n_ch = n_decoded_channels;
                 }
                 let found_sr = _decoded.spec().rate();
                 if sr != found_sr {
@@ -392,7 +391,7 @@ pub(crate) fn open_audio_file_until(
                     })
                     .collect();
                 _decoded.copy_to_slice_planar(&mut slices);
-                total_packets_byte += packet.data.len();
+                n_packet_bytes += packet.data.len();
             }
             Err(SymphoniaError::IoError(_)) => {
                 // The packet failed to decode due to an IO error, skip the packet.
@@ -433,7 +432,7 @@ pub(crate) fn open_audio_file_until(
         codec_params,
         sr,
         found_sample_format,
-        total_packets_byte,
+        n_packet_bytes,
         wavs.shape()[1],
     );
     Ok((wavs, format_info))
@@ -589,9 +588,9 @@ mod tests {
             GuardClippingResult::GlobalGain((0.5, Dim([2, 2]))),
             stats,
         );
-        let format_non_empty = |(ch, stat): (isize, &GuardClippingStats)| {
+        let format_non_empty = |(i_ch, stat): (isize, &GuardClippingStats)| {
             let stat = stat.to_string();
-            (!stat.is_empty()).then_some((ch, stat))
+            (!stat.is_empty()).then_some((i_ch, stat))
         };
 
         assert_eq!(

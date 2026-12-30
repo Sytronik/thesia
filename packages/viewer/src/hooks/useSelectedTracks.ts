@@ -14,8 +14,8 @@ function useSelectedTracks(isApple: boolean, initial?: TimelinePosition) {
     setSelectionIsAdded(false); // by default, consider selection not added
 
     if (e && (isApple ? e.metaKey : e.ctrlKey)) {
-      const idxInSelectedIds = selectedTrackIds.indexOf(id);
-      if (idxInSelectedIds === -1) {
+      const selectedTrackIdx = selectedTrackIds.indexOf(id);
+      if (selectedTrackIdx === -1) {
         // add id
         const newSelected = selectedTrackIds.concat([id]);
         setPivotId(id);
@@ -26,8 +26,8 @@ function useSelectedTracks(isApple: boolean, initial?: TimelinePosition) {
       if (selectedTrackIds.length === 1) return selectedTrackIds;
       // remove id
       const newSelected = selectedTrackIds
-        .slice(0, idxInSelectedIds)
-        .concat(selectedTrackIds.slice(idxInSelectedIds + 1, undefined));
+        .slice(0, selectedTrackIdx)
+        .concat(selectedTrackIds.slice(selectedTrackIdx + 1, undefined));
       if (pivotId === id) setPivotId(newSelected[newSelected.length - 1]);
       setSelectedTrackIds(newSelected);
       return newSelected;
@@ -35,15 +35,15 @@ function useSelectedTracks(isApple: boolean, initial?: TimelinePosition) {
     if (e && e.shiftKey) {
       if (id === selectedTrackIds[selectedTrackIds.length - 1]) return selectedTrackIds;
       // const indexOfRecent = trackIds.indexOf(selectedTrackIds[selectedTrackIds.length - 1]);
-      const indexOfId = trackIds.indexOf(id);
-      const indexOfPivot = trackIds.indexOf(pivotId);
+      const trackIdx = trackIds.indexOf(id);
+      const pivotIdx = trackIds.indexOf(pivotId);
       // remove ids that added after the pivot (by shift+select)
       let newSelected = selectedTrackIds.slice(0, selectedTrackIds.indexOf(pivotId) + 1);
 
       // add "one after pivot" ~ id
       let addingIds: number[];
-      if (indexOfId > indexOfPivot) addingIds = trackIds.slice(indexOfPivot + 1, indexOfId + 1);
-      else addingIds = trackIds.slice(indexOfId, indexOfPivot).reverse();
+      if (trackIdx > pivotIdx) addingIds = trackIds.slice(pivotIdx + 1, trackIdx + 1);
+      else addingIds = trackIds.slice(trackIdx, pivotIdx).reverse();
       // if newSelected has some of addingIds, remove them first
       newSelected = newSelected
         .filter((selectedId) => !addingIds.includes(selectedId))
@@ -96,15 +96,15 @@ function useSelectedTracks(isApple: boolean, initial?: TimelinePosition) {
       return;
     }
     // select the nearest id from the (previous) pivot
-    const prevIndexOfPivot = prevTrackIds.indexOf(pivotId);
-    for (let i = 1; i < prevTrackIds.length; i += 1) {
-      let id = prevTrackIds[prevIndexOfPivot - i];
+    const prevPivotIdx = prevTrackIds.indexOf(pivotId);
+    for (let offset = 1; offset < prevTrackIds.length; offset += 1) {
+      let id = prevTrackIds[prevPivotIdx - offset];
       if (newTrackIds.includes(id)) {
         setPivotId(id);
         setSelectedTrackIds([id]);
         return;
       }
-      id = prevTrackIds[prevIndexOfPivot + i];
+      id = prevTrackIds[prevPivotIdx + offset];
       if (newTrackIds.includes(id)) {
         setPivotId(id);
         setSelectedTrackIds([id]);

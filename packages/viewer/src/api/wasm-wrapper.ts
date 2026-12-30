@@ -53,7 +53,7 @@ export type MarkerDrawOption = {
 
 export function calcTimeAxisMarkers(
   subTickSec: number,
-  subTickUnitCount: number,
+  numSubTickUnits: number,
   markerDrawOptions?: MarkerDrawOption,
 ): Markers {
   const { startSec, endSec, maxSec } = markerDrawOptions || {};
@@ -62,7 +62,7 @@ export function calcTimeAxisMarkers(
     console.error("no markerDrawOptions for time axis exist");
     return [];
   }
-  return _calcTimeAxisMarkers(startSec, endSec, subTickSec, subTickUnitCount, maxSec);
+  return _calcTimeAxisMarkers(startSec, endSec, subTickSec, numSubTickUnits, maxSec);
 }
 
 /* track axis */
@@ -135,7 +135,7 @@ export const formatLinearAxisTooltip = (
   axisPosition: number,
   axisLength: number,
   markers: Markers,
-  maxFractionDigits = 9,
+  maxNumFractionDigits = 9,
 ) => {
   const [value, resolution] = getValueAndResolution(getValue, axisPosition, axisLength);
   const tickValues = markers
@@ -143,9 +143,9 @@ export const formatLinearAxisTooltip = (
     .filter(Number.isFinite);
   const tickUnit = tickValues
     .slice(1)
-    .map((tickValue, index) => Math.abs(tickValue - tickValues[index]))
+    .map((tickValue, idx) => Math.abs(tickValue - tickValues[idx]))
     .find((unit) => unit > 0);
-  return _formatLinearAxisTooltip(value, resolution, tickUnit ?? Number.NaN, maxFractionDigits);
+  return _formatLinearAxisTooltip(value, resolution, tickUnit ?? Number.NaN, maxNumFractionDigits);
 };
 
 export const formatFrequencyAxisTooltip = (

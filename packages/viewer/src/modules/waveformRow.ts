@@ -19,7 +19,7 @@ type RowRequest = {
   endSec: number;
   padding?: number;
   visibleKeys?: Set<string>;
-  requestMissing?: (key: string, index: number) => void;
+  requestMissing?: (key: string, tileIdx: number) => void;
 };
 
 export function collectWaveformTiles({
@@ -33,14 +33,20 @@ export function collectWaveformTiles({
   visibleKeys,
   requestMissing,
 }: RowRequest) {
-  const { firstTile, lastTile } = waveformTileRange(metadata, level, startSec, endSec, padding);
+  const { firstTileIdx, lastTileIdx } = waveformTileRange(
+    metadata,
+    level,
+    startSec,
+    endSec,
+    padding,
+  );
   const tiles: WaveformTile[] = [];
-  for (let index = firstTile; index <= lastTile; index++) {
-    const key = waveformKey(rowKey, metadata.waveformRevision, level, index);
+  for (let tileIdx = firstTileIdx; tileIdx <= lastTileIdx; tileIdx++) {
+    const key = waveformKey(rowKey, metadata.waveformRevision, level, tileIdx);
     visibleKeys?.add(key);
     const tile = cache.get(key);
     if (tile) tiles.push(tile);
-    else requestMissing?.(key, index);
+    else requestMissing?.(key, tileIdx);
   }
   return tiles;
 }

@@ -23,7 +23,7 @@ export type TileOperation =
 
 export type NapiOperation =
   | TileOperation
-  | { kind: "getPlaybackChunk"; trackId: number; startFrame: number }
+  | { kind: "getPlaybackChunk"; trackId: number; startFrameIdx: number }
   | { kind: "getAudioRenderMetadata"; channels: TrackChannel[] }
   | { kind: "addTrack"; trackId: number; path: string }
   | { kind: "getLimiterGainEnvelope"; trackId: number }
@@ -39,12 +39,12 @@ export type Request =
   | { kind: "importUris"; uris: string[] }
   | { kind: "pickFiles" }
   | { kind: "ignoreReloadError"; trackId: number }
-  | { kind: "confirmUpload"; count: number }
+  | { kind: "confirmUpload"; numFiles: number }
   | { kind: "uploadStart"; upload: string; name: string; size: number }
   | { kind: "uploadChunk"; upload: string; base64: string }
   | { kind: "uploadFinish" | "uploadCancel"; upload: string }
   | { kind: "firstRender"; milliseconds: number }
-  | { kind: "tileTiming"; count: number; milliseconds: number }
+  | { kind: "tileTiming"; numRoundTrips: number; milliseconds: number }
   | { kind: "position"; position: TimelinePosition }
   | ({ kind: "updateUserSettings" } & UserSettingsPatch)
   | Exclude<NapiOperation, { kind: "addTrack" | "updateUserSettings" }>;

@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct TrackChannel {
     pub track_id: usize,
-    pub channel: usize,
+    #[serde(rename = "channelIdx")]
+    pub i_channel: usize,
 }
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -13,7 +14,8 @@ pub struct WaveformTileRequest {
     #[serde(flatten)]
     pub source: TrackChannel,
     pub level: u32,
-    pub tile_index: u32,
+    #[serde(rename = "tileIdx")]
+    pub i_tile: u32,
 }
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,8 +24,10 @@ pub struct SpectrogramTileRequest {
     pub source: TrackChannel,
     pub level_x: u32,
     pub level_y: u32,
-    pub tile_x: u32,
-    pub tile_y: u32,
+    #[serde(rename = "tileXIdx")]
+    pub i_tile_x: u32,
+    #[serde(rename = "tileYIdx")]
+    pub i_tile_y: u32,
 }
 #[derive(Serialize)]
 #[allow(non_snake_case)]
@@ -55,7 +59,8 @@ pub struct TrackInput {
 #[serde(rename_all = "camelCase")]
 pub struct TrackInfo {
     pub track_id: usize,
-    pub channels: usize,
+    #[serde(rename = "numChannels")]
+    pub n_channels: usize,
     pub sample_rate: u32,
     pub duration_sec: f64,
     pub audio_revision: u64,
@@ -92,9 +97,9 @@ impl MultiTrackSession {
             global_lufs: track.stats().global_lufs.into(),
             guard_clip_stats: track.format_guard_clip_stats(
                 tracks.common_guard_clipping,
-                |(channel, stat)| {
+                |(i_ch, stat)| {
                     let text = stat.to_string();
-                    (!text.is_empty()).then_some((channel, text))
+                    (!text.is_empty()).then_some((i_ch, text))
                 },
             ),
         })
@@ -135,7 +140,7 @@ mod tests {
     use super::*;
     #[test]
     fn wire_contracts() {
-        let request = json!({"trackId":7,"channel":1,"level":2,"tileIndex":3});
+        let request = json!({"trackId":7,"channelIdx":1,"level":2,"tileIdx":3});
         let tile: WaveformTileRequest = serde_json::from_value(request.clone()).unwrap();
         assert_eq!(json!(tile), request);
         assert!(serde_json::from_value::<WaveformTileRequest>(json!({"trackId":0})).is_err());

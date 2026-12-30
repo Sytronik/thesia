@@ -4,11 +4,7 @@ import { MarkerDrawOption, Markers } from "../api/wasm-wrapper";
 type ThrottledSetMarkersParams = {
   scaleTable: TickScaleTable;
   boundaries: number[];
-  getMarkers: (
-    maxTickCount: number,
-    maxLabelCount: number,
-    drawOption?: MarkerDrawOption,
-  ) => Markers;
+  getMarkers: (maxNumTicks: number, maxNumLabels: number, drawOption?: MarkerDrawOption) => Markers;
   canvasLength: number;
   scaleDeterminant: number;
   drawOptions?: MarkerDrawOption;
@@ -41,8 +37,8 @@ export default function useAxisMarkers(params: ThrottledSetMarkersParams) {
 
     // time axis returns [size of minor unit, number of minor tick]
     // instead of tick and lable count
-    const [maxTickCount, maxLabelCount] = tickScale;
-    const markers = getMarkers(maxTickCount, maxLabelCount, drawOptions);
+    const [maxNumTicks, maxNumLabels] = tickScale;
+    const markers = getMarkers(maxNumTicks, maxNumLabels, drawOptions);
     return [markers, canvasLength];
   }, [tickScale, getMarkers, drawOptions, canvasLength]);
 

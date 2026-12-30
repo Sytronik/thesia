@@ -2,9 +2,9 @@ import { MAX_TILE_REQUESTS } from "@thesia/vscode-protocol";
 import { performance } from "node:perf_hooks";
 
 export class RequestScheduler {
-  #mutations = Promise.resolve();
-  #audioMutations = this.#mutations;
-  #pendingMutations = 0;
+  #mutationBarrier = Promise.resolve();
+  #audioMutationBarrier = this.#mutationBarrier;
+  #numPendingMutations = 0;
   readonly #activeTiles = new Set<Promise<unknown>>();
 
   constructor(
@@ -13,28 +13,28 @@ export class RequestScheduler {
   ) {}
 
   get busy() {
-    return this.#pendingMutations > 0;
+    return this.#numPendingMutations > 0;
   }
 
   barrier(audioOnly = false) {
-    return audioOnly ? this.#audioMutations : this.#mutations;
+    return audioOnly ? this.#audioMutationBarrier : this.#mutationBarrier;
   }
 
   enqueue<Result>(work: () => Promise<Result>, affectsAudio = true) {
-    if (++this.#pendingMutations === 1) this.publish();
-    const task = this.#mutations
+    if (++this.#numPendingMutations === 1) this.publish();
+    const task = this.#mutationBarrier
       .then(async () => {
         if (!this.isClosed()) return work();
       })
       .finally(() => {
-        if (--this.#pendingMutations === 0) this.publish();
+        if (--this.#numPendingMutations === 0) this.publish();
       });
-    this.#mutations = task.then(
+    this.#mutationBarrier = task.then(
       () => {},
       () => {},
     );
     // Spectrogram updates and playback both take a shared read lock on the tracks.
-    if (affectsAudio) this.#audioMutations = this.#mutations;
+    if (affectsAudio) this.#audioMutationBarrier = this.#mutationBarrier;
     return task;
   }
 
@@ -43,7 +43,7 @@ export class RequestScheduler {
       await Promise.race([...this.#activeTiles].map((work) => work.catch(() => {})));
     }
     const start = performance.now();
-    const work = this.#mutations.then(() => run(start));
+    const work = this.#mutationBarrier.then(() => run(start));
 
     this.#activeTiles.add(work);
     try {

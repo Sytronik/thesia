@@ -698,11 +698,11 @@ mod tests {
 
         // Verify results
         let epsilon = 1e-5;
-        for (i, (a, b)) in data_scalar.iter().zip(data_simd.iter()).enumerate() {
+        for (i_sample, (a, b)) in data_scalar.iter().zip(data_simd.iter()).enumerate() {
             assert!(
                 (a - b).abs() < epsilon,
                 "Results don't match at index {}: scalar {} vs SIMD {}",
-                i,
+                i_sample,
                 a,
                 b
             );

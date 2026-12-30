@@ -19,14 +19,31 @@ use thesia_core::{
     rename_all_fields = "camelCase"
 )]
 enum Operation {
-    AddTrack { track_id: u32, path: String },
-    RemoveTracks { track_ids: Vec<usize> },
-    ReloadTracks { track_ids: Vec<usize> },
+    AddTrack {
+        track_id: u32,
+        path: String,
+    },
+    RemoveTracks {
+        track_ids: Vec<usize>,
+    },
+    ReloadTracks {
+        track_ids: Vec<usize>,
+    },
     UpdateUserSettings(AnalysisPatch),
-    GetLimiterGainEnvelope { track_id: u32 },
-    GetTrackSummary { track_id: u32 },
-    GetAudioRenderMetadata { channels: Vec<TrackChannel> },
-    GetPlaybackChunk { track_id: u32, start_frame: usize },
+    GetLimiterGainEnvelope {
+        track_id: u32,
+    },
+    GetTrackSummary {
+        track_id: u32,
+    },
+    GetAudioRenderMetadata {
+        channels: Vec<TrackChannel>,
+    },
+    GetPlaybackChunk {
+        track_id: u32,
+        #[serde(rename = "startFrameIdx")]
+        i_start_frame: usize,
+    },
     GetWaveformTile(WaveformTileRequest),
     GetSpectrogramTile(SpectrogramTileRequest),
 }
@@ -126,9 +143,9 @@ impl Task for SessionTask {
             ))),
             &Operation::GetPlaybackChunk {
                 track_id,
-                start_frame,
+                i_start_frame,
             } => session
-                .get_playback_chunk(track_id as usize, start_frame)
+                .get_playback_chunk(track_id as usize, i_start_frame)
                 .map(Either::B)
                 .map_err(js_error),
             &Operation::GetWaveformTile(request) => session

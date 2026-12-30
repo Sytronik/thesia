@@ -12,19 +12,19 @@ const session = new NapiSession(palette);
 const directory = mkdtempSync(join(tmpdir(), "thesia-addon-smoke-"));
 const metadataFor = async (host, trackId) =>
   JSON.parse(
-    await host.execute({ kind: "getAudioRenderMetadata", channels: [{ trackId, channel: 0 }] }),
+    await host.execute({ kind: "getAudioRenderMetadata", channels: [{ trackId, channelIdx: 0 }] }),
   )[0];
 try {
   const result = JSON.parse(await session.execute({ kind: "addTrack", trackId: 0, path: source }))
     .added[0];
   assert.deepEqual(Object.keys(result).sort(), [
     "audioRevision",
-    "channels",
     "durationSec",
+    "numChannels",
     "sampleRate",
     "trackId",
   ]);
-  assert.equal(result.channels, 1);
+  assert.equal(result.numChannels, 1);
   assert.equal(result.sampleRate, 48000);
   assert.ok(result.durationSec > 0);
   await assert.rejects(
@@ -32,13 +32,15 @@ try {
   );
 
   const metadata = await metadataFor(session, 0);
+  assert.ok(metadata.numSamples > 0);
+  assert.ok(metadata.numWaveformTileBins > 0);
   assert.deepEqual(
     JSON.parse(
       await session.execute({
         kind: "getAudioRenderMetadata",
         channels: [
-          { trackId: 0, channel: 0 },
-          { trackId: 0, channel: 3 },
+          { trackId: 0, channelIdx: 0 },
+          { trackId: 0, channelIdx: 3 },
         ],
       }),
     ),
@@ -47,18 +49,18 @@ try {
   const waveform = await session.execute({
     kind: "getWaveformTile",
     trackId: 0,
-    channel: 0,
+    channelIdx: 0,
     level: 0,
-    tileIndex: 0,
+    tileIdx: 0,
   });
   const spectrogram = await session.execute({
     kind: "getSpectrogramTile",
     trackId: 0,
-    channel: 0,
+    channelIdx: 0,
     levelX: 0,
     levelY: 0,
-    tileX: 0,
-    tileY: 0,
+    tileXIdx: 0,
+    tileYIdx: 0,
   });
   assert.equal(Number(waveform.readBigUInt64LE()), metadata.waveformRevision);
   assert.equal(Number(spectrogram.readBigUInt64LE()), metadata.spectrogramRevision);
@@ -82,13 +84,14 @@ try {
   const added = JSON.parse(
     await session.execute({ kind: "addTrack", trackId: 2, path: reloadPath }),
   ).added[0];
-  assert.equal(added.channels, 2);
+  assert.equal(added.numChannels, 2);
   const readMetadata = async () => await metadataFor(session, 2);
   const summaryFor = async (trackId) =>
     JSON.parse(await session.execute({ kind: "getTrackSummary", trackId }));
   const originalSummary = await summaryFor(2);
   const previous = await readMetadata();
-  const playback = () => session.execute({ kind: "getPlaybackChunk", trackId: 2, startFrame: 0 });
+  const playback = () =>
+    session.execute({ kind: "getPlaybackChunk", trackId: 2, startFrameIdx: 0 });
   const first = await playback();
   assert.deepEqual(
     JSON.parse(await session.execute({ kind: "reloadTracks", trackIds: [2] })).unchangedIds,
@@ -103,7 +106,7 @@ try {
   assert.deepEqual(Object.keys(reloaded).sort(), Object.keys(result).sort());
   assert.ok(reloaded.durationSec > 0);
   assert.equal(reloaded.sampleRate, 24000);
-  assert.equal(reloaded.channels, 1);
+  assert.equal(reloaded.numChannels, 1);
   assert.notEqual(reloaded.durationSec, added.durationSec);
   const changedSummary = await summaryFor(2);
   assert.notDeepEqual(originalSummary.globalLUFS, changedSummary.globalLUFS);

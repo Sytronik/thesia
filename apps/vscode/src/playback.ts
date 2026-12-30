@@ -2,7 +2,7 @@ import type { TrackInfo } from "@thesia/viewer/api/host";
 
 export type ReadPlaybackChunk = (
   trackId: number,
-  startFrame: number,
+  startFrameIdx: number,
 ) => Promise<ArrayBuffer | null>;
 
 // Keep one read in flight and a small queue on the Web Audio clock. A late
@@ -15,9 +15,9 @@ export function streamTrack(
   onFinish: (error?: unknown) => void,
 ) {
   const { context } = output;
-  const { trackId, sampleRate, channels, durationSec } = track;
-  const endFrame = Math.round(durationSec * sampleRate);
-  let nextFrame = Math.round(Math.max(0, startSec) * sampleRate);
+  const { trackId, sampleRate, numChannels, durationSec } = track;
+  const endFrameIdx = Math.round(durationSec * sampleRate);
+  let nextFrameIdx = Math.round(Math.max(0, startSec) * sampleRate);
   let nextTime = 0;
   let stopped = false;
   let reading = false;
@@ -37,8 +37,8 @@ export function streamTrack(
     if (reading || stopped) return;
     reading = true;
     try {
-      while (sources.size < 3 && nextFrame < endFrame) {
-        const bytes = await read(trackId, nextFrame);
+      while (sources.size < 3 && nextFrameIdx < endFrameIdx) {
+        const bytes = await read(trackId, nextFrameIdx);
         if (stopped) return;
         if (!bytes) {
           stop();
@@ -46,13 +46,13 @@ export function streamTrack(
           return;
         }
         const pcm = new Float32Array(bytes);
-        const frames = pcm.length / channels;
-        if (!Number.isInteger(frames) || !frames || nextFrame + frames > endFrame)
+        const numFrames = pcm.length / numChannels;
+        if (!Number.isInteger(numFrames) || !numFrames || nextFrameIdx + numFrames > endFrameIdx)
           throw new Error("Invalid audio chunk.");
 
-        const buffer = context.createBuffer(channels, frames, sampleRate);
-        for (let ch = 0; ch < channels; ch++) {
-          buffer.copyToChannel(pcm.subarray(ch * frames, (ch + 1) * frames), ch);
+        const buffer = context.createBuffer(numChannels, numFrames, sampleRate);
+        for (let chIdx = 0; chIdx < numChannels; chIdx++) {
+          buffer.copyToChannel(pcm.subarray(chIdx * numFrames, (chIdx + 1) * numFrames), chIdx);
         }
         const source = context.createBufferSource();
         source.buffer = buffer;
@@ -66,7 +66,7 @@ export function streamTrack(
         source.start(when);
         sources.add(source);
         nextTime = when + buffer.duration;
-        nextFrame += frames;
+        nextFrameIdx += numFrames;
       }
       if (!sources.size) onFinish();
     } catch (error) {
@@ -81,7 +81,7 @@ export function streamTrack(
   void fill();
   return {
     get positionSec() {
-      return nextFrame / sampleRate - Math.max(0, nextTime - context.currentTime);
+      return nextFrameIdx / sampleRate - Math.max(0, nextTime - context.currentTime);
     },
     stop,
   };

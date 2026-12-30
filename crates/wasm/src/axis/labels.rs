@@ -28,11 +28,11 @@ pub fn _convert_time_label_to_sec(label: &str) -> Result<f64, <f64 as FromStr>::
     match split.len() {
         1 => parsed,
         2..=3 => {
-            for (i, split_item) in split.iter().enumerate().skip(1) {
+            for (i_part, split_item) in split.iter().enumerate().skip(1) {
                 parsed = parsed.and_then(|sec| {
                     split_item
                         .parse::<u32>()
-                        .map(|x| 60f64.powi(i as i32).mul_add(x as f64, sec))
+                        .map(|x| 60f64.powi(i_part as i32).mul_add(x as f64, sec))
                         .or_else(|_| "err".parse::<f64>())
                 });
             }
@@ -134,9 +134,9 @@ fn format_non_finite_float(value: f64) -> String {
 }
 
 #[wasm_bindgen(js_name = formatNumberLabel)]
-pub fn format_number_label(value: f64, fraction_digits: usize) -> String {
+pub fn format_number_label(value: f64, n_fraction_digits: usize) -> String {
     if value.is_finite() {
-        format!("{value:.fraction_digits$}")
+        format!("{value:.n_fraction_digits$}")
     } else {
         format_non_finite_float(value)
     }
@@ -146,15 +146,15 @@ fn uses_scientific_notation(exponent: i32, unit_exponent: Option<i32>) -> bool {
     exponent <= -3 || exponent > 3 && unit_exponent.is_none_or(|unit_exponent| unit_exponent > 0)
 }
 
-fn fraction_digits_for_resolution(resolution: f64, max_fraction_digits: u32) -> usize {
+fn fraction_digits_for_resolution(resolution: f64, max_n_fraction_digits: u32) -> usize {
     if !resolution.is_finite() || resolution <= 0. {
         return 0;
     }
-    ((-resolution.log10()).ceil().max(0.) as usize).min(max_fraction_digits as usize)
+    ((-resolution.log10()).ceil().max(0.) as usize).min(max_n_fraction_digits as usize)
 }
 
-fn normalize_tooltip_zero(value: f64, fraction_digits: usize) -> f64 {
-    if value.abs() < 0.5 * 10f64.powi(-(fraction_digits as i32)) {
+fn normalize_tooltip_zero(value: f64, n_fraction_digits: usize) -> f64 {
+    if value.abs() < 0.5 * 10f64.powi(-(n_fraction_digits as i32)) {
         0.
     } else {
         value
@@ -166,10 +166,10 @@ pub fn format_linear_axis_tooltip(
     value: f64,
     resolution: f64,
     tick_unit: f64,
-    max_fraction_digits: u32,
+    max_n_fraction_digits: u32,
 ) -> String {
-    let fraction_digits = fraction_digits_for_resolution(resolution, max_fraction_digits);
-    let value = normalize_tooltip_zero(value, fraction_digits);
+    let n_fraction_digits = fraction_digits_for_resolution(resolution, max_n_fraction_digits);
+    let value = normalize_tooltip_zero(value, n_fraction_digits);
     if value == 0. || !value.is_finite() {
         return format_ticklabel(value as f32, None);
     }
@@ -183,12 +183,12 @@ pub fn format_linear_axis_tooltip(
         } else {
             value_exponent
         };
-        let significant_fraction_digits = (value_exponent - resolution_exponent)
+        let n_significant_fraction_digits = (value_exponent - resolution_exponent)
             .max(0)
-            .min(max_fraction_digits as i32) as usize;
-        format!("{:.*e}", significant_fraction_digits, value)
+            .min(max_n_fraction_digits as i32) as usize;
+        format!("{:.*e}", n_significant_fraction_digits, value)
     } else {
-        format!("{:.*}", fraction_digits, value)
+        format!("{:.*}", n_fraction_digits, value)
     }
 }
 
@@ -196,11 +196,11 @@ pub fn format_linear_axis_tooltip(
 pub fn format_frequency_axis_tooltip(hz: f64, resolution_hz: f64) -> String {
     let use_kilo = uses_kilo_unit(hz as f32);
     let scale = if use_kilo { 1000. } else { 1. };
-    let fraction_digits = fraction_digits_for_resolution(resolution_hz / scale, 6);
-    let value = normalize_tooltip_zero(hz / scale, fraction_digits);
+    let n_fraction_digits = fraction_digits_for_resolution(resolution_hz / scale, 6);
+    let value = normalize_tooltip_zero(hz / scale, n_fraction_digits);
     format!(
         "{:.*}{}",
-        fraction_digits,
+        n_fraction_digits,
         value,
         if use_kilo { "k" } else { "" }
     )
@@ -208,18 +208,18 @@ pub fn format_frequency_axis_tooltip(hz: f64, resolution_hz: f64) -> String {
 
 #[wasm_bindgen(js_name = formatTimeAxisTooltip)]
 pub fn format_time_axis_tooltip(sec: f64, format_display: &str) -> String {
-    let fraction_digits = format_display
+    let n_fraction_digits = format_display
         .split_once('.')
         .map_or(0, |(_, fraction)| fraction.len());
-    let scale = 10u64.pow(fraction_digits as u32);
-    let rounded_units = (sec.max(0.) * scale as f64).round() as u64;
-    let whole_sec = rounded_units / scale;
-    let fraction = rounded_units - whole_sec * scale;
+    let scale = 10u64.pow(n_fraction_digits as u32);
+    let n_rounded_units = (sec.max(0.) * scale as f64).round() as u64;
+    let whole_sec = n_rounded_units / scale;
+    let fraction = n_rounded_units - whole_sec * scale;
     let seconds = whole_sec % 60;
     let minutes = whole_sec / 60 % 60;
     let hours = whole_sec / 3600;
-    let fraction_label = if fraction_digits > 0 {
-        format!(".{fraction:0fraction_digits$}")
+    let fraction_label = if n_fraction_digits > 0 {
+        format!(".{fraction:0n_fraction_digits$}")
     } else {
         String::new()
     };

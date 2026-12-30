@@ -43,7 +43,7 @@ impl SharedPlayback {
 pub(super) struct PlaybackData {
     pub(super) track_id: Option<usize>,
     pub(super) samples: Vec<f32>,
-    pub(super) input_channels: usize,
+    pub(super) n_input_channels: usize,
     pub(super) sample_rate: u32,
     pub(super) position_frame: f64,
     pub(super) cursor_version: u64,
@@ -56,7 +56,7 @@ impl Default for PlaybackData {
         Self {
             track_id: None,
             samples: Vec::new(),
-            input_channels: 0,
+            n_input_channels: 0,
             sample_rate: 0,
             position_frame: 0.,
             cursor_version: 0,
@@ -148,12 +148,12 @@ fn now_millis() -> u64 {
 }
 
 pub(super) fn position_sec(playback: &PlaybackData) -> f64 {
-    if playback.samples.is_empty() || playback.input_channels == 0 || playback.sample_rate == 0 {
+    if playback.samples.is_empty() || playback.n_input_channels == 0 || playback.sample_rate == 0 {
         return 0.;
     }
 
-    let total_frames = playback.samples.len() / playback.input_channels;
-    playback.position_frame.clamp(0., total_frames as f64) / playback.sample_rate as f64
+    let n_total_frames = playback.samples.len() / playback.n_input_channels;
+    playback.position_frame.clamp(0., n_total_frames as f64) / playback.sample_rate as f64
 }
 
 fn snapshot_state(shared: &SharedPlayback, err: &str) -> PlayerStateSnapshot {
@@ -210,11 +210,11 @@ pub(super) fn set_track(
 
     let mut playback = shared.data.lock();
     match loaded_track {
-        Some((track_id, samples, channels, sample_rate, max_sec)) => {
+        Some((track_id, samples, n_ch, sample_rate, max_sec)) => {
             let start_sec = start_time_sec.clamp(0., max_sec.max(0.));
             playback.track_id = Some(track_id);
             playback.samples = samples;
-            playback.input_channels = channels;
+            playback.n_input_channels = n_ch;
             playback.sample_rate = sample_rate;
             playback.position_frame = start_sec * sample_rate as f64;
             playback.cursor_version = playback.cursor_version.wrapping_add(1);
@@ -224,7 +224,7 @@ pub(super) fn set_track(
         None => {
             playback.track_id = None;
             playback.samples.clear();
-            playback.input_channels = 0;
+            playback.n_input_channels = 0;
             playback.sample_rate = 0;
             playback.position_frame = 0.;
             playback.cursor_version = playback.cursor_version.wrapping_add(1);
@@ -238,13 +238,13 @@ pub(super) fn seek(shared: &Arc<SharedPlayback>, sec: f64) {
     let sec = sec.clamp(0., SESSION.tracks.read().max_sec.max(0.));
     let mut playback = shared.data.lock();
 
-    if playback.sample_rate == 0 || playback.input_channels == 0 || playback.samples.is_empty() {
+    if playback.sample_rate == 0 || playback.n_input_channels == 0 || playback.samples.is_empty() {
         playback.position_frame = 0.;
         return;
     }
 
-    let total_frames = playback.samples.len() / playback.input_channels;
-    let max_sec = total_frames as f64 / playback.sample_rate as f64;
+    let n_total_frames = playback.samples.len() / playback.n_input_channels;
+    let max_sec = n_total_frames as f64 / playback.sample_rate as f64;
     let sec = sec.min(max_sec);
     playback.position_frame = sec * playback.sample_rate as f64;
     playback.cursor_version = playback.cursor_version.wrapping_add(1);
@@ -273,7 +273,7 @@ mod tests {
     fn position_sec_clamps_to_available_frames() {
         let mut playback = PlaybackData {
             samples: vec![0.0; 6],
-            input_channels: 2,
+            n_input_channels: 2,
             sample_rate: 3,
             position_frame: 1.5,
             ..Default::default()
@@ -287,7 +287,7 @@ mod tests {
         playback.position_frame = 4.0;
         assert_eq!(position_sec(&playback), 1.0);
 
-        playback.input_channels = 0;
+        playback.n_input_channels = 0;
         assert_eq!(position_sec(&playback), 0.0);
     }
 

@@ -4,17 +4,17 @@ import { setImmediate } from "node:timers/promises";
 import test from "node:test";
 import { streamTrack } from "../src/playback.ts";
 
-const track = { trackId: 7, channels: 2, durationSec: 4, sampleRate: 2 };
+const track = { trackId: 7, numChannels: 2, durationSec: 4, sampleRate: 2 };
 const chunk = new Float32Array([0.1, 0.2, -0.1, -0.2]);
 
 function audioOutput() {
   const sources = [];
   const context = {
     currentTime: 10,
-    createBuffer(channels, frames, rate) {
-      const planes = new Array(channels);
+    createBuffer(numChannels, numFrames, rate) {
+      const planes = new Array(numChannels);
       return {
-        duration: frames / rate,
+        duration: numFrames / rate,
         planes,
         copyToChannel(samples, index) {
           planes[index] = samples;

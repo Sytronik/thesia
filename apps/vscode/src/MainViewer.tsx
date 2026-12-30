@@ -22,7 +22,7 @@ import type { ViewerSnapshot } from "./viewerTracks";
 export type DropTarget = {
   dragOver: ViewerActions["dragOver"];
   dragLeave: ViewerActions["dragLeave"];
-  insert: (ids: number[], index: number) => void;
+  insert: (ids: number[], trackIdx: number) => void;
 };
 
 type Props = {
@@ -120,9 +120,9 @@ export default function MainViewer({
     onPosition({ selectedTrackIds, selectionAnchorId: pivotId });
   }, [onPosition, selectedTrackIds, pivotId]);
 
-  const insert = useEvent((ids: number[], index: number) => {
+  const insert = useEvent((ids: number[], trackIdx: number) => {
     const reordered = orderedIds.filter((trackId) => !ids.includes(trackId));
-    reordered.splice(index, 0, ...ids);
+    reordered.splice(trackIdx, 0, ...ids);
     setOrder(reordered);
   });
   const hideTracks = useEvent((dragId: number, ids: number[]) => {
@@ -137,21 +137,21 @@ export default function MainViewer({
     next.splice(to, 0, ...next.splice(from, 1));
     setOrder([...next, ...hidden]);
   });
-  const showHiddenTracks = useEvent((index: number) => {
-    if (dragGroup.current.length > 1) insert(dragGroup.current, index);
+  const showHiddenTracks = useEvent((trackIdx: number) => {
+    if (dragGroup.current.length > 1) insert(dragGroup.current, trackIdx);
     dragGroup.current = [];
     setHidden([]);
   });
   const moveSelection = useEvent((offset: number) => {
     const next = orderedIds.slice();
-    const indices = next.flatMap((trackId, index) =>
-      selectedTrackIds.includes(trackId) ? [index] : [],
+    const indices = next.flatMap((trackId, trackIdx) =>
+      selectedTrackIds.includes(trackId) ? [trackIdx] : [],
     );
     if (offset > 0) indices.reverse();
-    for (const index of indices) {
-      const target = index + offset;
-      if (target >= 0 && target < next.length && !selectedTrackIds.includes(next[target]))
-        [next[index], next[target]] = [next[target], next[index]];
+    for (const trackIdx of indices) {
+      const targetIdx = trackIdx + offset;
+      if (targetIdx >= 0 && targetIdx < next.length && !selectedTrackIds.includes(next[targetIdx]))
+        [next[trackIdx], next[targetIdx]] = [next[targetIdx], next[trackIdx]];
     }
     setOrder(next);
   });

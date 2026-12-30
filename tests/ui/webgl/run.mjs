@@ -11,7 +11,7 @@ const { NapiSession } = require(resolve("apps/vscode/dist/thesia.node"));
 // A grayscale palette lets us distinguish uploaded audio pixels from the blue waveform.
 const palette = Array.from({ length: 256 }, (_, i) => [i, i, i, 255]).flat();
 const session = new NapiSession(Buffer.from(palette));
-const channel = { trackId: 0, channel: 0 };
+const channel = { trackId: 0, channelIdx: 0 };
 await session.execute({ kind: "addTrack", trackId: 0, path: resolve("samples/sample_48k.wav") });
 const [metadata] = JSON.parse(
   await session.execute({ kind: "getAudioRenderMetadata", channels: [channel] }),
@@ -20,15 +20,15 @@ const waveform = await session.execute({
   kind: "getWaveformTile",
   ...channel,
   level: 12,
-  tileIndex: 0,
+  tileIdx: 0,
 });
 const spectrogram = await session.execute({
   kind: "getSpectrogramTile",
   ...channel,
   levelX: 3,
   levelY: 1,
-  tileX: 0,
-  tileY: 0,
+  tileXIdx: 0,
+  tileYIdx: 0,
 });
 
 writeFileSync(directory + "/wave.bin", waveform);

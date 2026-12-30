@@ -88,8 +88,8 @@ export default function App({ userSettings }: AppProps) {
   const prevTrackIds = useRef<number[]>([]); // includes hidden tracks
 
   const importBatch = useEvent(
-    async (paths: string[], drop?: { index: number; unsupportedPaths: string[] }) => {
-      const invalidPaths = drop ? await addTracks(paths, drop.index) : await addTracks(paths);
+    async (paths: string[], drop?: { dropIdx: number; unsupportedPaths: string[] }) => {
+      const invalidPaths = drop ? await addTracks(paths, drop.dropIdx) : await addTracks(paths);
       const unsupportedPaths = drop?.unsupportedPaths ?? [];
       if (unsupportedPaths.length || invalidPaths.length) {
         showFileOpenErrorMsg(unsupportedPaths, invalidPaths);
@@ -99,7 +99,7 @@ export default function App({ userSettings }: AppProps) {
 
   const openAudioTracks = useEvent((paths: string[]) => importBatch(paths));
 
-  const addDroppedFile = useEvent(async (paths: string[], index: number) => {
+  const addDroppedFile = useEvent(async (paths: string[], dropIdx: number) => {
     if (paths.length === 0) {
       console.error("no file dropped");
       return;
@@ -114,7 +114,7 @@ export default function App({ userSettings }: AppProps) {
       else unsupportedPaths.push(path);
     });
 
-    return importBatch(newPaths, { index, unsupportedPaths });
+    return importBatch(newPaths, { dropIdx, unsupportedPaths });
   });
 
   useEffect(() => {
@@ -148,14 +148,14 @@ export default function App({ userSettings }: AppProps) {
   }, [removeSelectedTracks]);
 
   useEffect(() => {
-    const prevTrackIdsCount = prevTrackIds.current.length;
-    const currTrackIdsCount = trackIds.length + hiddenTrackIds.length;
+    const prevNumTrackIds = prevTrackIds.current.length;
+    const currNumTrackIds = trackIds.length + hiddenTrackIds.length;
 
-    if (prevTrackIdsCount === currTrackIdsCount) return;
+    if (prevNumTrackIds === currNumTrackIds) return;
 
-    BackendAPI.changeMenuDepsOnTrackExistence(currTrackIdsCount > 0);
+    BackendAPI.changeMenuDepsOnTrackExistence(currNumTrackIds > 0);
 
-    if (prevTrackIdsCount < currTrackIdsCount) {
+    if (prevNumTrackIds < currNumTrackIds) {
       selectTrackAfterAddTracks(prevTrackIds.current, trackIds);
     } else {
       selectTrackAfterRemoveTracks(prevTrackIds.current, trackIds);

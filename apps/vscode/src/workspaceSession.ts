@@ -59,7 +59,7 @@ export function positionChanged(before: TimelinePosition, after: TimelinePositio
     const a = before[field],
       b = after[field];
     return Array.isArray(a) && Array.isArray(b)
-      ? a.length !== b.length || a.some((value, i) => value !== b[i])
+      ? a.length !== b.length || a.some((value, idx) => value !== b[idx])
       : a !== b;
   });
 }

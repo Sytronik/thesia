@@ -9,13 +9,13 @@ export function chunk<T>(array: T[], size = 1) {
     return [];
   }
 
-  let index = 0;
-  let resIndex = 0;
+  let startIdx = 0;
+  let resIdx = 0;
 
   const result = new Array(Math.ceil(length / size));
-  while (index < length) {
-    result[resIndex] = array.slice(index, (index += size));
-    resIndex += 1;
+  while (startIdx < length) {
+    result[resIdx] = array.slice(startIdx, (startIdx += size));
+    resIdx += 1;
   }
   return result;
 }

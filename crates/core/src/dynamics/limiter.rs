@@ -10,22 +10,22 @@ use super::envelope::{BoxStackFilter, PeakHold};
 #[derive(Clone)]
 #[readonly::make]
 pub struct ExponentialRelease<A> {
-    pub release_samples: A,
+    pub n_release_samples: A,
     pub initial_value: A,
     release_slew: A,
     output: A,
 }
 
 impl<A: Float + NumOps + NumAssignOps> ExponentialRelease<A> {
-    pub fn new(release_samples: A) -> Self {
-        ExponentialRelease::with_initial_value(release_samples, A::one())
+    pub fn new(n_release_samples: A) -> Self {
+        ExponentialRelease::with_initial_value(n_release_samples, A::one())
     }
 
-    pub fn with_initial_value(release_samples: A, initial_value: A) -> Self {
+    pub fn with_initial_value(n_release_samples: A, initial_value: A) -> Self {
         ExponentialRelease {
-            release_samples,
+            n_release_samples,
             initial_value,
-            release_slew: (release_samples + A::one()).recip(),
+            release_slew: (n_release_samples + A::one()).recip(),
             output: initial_value,
         }
     }
@@ -63,7 +63,7 @@ impl PerfectLimiter {
         debug_assert!(release_ms >= 0.);
         let ms_to_samples = |x: f64| x * sr as f64 / 1000.;
         let attack = ms_to_samples(attack_ms).round() as usize;
-        let mut smoother = BoxStackFilter::with_num_layers(attack, 3);
+        let mut smoother = BoxStackFilter::with_n_layers(attack, 3);
         smoother.reset(1.);
         PerfectLimiter {
             threshold,
@@ -81,11 +81,11 @@ impl PerfectLimiter {
         Self::new(sr, 1., 5., 15., 40.)
     }
 
-    pub fn reset(&mut self, n_ch: usize) {
+    pub fn reset(&mut self, n_channels: usize) {
         self.peakhold.reset_default();
         self.release.reset();
         self.smoother.reset(1.);
-        self.buffer = Array2::zeros((self.attack, n_ch));
+        self.buffer = Array2::zeros((self.attack, n_channels));
     }
 
     /// process one sample, and returns (delayed_output, gain)
@@ -156,18 +156,18 @@ impl PerfectLimiter {
     }
 
     #[inline]
-    pub fn _latency_samples(&self) -> usize {
+    pub fn _n_latency_samples(&self) -> usize {
         self.attack
     }
 
     #[inline]
-    pub fn _hold_samples(&self) -> usize {
+    pub fn _n_hold_samples(&self) -> usize {
         self.peakhold.hold_length() - self.attack
     }
 
     #[inline]
-    pub fn _release_samples(&self) -> f64 {
-        self.release.release_samples
+    pub fn _n_release_samples(&self) -> f64 {
+        self.release.n_release_samples
     }
 }
 
@@ -194,13 +194,13 @@ mod tests {
     fn limiter_works() {
         let path = "../../samples/sample_48k.wav";
         let (mut wavs, format_info) = open_audio_file(path).unwrap();
-        let frames = wavs.ncols();
+        let n_frames = wavs.ncols();
         assert_eq!(wavs.nrows(), 1);
         assert_eq!(format_info.sr, 48_000);
         let mut limiter = PerfectLimiter::new(format_info.sr, 1., 5., 15., 40.);
         wavs *= 8.;
         let gain_seq = limiter.process_inplace(&mut wavs);
-        assert_eq!(gain_seq.len(), frames);
+        assert_eq!(gain_seq.len(), n_frames);
         assert!(gain_seq.iter().any(|&gain| gain < 1.));
         assert!(
             gain_seq.iter().all(|x| (0.0..=1.0).contains(x)),
@@ -225,7 +225,7 @@ mod tests {
         bytes.set_position(0);
         let mut reader = hound::WavReader::new(bytes).unwrap();
         assert_eq!(reader.spec(), spec);
-        assert_eq!(reader.duration() as usize, frames);
+        assert_eq!(reader.duration() as usize, n_frames);
         let mut peak = 0.0_f32;
         for (actual, &expected) in reader.samples::<f32>().zip(&wavs) {
             let actual = actual.unwrap();

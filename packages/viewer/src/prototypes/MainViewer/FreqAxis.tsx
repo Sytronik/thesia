@@ -268,16 +268,17 @@ function FreqAxis(props: FreqAxisProps) {
     cursorStateRef.current = cursorState;
   });
 
-  const onEndEditingFloatingInput = async (v: string | null, idx: number) => {
+  const onEndEditingFloatingInput = async (v: string | null, boundIdx: number) => {
     if (v !== null) {
       const hz = WasmAPI.freqLabelToHz(v);
       if (!Number.isNaN(hz)) {
         const newHzRange = [hzRange[0], hzRange[1]];
-        newHzRange[idx] = idx === 0 ? clampMinHz(hz, newHzRange[1]) : clampMaxHz(hz, newHzRange[0]);
+        newHzRange[boundIdx] =
+          boundIdx === 0 ? clampMinHz(hz, newHzRange[1]) : clampMaxHz(hz, newHzRange[0]);
         setHzRange([newHzRange[0], newHzRange[1]]);
       }
     }
-    if (idx === 0) {
+    if (boundIdx === 0) {
       setMinHzInputHidden(true);
       setMinHzEditButton(undefined);
     } else {

@@ -44,13 +44,13 @@ impl AudioStats {
 pub struct StatCalculator(EbuR128);
 
 impl StatCalculator {
-    pub fn new(n_ch: u32, sr: u32) -> Self {
-        let loudness_analyzer = EbuR128::new(n_ch, sr, LoudnessMode::all()).unwrap();
+    pub fn new(n_channels: u32, sr: u32) -> Self {
+        let loudness_analyzer = EbuR128::new(n_channels, sr, LoudnessMode::all()).unwrap();
         StatCalculator(loudness_analyzer)
     }
 
-    pub fn change_parameters(&mut self, n_ch: u32, sr: u32) {
-        self.0.change_parameters(n_ch, sr).unwrap();
+    pub fn change_parameters(&mut self, n_channels: u32, sr: u32) {
+        self.0.change_parameters(n_channels, sr).unwrap();
     }
 
     pub fn calc(&mut self, wavs: ArrayView2<f32>) -> AudioStats {
@@ -61,12 +61,12 @@ impl StatCalculator {
                 self.0.loudness_global().unwrap()
             },
             || {
-                let n_elem = wavs.len();
+                let n_elements = wavs.len();
                 wavs.axis_iter(Axis(0))
                     .into_par_iter()
                     .map(|x| sum_squares(x.as_slice().unwrap()))
                     .sum::<f32>()
-                    / n_elem as f32
+                    / n_elements as f32
             },
         );
 
@@ -112,20 +112,20 @@ where
 #[allow(non_snake_case)]
 pub struct GuardClippingStats {
     max_reduction_gain_dB: f32,
-    reduction_cnt: usize,
+    n_reduced_samples: usize,
 }
 
 impl Display for GuardClippingStats {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.max_reduction_gain_dB == 0. {
             write!(f, "")
-        } else if self.reduction_cnt == 0 {
+        } else if self.n_reduced_samples == 0 {
             write!(f, "{:.2} dB", self.max_reduction_gain_dB)
         } else {
             write!(
                 f,
                 "max {:.2} dB, total {} samples", // TODO: beter formatting
-                self.max_reduction_gain_dB, self.reduction_cnt
+                self.max_reduction_gain_dB, self.n_reduced_samples
             )
         }
     }
@@ -142,7 +142,7 @@ impl GuardClippingStats {
         if max_peak > A::one() {
             GuardClippingStats {
                 max_reduction_gain_dB: max_peak.recip().dB_from_amp_default().as_(),
-                reduction_cnt: wav_before_clip
+                n_reduced_samples: wav_before_clip
                     .iter()
                     .filter(|x| x.abs() > A::one())
                     .count(),
@@ -155,7 +155,7 @@ impl GuardClippingStats {
     pub fn from_global_gain(gain: f32) -> Self {
         GuardClippingStats {
             max_reduction_gain_dB: gain.dB_from_amp_default(),
-            reduction_cnt: 0,
+            n_reduced_samples: 0,
         }
     }
 
@@ -168,7 +168,7 @@ impl GuardClippingStats {
     {
         GuardClippingStats {
             max_reduction_gain_dB: gain_seq.min_simd().dB_from_amp_default().as_(),
-            reduction_cnt: gain_seq.iter().filter(|&&x| x != A::one()).count(),
+            n_reduced_samples: gain_seq.iter().filter(|&&x| x != A::one()).count(),
         }
     }
 }
@@ -226,7 +226,7 @@ mod tests {
         let clipped = arr1(&[-1.5f32, -1.0, 0.5, 2.0]);
         let stats = GuardClippingStats::from_wav_before_clip(&clipped);
 
-        assert_eq!(stats.reduction_cnt, 2);
+        assert_eq!(stats.n_reduced_samples, 2);
         assert_abs_diff_eq!(
             stats.max_reduction_gain_dB,
             0.5f32.dB_from_amp_default(),
@@ -247,8 +247,8 @@ mod tests {
         let stats: Array1<GuardClippingStats> = (&before_clip).into();
 
         assert_eq!(stats.len(), 2);
-        assert_eq!(stats[0].reduction_cnt, 1);
-        assert_eq!(stats[1].reduction_cnt, 1);
+        assert_eq!(stats[0].n_reduced_samples, 1);
+        assert_eq!(stats[1].n_reduced_samples, 1);
         assert_abs_diff_eq!(
             stats[0].max_reduction_gain_dB,
             (1.0f32 / 1.2).dB_from_amp_default(),
@@ -264,7 +264,7 @@ mod tests {
         let stats: Array1<GuardClippingStats> = (&global_gain).into();
         assert_eq!(stats.len(), 2);
         assert!(stats.iter().all(|stat| {
-            stat.reduction_cnt == 0
+            stat.n_reduced_samples == 0
                 && stat.to_string() == "-6.02 dB"
                 && (stat.max_reduction_gain_dB - 0.5f32.dB_from_amp_default()).abs() < 1e-5
         }));
@@ -272,8 +272,8 @@ mod tests {
         let gain_sequence =
             GuardClippingResult::GainSequence(arr2(&[[1.0f32, 0.5, 1.0], [0.25, 1.0, 0.5]]));
         let stats: Array1<GuardClippingStats> = (&gain_sequence).into();
-        assert_eq!(stats[0].reduction_cnt, 1);
-        assert_eq!(stats[1].reduction_cnt, 2);
+        assert_eq!(stats[0].n_reduced_samples, 1);
+        assert_eq!(stats[1].n_reduced_samples, 2);
         assert_abs_diff_eq!(
             stats[1].max_reduction_gain_dB,
             0.25f32.dB_from_amp_default(),

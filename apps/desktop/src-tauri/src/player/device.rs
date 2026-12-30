@@ -48,7 +48,7 @@ pub(super) fn choose_stream_config(
         .default_output_config()
         .map_err(|e| format!("Failed to get default output config: {}", e))?;
     let default_format = default_config.sample_format();
-    let default_channels = default_config.channels();
+    let n_default_channels = default_config.channels();
 
     if requested_sr.is_none() {
         let config = default_config.config();
@@ -67,7 +67,7 @@ pub(super) fn choose_stream_config(
 
     let mut candidates: Vec<&SupportedStreamConfigRange> = ranges
         .iter()
-        .filter(|x| x.channels() == default_channels && x.sample_format() == default_format)
+        .filter(|x| x.channels() == n_default_channels && x.sample_format() == default_format)
         .collect();
     if candidates.is_empty() {
         candidates = ranges

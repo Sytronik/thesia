@@ -3,9 +3,9 @@ const SPECTROGRAM_HEADER_BYTES = 40;
 
 export type WaveformTile = {
   revision: number;
-  binCount: number;
+  numBins: number;
   samplesPerBin: number;
-  tileIndex: number;
+  tileIdx: number;
   min: Float32Array;
   max: Float32Array;
   representative: Float32Array;
@@ -17,8 +17,8 @@ export type SpectrogramTile = {
   height: number;
   levelX: number;
   levelY: number;
-  tileX: number;
-  tileY: number;
+  tileXIdx: number;
+  tileYIdx: number;
   originX: number;
   originY: number;
   rgba: Uint8Array;
@@ -33,19 +33,19 @@ export function decodeWaveformTile(value: ArrayBuffer | Uint8Array): WaveformTil
   const buffer = asArrayBuffer(value);
   const view = new DataView(buffer);
   const revision = Number(view.getBigUint64(0, true));
-  const binCount = view.getUint32(8, true);
+  const numBins = view.getUint32(8, true);
   const samplesPerBin = view.getUint32(12, true);
-  const tileIndex = view.getUint32(16, true);
-  const min = new Float32Array(binCount);
-  const max = new Float32Array(binCount);
-  const representative = new Float32Array(binCount);
-  for (let i = 0; i < binCount; i += 1) {
-    const offset = WAVEFORM_HEADER_BYTES + i * 12;
-    min[i] = view.getFloat32(offset, true);
-    max[i] = view.getFloat32(offset + 4, true);
-    representative[i] = view.getFloat32(offset + 8, true);
+  const tileIdx = view.getUint32(16, true);
+  const min = new Float32Array(numBins);
+  const max = new Float32Array(numBins);
+  const representative = new Float32Array(numBins);
+  for (let binIdx = 0; binIdx < numBins; binIdx += 1) {
+    const offset = WAVEFORM_HEADER_BYTES + binIdx * 12;
+    min[binIdx] = view.getFloat32(offset, true);
+    max[binIdx] = view.getFloat32(offset + 4, true);
+    representative[binIdx] = view.getFloat32(offset + 8, true);
   }
-  return { revision, binCount, samplesPerBin, tileIndex, min, max, representative };
+  return { revision, numBins, samplesPerBin, tileIdx, min, max, representative };
 }
 
 export function decodeSpectrogramTile(value: ArrayBuffer | Uint8Array): SpectrogramTile {
@@ -57,8 +57,8 @@ export function decodeSpectrogramTile(value: ArrayBuffer | Uint8Array): Spectrog
     height: view.getUint32(12, true),
     levelX: view.getUint32(16, true),
     levelY: view.getUint32(20, true),
-    tileX: view.getUint32(24, true),
-    tileY: view.getUint32(28, true),
+    tileXIdx: view.getUint32(24, true),
+    tileYIdx: view.getUint32(28, true),
     originX: view.getUint32(32, true),
     originY: view.getUint32(36, true),
     rgba: new Uint8Array(buffer, SPECTROGRAM_HEADER_BYTES),

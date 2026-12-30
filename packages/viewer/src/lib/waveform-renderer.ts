@@ -38,8 +38,8 @@ export type WaveformRenderOptions = {
   borderWidth?: number;
 };
 
-export const waveformKey = (rowKey: string, revision: number, level: number, tileIndex: number) =>
-  `w:${rowKey}:${revision}:${level}:${tileIndex}`;
+export const waveformKey = (rowKey: string, revision: number, level: number, tileIdx: number) =>
+  `w:${rowKey}:${revision}:${level}:${tileIdx}`;
 
 export const waveformLevel = (sampleRate: number, pxPerSec: number, devicePixelRatio: number) => {
   const internalPxPerSec = pxPerSec * WAV_IMG_SCALE * devicePixelRatio;
@@ -57,14 +57,14 @@ export const waveformTileRange = (
   tilePadding = 1,
 ) => {
   const samplesPerBin = 2 ** level;
-  const tileSpanSec = (metadata.waveformTileBins * samplesPerBin) / metadata.sampleRate;
-  const maxTile = Math.max(
-    Math.ceil(metadata.sampleCount / (metadata.waveformTileBins * samplesPerBin)) - 1,
+  const tileSpanSec = (metadata.numWaveformTileBins * samplesPerBin) / metadata.sampleRate;
+  const maxTileIdx = Math.max(
+    Math.ceil(metadata.numSamples / (metadata.numWaveformTileBins * samplesPerBin)) - 1,
     0,
   );
   return {
-    firstTile: Math.max(Math.floor(startSec / tileSpanSec) - tilePadding, 0),
-    lastTile: Math.min(Math.floor(endSec / tileSpanSec) + tilePadding, maxTile),
+    firstTileIdx: Math.max(Math.floor(startSec / tileSpanSec) - tilePadding, 0),
+    lastTileIdx: Math.min(Math.floor(endSec / tileSpanSec) + tilePadding, maxTileIdx),
   };
 };
 
@@ -79,14 +79,18 @@ function appendCircleMesh(
   radius: number,
 ) {
   if (radius <= 0) return;
-  const centerIndex = positions.length / 2;
+  const centerIdx = positions.length / 2;
   positions.push(x, y);
-  for (let i = 0; i < WAV_CAP_SEGMENTS; i += 1) {
-    const angle = (i / WAV_CAP_SEGMENTS) * Math.PI * 2;
+  for (let segmentIdx = 0; segmentIdx < WAV_CAP_SEGMENTS; segmentIdx += 1) {
+    const angle = (segmentIdx / WAV_CAP_SEGMENTS) * Math.PI * 2;
     positions.push(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius);
   }
-  for (let i = 0; i < WAV_CAP_SEGMENTS; i += 1) {
-    indices.push(centerIndex, centerIndex + 1 + i, centerIndex + 1 + ((i + 1) % WAV_CAP_SEGMENTS));
+  for (let segmentIdx = 0; segmentIdx < WAV_CAP_SEGMENTS; segmentIdx += 1) {
+    indices.push(
+      centerIdx,
+      centerIdx + 1 + segmentIdx,
+      centerIdx + 1 + ((segmentIdx + 1) % WAV_CAP_SEGMENTS),
+    );
   }
 }
 
@@ -101,11 +105,11 @@ function appendLinePathMesh(
   const halfWidth = strokeWidth * 0.5;
   let firstCap: [number, number] | null = null;
   let lastCap: [number, number] | null = null;
-  for (let i = 0; i + 3 < points.length; i += 2) {
-    const x0 = points[i];
-    const y0 = points[i + 1];
-    const x1 = points[i + 2];
-    const y1 = points[i + 3];
+  for (let coordIdx = 0; coordIdx + 3 < points.length; coordIdx += 2) {
+    const x0 = points[coordIdx];
+    const y0 = points[coordIdx + 1];
+    const x1 = points[coordIdx + 2];
+    const y1 = points[coordIdx + 3];
     const dx = x1 - x0;
     const dy = y1 - y0;
     const length = Math.hypot(dx, dy);
@@ -119,14 +123,14 @@ function appendLinePathMesh(
     lastCap = [x1, y1];
   }
 
-  const pointCount = points.length / 2;
-  for (let i = 1; i < pointCount - 1; i += 1) {
-    const prevX = points[(i - 1) * 2];
-    const prevY = points[(i - 1) * 2 + 1];
-    const x = points[i * 2];
-    const y = points[i * 2 + 1];
-    const nextX = points[(i + 1) * 2];
-    const nextY = points[(i + 1) * 2 + 1];
+  const numPoints = points.length / 2;
+  for (let pointIdx = 1; pointIdx < numPoints - 1; pointIdx += 1) {
+    const prevX = points[(pointIdx - 1) * 2];
+    const prevY = points[(pointIdx - 1) * 2 + 1];
+    const x = points[pointIdx * 2];
+    const y = points[pointIdx * 2 + 1];
+    const nextX = points[(pointIdx + 1) * 2];
+    const nextY = points[(pointIdx + 1) * 2 + 1];
     const prevDx = x - prevX;
     const prevDy = y - prevY;
     const nextDx = nextX - x;
@@ -188,10 +192,10 @@ function addEnvelopeFillMesh(layer: Container, envelope: WaveformEnvelopeMesh, c
   if (envelope.xs.length < 2) return 0;
   const positions: number[] = [];
   const indices: number[] = [];
-  envelope.xs.forEach((x, i) => {
-    positions.push(x, envelope.tops[i], x, envelope.bottoms[i]);
-    if (i < envelope.xs.length - 1) {
-      const base = i * 2;
+  envelope.xs.forEach((x, pointIdx) => {
+    positions.push(x, envelope.tops[pointIdx], x, envelope.bottoms[pointIdx]);
+    if (pointIdx < envelope.xs.length - 1) {
+      const base = pointIdx * 2;
       indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     }
   });
@@ -208,9 +212,9 @@ function addEnvelopeBorderMesh(
   if (last < 1) return 0;
   const topPath: number[] = [];
   const bottomPath: number[] = [];
-  envelope.xs.forEach((x, i) => {
-    topPath.push(x, envelope.tops[i]);
-    bottomPath.push(x, envelope.bottoms[i]);
+  envelope.xs.forEach((x, pointIdx) => {
+    topPath.push(x, envelope.tops[pointIdx]);
+    bottomPath.push(x, envelope.bottoms[pointIdx]);
   });
   return addLineMesh(layer, [topPath, bottomPath], color, strokeWidth, false);
 }
@@ -243,74 +247,75 @@ export function renderWaveformTiles({
   borderWidth = WAV_BORDER_WIDTH,
 }: WaveformRenderOptions) {
   if (tiles.length === 0 || pxPerSec <= 0 || width <= 0 || height <= 0) return 0;
-  let vertices = 0;
+  let numVertices = 0;
   const toY = (value: number) => {
     const normalizedValue = clampValues ? clamp(value, -1, 1) : value;
     return (
       y + ((ampRange[1] - normalizedValue) / Math.max(ampRange[1] - ampRange[0], 1e-8)) * height
     );
   };
-  const toX = (sample: number) => (sample / metadata.sampleRate - startSec) * pxPerSec;
-  const visibleStartSample = Math.max(startSec * metadata.sampleRate, 0);
-  const visibleEndSample = Math.min(
+  const toX = (sampleIdx: number) => (sampleIdx / metadata.sampleRate - startSec) * pxPerSec;
+  const visibleStartSampleIdx = Math.max(startSec * metadata.sampleRate, 0);
+  const visibleEndSampleIdx = Math.min(
     (startSec + width / pxPerSec) * metadata.sampleRate,
-    metadata.sampleCount,
+    metadata.numSamples,
   );
-  if (visibleEndSample <= visibleStartSample) return 0;
-  const getVisibleBinRange = (tile: WaveformTile, overscanBins: number) => {
-    const tileFirstSample = tile.tileIndex * metadata.waveformTileBins * tile.samplesPerBin;
-    const firstBin = Math.max(
-      Math.floor((visibleStartSample - tileFirstSample) / tile.samplesPerBin) - overscanBins,
+  if (visibleEndSampleIdx <= visibleStartSampleIdx) return 0;
+  const getVisibleBinRange = (tile: WaveformTile, numOverscanBins: number) => {
+    const tileFirstSampleIdx = tile.tileIdx * metadata.numWaveformTileBins * tile.samplesPerBin;
+    const firstBinIdx = Math.max(
+      Math.floor((visibleStartSampleIdx - tileFirstSampleIdx) / tile.samplesPerBin) -
+        numOverscanBins,
       0,
     );
-    const lastBin = Math.min(
-      Math.ceil((visibleEndSample - tileFirstSample) / tile.samplesPerBin) + overscanBins,
-      tile.binCount,
+    const lastBinIdx = Math.min(
+      Math.ceil((visibleEndSampleIdx - tileFirstSampleIdx) / tile.samplesPerBin) + numOverscanBins,
+      tile.numBins,
     );
-    return [firstBin, Math.max(firstBin, lastBin)] as const;
+    return [firstBinIdx, Math.max(firstBinIdx, lastBinIdx)] as const;
   };
 
   type WaveformBin = {
-    firstSample: number;
-    lastSample: number;
-    centerSample: number;
+    firstSampleIdx: number;
+    lastSampleIdx: number;
+    centerSampleIdx: number;
     min: number;
     max: number;
     representative: number;
   };
-  const getBins = (segment: WaveformTile[], overscanBins: number) => {
+  const getBins = (segment: WaveformTile[], numOverscanBins: number) => {
     const bins: WaveformBin[] = [];
     segment.forEach((tile) => {
-      const tileFirstSample = tile.tileIndex * metadata.waveformTileBins * tile.samplesPerBin;
-      const [firstBin, lastBin] = getVisibleBinRange(tile, overscanBins);
-      for (let i = firstBin; i < lastBin; i += 1) {
-        const firstSample = tileFirstSample + i * tile.samplesPerBin;
-        const lastSample = Math.min(firstSample + tile.samplesPerBin, metadata.sampleCount);
+      const tileFirstSampleIdx = tile.tileIdx * metadata.numWaveformTileBins * tile.samplesPerBin;
+      const [firstBinIdx, lastBinIdx] = getVisibleBinRange(tile, numOverscanBins);
+      for (let binIdx = firstBinIdx; binIdx < lastBinIdx; binIdx += 1) {
+        const firstSampleIdx = tileFirstSampleIdx + binIdx * tile.samplesPerBin;
+        const lastSampleIdx = Math.min(firstSampleIdx + tile.samplesPerBin, metadata.numSamples);
         bins.push({
-          firstSample,
-          lastSample,
-          centerSample: firstSample + (lastSample - firstSample) * 0.5,
-          min: tile.min[i],
-          max: tile.max[i],
-          representative: tile.representative[i],
+          firstSampleIdx,
+          lastSampleIdx,
+          centerSampleIdx: firstSampleIdx + (lastSampleIdx - firstSampleIdx) * 0.5,
+          min: tile.min[binIdx],
+          max: tile.max[binIdx],
+          representative: tile.representative[binIdx],
         });
       }
     });
     return bins;
   };
   const drawLine = (points: number[], strokeColor: number, strokeWidth: number) => {
-    vertices += addLineMesh(layer, [points], strokeColor, strokeWidth);
+    numVertices += addLineMesh(layer, [points], strokeColor, strokeWidth);
   };
   const drawEnvelope = (envelope: WaveformEnvelopeMesh, fillColor: number, drawBorder: boolean) => {
     if (drawBorder) {
-      vertices += addEnvelopeBorderMesh(layer, envelope, WAV_BORDER_COLOR, borderWidth * 2);
+      numVertices += addEnvelopeBorderMesh(layer, envelope, WAV_BORDER_COLOR, borderWidth * 2);
     }
-    vertices += addEnvelopeFillMesh(layer, envelope, fillColor);
+    numVertices += addEnvelopeFillMesh(layer, envelope, fillColor);
   };
   const contiguousSegments: WaveformTile[][] = [];
   tiles.forEach((tile) => {
     const segment = contiguousSegments[contiguousSegments.length - 1];
-    if (!segment || segment[segment.length - 1].tileIndex + 1 !== tile.tileIndex) {
+    if (!segment || segment[segment.length - 1].tileIdx + 1 !== tile.tileIdx) {
       contiguousSegments.push([tile]);
     } else {
       segment.push(tile);
@@ -320,8 +325,8 @@ export function renderWaveformTiles({
   const samplesPerBin = tiles[0].samplesPerBin;
   if (samplesPerBin === 1) {
     contiguousSegments.forEach((segment) => {
-      const linePoints = getBins(segment, 1).flatMap(({ firstSample, representative }) => [
-        toX(firstSample),
+      const linePoints = getBins(segment, 1).flatMap(({ firstSampleIdx, representative }) => [
+        toX(firstSampleIdx),
         toY(representative),
       ]);
       if (needLineBorder) {
@@ -329,7 +334,7 @@ export function renderWaveformTiles({
       }
       drawLine(linePoints, color, lineWidth);
     });
-    return vertices;
+    return numVertices;
   }
 
   contiguousSegments.forEach((segment) => {
@@ -354,14 +359,14 @@ export function renderWaveformTiles({
       envelopeBottoms = [];
     };
 
-    bins.forEach((bin, i) => {
-      const nextBin = bins[Math.min(i + 1, bins.length - 1)];
-      const xStart = toX(bin.firstSample);
-      const xMid = toX(bin.centerSample);
+    bins.forEach((bin, binIdx) => {
+      const nextBin = bins[Math.min(binIdx + 1, bins.length - 1)];
+      const xStart = toX(bin.firstSampleIdx);
+      const xMid = toX(bin.centerSampleIdx);
       const sampleY = toY(bin.representative);
       const top = toY(Math.max(bin.max, nextBin.max));
       const bottom = toY(Math.min(bin.min, nextBin.min));
-      const previousY = i > 0 ? toY(bins[i - 1].representative) : sampleY;
+      const previousY = binIdx > 0 ? toY(bins[binIdx - 1].representative) : sampleY;
 
       if (bottom - top > lineWidth * 0.5) {
         if (envelopeXs.length === 0) {
@@ -391,11 +396,11 @@ export function renderWaveformTiles({
     if (envelopeXs.length > 0) {
       const lastBin = bins[bins.length - 1];
       const lastY = toY(lastBin.representative);
-      envelopeXs.push(toX(lastBin.lastSample));
+      envelopeXs.push(toX(lastBin.lastSampleIdx));
       envelopeTops.push(lastY);
       envelopeBottoms.push(lastY);
       finishEnvelope();
-      linePoints.push(toX(lastBin.centerSample), lastY);
+      linePoints.push(toX(lastBin.centerSampleIdx), lastY);
     }
 
     if (needLineBorder) {
@@ -404,5 +409,5 @@ export function renderWaveformTiles({
     drawLine(linePoints, color, lineWidth);
     envelopes.forEach((envelope) => drawEnvelope(envelope, color, needEnvelopeBorder));
   });
-  return vertices;
+  return numVertices;
 }

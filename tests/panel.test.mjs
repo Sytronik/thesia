@@ -177,7 +177,7 @@ async function openPanel(t, execute, globalState) {
   };
 }
 
-const track = JSON.stringify({ channels: 1, sampleRate: 48000, durationSec: 2 });
+const track = JSON.stringify({ numChannels: 1, sampleRate: 48000, durationSec: 2 });
 
 test("Open With prefers the active restored panel even if another group restores last", async (t) => {
   const revealed = [];
@@ -271,9 +271,12 @@ test("panel forwards addon operations, copies binary slices and drops stale clie
   for (const [kind, params] of [
     ["getTrackSummary", { trackId: 0 }],
     ["getLimiterGainEnvelope", { trackId: 0 }],
-    ["getWaveformTile", { trackId: 0, channel: 0, level: 1, tileIndex: 3 }],
-    ["getSpectrogramTile", { trackId: 0, channel: 0, levelX: 1, levelY: 2, tileX: 0, tileY: 1 }],
-    ["getPlaybackChunk", { trackId: 0, startFrame: 8 }],
+    ["getWaveformTile", { trackId: 0, channelIdx: 0, level: 1, tileIdx: 3 }],
+    [
+      "getSpectrogramTile",
+      { trackId: 0, channelIdx: 0, levelX: 1, levelY: 2, tileXIdx: 0, tileYIdx: 1 },
+    ],
+    ["getPlaybackChunk", { trackId: 0, startFrameIdx: 8 }],
   ]) {
     const result = await send({ kind, ...params });
     if (["getWaveformTile", "getSpectrogramTile", "getPlaybackChunk"].includes(kind)) {
@@ -283,7 +286,7 @@ test("panel forwards addon operations, copies binary slices and drops stale clie
     assert.deepEqual(calls.shift(), { kind, ...params });
   }
   await assert.rejects(
-    send({ kind: "getAudioRenderMetadata", channels: [{ trackId: 0, channel: 0 }] }),
+    send({ kind: "getAudioRenderMetadata", channels: [{ trackId: 0, channelIdx: 0 }] }),
     /missing/,
   );
   assert.equal(calls.shift().kind, "getAudioRenderMetadata");
@@ -317,8 +320,8 @@ test("four tiles may execute concurrently and a rejection releases a slot", asyn
     jobs.push(job);
     return job.promise;
   });
-  const requests = Array.from({ length: 5 }, (_, tileIndex) =>
-    send({ kind: "getWaveformTile", trackId: 0, channel: 0, level: 0, tileIndex }),
+  const requests = Array.from({ length: 5 }, (_, tileIdx) =>
+    send({ kind: "getWaveformTile", trackId: 0, channelIdx: 0, level: 0, tileIdx }),
   );
   await tick();
   assert.equal(jobs.length, 4);
@@ -346,7 +349,7 @@ test("display updates serialize, allow playback and recover after rejection", as
   assert.equal(calls.length, 1);
   assert.equal(calls[0].kind, "updateUserSettings");
   assert.deepEqual(calls[0], { kind: "updateUserSettings", dBRange: 60 });
-  await send({ kind: "getPlaybackChunk", trackId: 0, startFrame: 0 });
+  await send({ kind: "getPlaybackChunk", trackId: 0, startFrameIdx: 0 });
   first.reject(Error("update failed"));
   await assert.rejects(failed, /update failed/);
   await next;
@@ -417,7 +420,7 @@ test("audio updates block playback and failed reloads keep the previous track", 
     return track;
   });
   const update = send({ kind: "updateUserSettings", commonGuardClipping: "Limiter" });
-  const read = send({ kind: "getPlaybackChunk", trackId: 0, startFrame: 0 });
+  const read = send({ kind: "getPlaybackChunk", trackId: 0, startFrameIdx: 0 });
   await tick();
   assert.deepEqual(calls, ["addTrack", "updateUserSettings"]);
   barrier.resolve("null");

@@ -80,18 +80,20 @@ where
             .pad((win_length / 2, 0), Axis(0), PadMode::Reflect);
     let mut front_frames = to_frames_wrapper(&front_wav);
 
-    let mut first_i = front_frames.len() * hop_length - win_length / 2;
-    let mid_wav = input.slice(s![first_i..]);
+    let mut i_first_sample = front_frames.len() * hop_length - win_length / 2;
+    let mid_wav = input.slice(s![i_first_sample..]);
     let mut frames = to_frames_wrapper(&mid_wav);
 
-    first_i += frames.len() * hop_length;
-    let i_back_wav_start = first_i.min(input.len() - win_length / 2 - 1);
+    i_first_sample += frames.len() * hop_length;
+    let i_back_wav_start = i_first_sample.min(input.len() - win_length / 2 - 1);
 
     let mut back_wav =
         input
             .slice(s![i_back_wav_start..])
             .pad((0, win_length / 2), Axis(0), PadMode::Reflect);
-    back_wav.slice_collapse(s![(first_i as isize - i_back_wav_start as isize).max(0)..]);
+    back_wav.slice_collapse(s![
+        (i_first_sample as isize - i_back_wav_start as isize).max(0)..
+    ]);
     let mut back_frames = to_frames_wrapper(&back_wav);
 
     let n_frames = front_frames.len() + frames.len() + back_frames.len();
@@ -155,16 +157,16 @@ mod tests {
     use realfft::num_complex::Complex;
 
     trait Impulse {
-        fn impulse(size: usize, location: usize) -> Self;
+        fn impulse(size: usize, i_sample: usize) -> Self;
     }
 
     impl<A> Impulse for Array1<A>
     where
         A: Clone + Zero + One,
     {
-        fn impulse(size: usize, location: usize) -> Self {
+        fn impulse(size: usize, i_sample: usize) -> Self {
             let mut new = Array1::<A>::zeros((size,));
-            new[location] = A::one();
+            new[i_sample] = A::one();
             new
         }
     }

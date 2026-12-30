@@ -26,10 +26,10 @@ function ColorBarCanvas(props: ColorBarCanvasProps) {
 
     const colorGradient = ctx.createLinearGradient(COLORBAR_CENTER, 0, COLORBAR_CENTER, height);
 
-    colorBarGradientBuf.forEach((color, idx) => {
+    colorBarGradientBuf.forEach((color, colorIdx) => {
       const [r, g, b, a] = color;
       colorGradient.addColorStop(
-        (1 / (colorBarGradientBuf.length - 1)) * idx,
+        (1 / (colorBarGradientBuf.length - 1)) * colorIdx,
         `rgba(${r}, ${g}, ${b}, ${a})`,
       );
     });

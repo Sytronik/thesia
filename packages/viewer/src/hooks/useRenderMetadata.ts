@@ -13,17 +13,17 @@ export function useRenderMetadata(
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    let retries = 0;
+    let numRetries = 0;
     const load = async () => {
       const values = await cache.read(host, tracks, analysisRevision);
       if (cancelled) return;
       setResult({ tracks, analysisRevision, metadata: values });
-      let expected = 0;
-      for (const track of tracks.values()) expected += track.channels;
+      let numExpectedChannels = 0;
+      for (const track of tracks.values()) numExpectedChannels += track.numChannels;
       if (
-        (values.size < expected ||
+        (values.size < numExpectedChannels ||
           [...values.values()].some((v) => !v.spectrogramWidth || !v.spectrogramHeight)) &&
-        retries++ < 20
+        numRetries++ < 20
       )
         timer = setTimeout(() => void load(), 100);
     };

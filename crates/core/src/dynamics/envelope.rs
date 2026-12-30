@@ -9,7 +9,7 @@ use num_traits::{AsPrimitive, Float, NumAssignOps, NumOps};
 #[derive(Clone)]
 pub struct BoxSum<A> {
     buffer: Vec<A>,
-    index: usize,
+    i_buf: usize,
     sum: A,
     wrap_jump: A,
 }
@@ -23,7 +23,7 @@ where
     pub fn new(max_length: usize) -> Self {
         let mut out = BoxSum {
             buffer: Vec::new(),
-            index: 0,
+            i_buf: 0,
             sum: A::zero(),
             wrap_jump: A::zero(),
         };
@@ -44,7 +44,7 @@ where
     }
 
     pub fn reset(&mut self, value: A) {
-        self.index = 0;
+        self.i_buf = 0;
         self.sum = A::zero();
         let buf_length = self.buffer.capacity();
         self.buffer.clear();
@@ -60,24 +60,24 @@ where
     }
 
     pub fn read(&self, width: usize) -> A {
-        if self.index >= width {
-            (self.sum.as_() - self.buffer[self.index - width].as_()).as_()
+        if self.i_buf >= width {
+            (self.sum.as_() - self.buffer[self.i_buf - width].as_()).as_()
         } else {
             (self.sum.as_() + self.wrap_jump.as_()
-                - self.buffer[self.index + self.buffer.len() - width].as_())
+                - self.buffer[self.i_buf + self.buffer.len() - width].as_())
             .as_()
         }
     }
 
     pub fn write(&mut self, value: A) {
-        self.index += 1;
-        if self.index == self.buffer.len() {
-            self.index = 0;
+        self.i_buf += 1;
+        if self.i_buf == self.buffer.len() {
+            self.i_buf = 0;
             self.wrap_jump = self.sum;
             self.sum = A::zero();
         }
         self.sum += value;
-        self.buffer[self.index] = self.sum;
+        self.buffer[self.i_buf] = self.sum;
     }
 
     pub fn step(&mut self, value: A, width: usize) -> A {
@@ -203,14 +203,14 @@ where
         */
     ];
 
-    pub fn with_num_layers(max_size: usize, num_layers: usize) -> Self {
+    pub fn with_n_layers(max_size: usize, n_layers: usize) -> Self {
         debug_assert!(max_size > 0);
-        debug_assert!(num_layers > 0);
+        debug_assert!(n_layers > 0);
         let mut out = BoxStackFilter {
             layers: Vec::new(),
             size: None,
         };
-        out.resize(max_size, Self::optimal_ratios(num_layers));
+        out.resize(max_size, Self::optimal_ratios(n_layers));
         out
     }
 
@@ -248,9 +248,9 @@ where
         for _ in total_order..order {
             let (i_min, _) = self.layers.iter().enumerate().fold(
                 (0, f64::INFINITY),
-                |(i_min, min), (i, layer)| {
+                |(i_min, min), (i_layer, layer)| {
                     if layer.length_err < min {
-                        (i, layer.length_err)
+                        (i_layer, layer.length_err)
                     } else {
                         (i_min, min)
                     }
@@ -287,25 +287,25 @@ where
     }
 
     /// Returns an optimal set of length ratios (heuristic for larger depths)
-    fn optimal_ratios(num_layers: usize) -> Array1<f64> {
-        debug_assert!(num_layers > 0);
+    fn optimal_ratios(n_layers: usize) -> Array1<f64> {
+        debug_assert!(n_layers > 0);
         // Coefficients up to 6, found through numerical search
-        if num_layers <= 6 {
-            let i_start = num_layers * (num_layers - 1) / 2;
-            Self::HARDCODED_RATIOS[i_start..(i_start + num_layers)]
+        if n_layers <= 6 {
+            let i_start = n_layers * (n_layers - 1) / 2;
+            Self::HARDCODED_RATIOS[i_start..(i_start + n_layers)]
                 .iter()
                 .copied()
                 .collect()
         } else {
-            let num_layers_f64 = num_layers as f64;
-            let inv_n = 1. / num_layers_f64;
-            let sqrt_n = num_layers_f64.sqrt();
+            let n_layers_f64 = n_layers as f64;
+            let inv_n = 1. / n_layers_f64;
+            let sqrt_n = n_layers_f64.sqrt();
             let p = 1. - inv_n;
             let k = 0.08.mul_add(sqrt_n, 1. + 4.5 / sqrt_n);
 
-            let mut result: Array1<_> = (0..num_layers)
-                .map(|i| {
-                    let x = i as f64 * inv_n;
+            let mut result: Array1<_> = (0..n_layers)
+                .map(|i_layer| {
+                    let x = i_layer as f64 * inv_n;
                     let power = (p * (-x * k).exp()).mul_add(x, -x);
                     2.0f64.powf(power)
                 })
@@ -316,14 +316,14 @@ where
     }
 
     /// Approximate (optimal) bandwidth for a given number of layers
-    fn _layers_to_bandwidth(num_layers: usize) -> f64 {
-        (num_layers as f64).mul_add(1.58, 0.158)
+    fn _layers_to_bandwidth(n_layers: usize) -> f64 {
+        (n_layers as f64).mul_add(1.58, 0.158)
     }
 
     /// Approximate (optimal) peak in the stop-band
     #[allow(non_snake_case)]
-    fn _layers_to_peak_dB(num_layers: usize) -> f64 {
-        (5 - (num_layers as isize) * 18) as f64
+    fn _layers_to_peak_dB(n_layers: usize) -> f64 {
+        (5 - (n_layers as isize) * 18) as f64
     }
 }
 
@@ -474,13 +474,13 @@ where
             // Since the front was not completely consumed, we re-calculate the front's maximum
             self.front_max = self.front_max.max(
                 (self.i_mid_end..self.i_front)
-                    .map(|i| self.buffer[(i & self.buf_mask) as usize])
+                    .map(|i_buf| self.buffer[(i_buf & self.buf_mask) as usize])
                     .fold(A::neg_infinity(), A::max),
             );
 
             // The index might not start at the end of the working block - compute the last bit immediately
-            for i in (self.i_working..self.i_mid_end).rev() {
-                let working_item = &mut self.buffer[(i & self.buf_mask) as usize];
+            for i_buf in (self.i_working..self.i_mid_end).rev() {
+                let working_item = &mut self.buffer[(i_buf & self.buf_mask) as usize];
                 self.working_max = self.working_max.max(*working_item);
                 *working_item = self.working_max;
             }
@@ -524,14 +524,14 @@ mod tests {
         let mut box_filter = BoxFilter::new(max_box_len);
         let rng_box_len = Uniform::new_inclusive(1, max_box_len).unwrap();
 
-        for i in 0..length {
+        for i_sample in 0..length {
             let box_len = rng_box_len.sample(&mut rng);
-            let result = box_sum.step(signal[i], box_len);
+            let result = box_sum.step(signal[i_sample], box_len);
             box_filter.set(box_len);
-            let result_avg = box_filter.step(signal[i]);
+            let result_avg = box_filter.step(signal[i_sample]);
 
-            let start = (i + 1).max(box_len) - box_len;
-            let sum = signal.slice(s![start..(i + 1)]).sum();
+            let i_start_sample = (i_sample + 1).max(box_len) - box_len;
+            let sum = signal.slice(s![i_start_sample..(i_sample + 1)]).sum();
 
             assert_abs_diff_eq!(result, sum, epsilon = 1e-12);
             assert_abs_diff_eq!(result_avg, sum / box_len as f64, epsilon = 1e-12);
@@ -540,13 +540,13 @@ mod tests {
         box_sum.reset_default();
         box_filter.reset(0.);
 
-        for i in 0..length {
+        for i_sample in 0..length {
             let box_len = rng_box_len.sample(&mut rng);
-            box_sum.write(signal[i]);
+            box_sum.write(signal[i_sample]);
             let result = box_sum.read(box_len);
 
-            let start = (i + 1).max(box_len) - box_len;
-            let sum = signal.slice(s![start..(i + 1)]).sum();
+            let i_start_sample = (i_sample + 1).max(box_len) - box_len;
+            let sum = signal.slice(s![i_start_sample..(i_sample + 1)]).sum();
 
             assert_abs_diff_eq!(result, sum, epsilon = 1e-12);
         }
@@ -564,8 +564,8 @@ mod tests {
                 box_sum.write(rng_x.sample(&mut rng));
             }
 
-            for i in 0..(max_box_len * 2) {
-                let x = if i % 2 == 1 { 1. } else { -1. };
+            for i_sample in 0..(max_box_len * 2) {
+                let x = if i_sample % 2 == 1 { 1. } else { -1. };
                 box_sum.write(x);
             }
 
@@ -584,7 +584,7 @@ mod tests {
     fn box_stack_works() {
         let input = [1., 1., 1., 1., 0., 0., 0., 0., 0., 0.];
         let target = [0.25, 0.75, 1., 1., 0.75, 0.25, 0., 0., 0., 0.];
-        let mut boxstack = BoxStackFilter::with_num_layers(3, 3);
+        let mut boxstack = BoxStackFilter::with_n_layers(3, 3);
         boxstack.reset(0.);
         let output: Vec<_> = input.into_iter().map(|x| boxstack.step(x)).collect();
         assert_eq!(output, target);
@@ -598,7 +598,7 @@ mod tests {
             BoxFilter::<f32>::new(31),
             BoxFilter::<f32>::new(11),
         ];
-        let mut stack = BoxStackFilter::<f32>::with_num_layers(50, 1);
+        let mut stack = BoxStackFilter::<f32>::with_n_layers(50, 1);
         let ratios = arr1(&[6., 3., 1.]);
         stack.resize(101, ratios);
         let mut rng = rand::rng();

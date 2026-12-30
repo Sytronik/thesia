@@ -16,15 +16,15 @@ pub(super) fn encode_spectrogram_tile(
     revision: u64,
     level_x: u32,
     level_y: u32,
-    tile_x: u32,
-    tile_y: u32,
+    i_tile_x: u32,
+    i_tile_y: u32,
 ) -> Vec<u8> {
     let scale_x = 1usize.checked_shl(level_x).unwrap_or(usize::MAX);
     let scale_y = 1usize.checked_shl(level_y).unwrap_or(usize::MAX);
     let lod_width = spectrogram.shape()[1].div_ceil(scale_x);
     let lod_height = spectrogram.shape()[0].div_ceil(scale_y);
-    let start_x = (tile_x as usize).saturating_mul(SPECTROGRAM_TILE_SIZE);
-    let start_y = (tile_y as usize).saturating_mul(SPECTROGRAM_TILE_SIZE);
+    let start_x = (i_tile_x as usize).saturating_mul(SPECTROGRAM_TILE_SIZE);
+    let start_y = (i_tile_y as usize).saturating_mul(SPECTROGRAM_TILE_SIZE);
     let core_width = lod_width.saturating_sub(start_x).min(SPECTROGRAM_TILE_SIZE);
     let core_height = lod_height
         .saturating_sub(start_y)
@@ -50,8 +50,8 @@ pub(super) fn encode_spectrogram_tile(
     bytes.extend_from_slice(&(height as u32).to_le_bytes());
     bytes.extend_from_slice(&level_x.to_le_bytes());
     bytes.extend_from_slice(&level_y.to_le_bytes());
-    bytes.extend_from_slice(&tile_x.to_le_bytes());
-    bytes.extend_from_slice(&tile_y.to_le_bytes());
+    bytes.extend_from_slice(&i_tile_x.to_le_bytes());
+    bytes.extend_from_slice(&i_tile_y.to_le_bytes());
     bytes.extend_from_slice(&(origin_x as u32).to_le_bytes());
     bytes.extend_from_slice(&(origin_y as u32).to_le_bytes());
 
@@ -68,15 +68,15 @@ pub(super) fn encode_spectrogram_tile(
         width,
         height,
     );
-    let color_count = colormap_rgba.len() / 4;
+    let n_colors = colormap_rgba.len() / 4;
     for row in lod_pixels.chunks_exact(width).rev() {
         for value in row {
-            let color_index = if color_count <= 1 {
+            let i_color = if n_colors <= 1 {
                 0
             } else {
-                (value.0 as usize * (color_count - 1) + u16::MAX as usize / 2) / u16::MAX as usize
+                (value.0 as usize * (n_colors - 1) + u16::MAX as usize / 2) / u16::MAX as usize
             };
-            let offset = color_index * 4;
+            let offset = i_color * 4;
             bytes.extend_from_slice(&colormap_rgba[offset..offset + 4]);
         }
     }

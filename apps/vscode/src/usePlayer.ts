@@ -38,8 +38,8 @@ export default function usePlayer(
     if (request) setRequest({ sec: Math.max(0, sec) });
     else setSelectSec(sec);
   });
-  const jump = useEvent((seconds: number) =>
-    seek((request ? positionSecRef.current : selectSecRef.current) + seconds),
+  const jump = useEvent((deltaSec: number) =>
+    seek((request ? positionSecRef.current : selectSecRef.current) + deltaSec),
   );
   const rewindToFront = useEvent(() => seek(0));
 

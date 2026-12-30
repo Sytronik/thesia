@@ -83,10 +83,10 @@ pub fn _calc_time_axis_markers(
 pub(super) fn _calc_freq_axis_markers(
     hz_range: (f32, f32),
     freq_scale: FreqScale,
-    max_num_ticks: u32,
-    _max_num_labels: u32,
+    max_n_ticks: u32,
+    _max_n_labels: u32,
 ) -> AxisMarkers {
-    // TODO: max_num_labels
+    // TODO: max_n_labels
     fn coarse_band(fine_band: f32) -> f32 {
         if fine_band <= 100. {
             100.
@@ -99,20 +99,20 @@ pub(super) fn _calc_freq_axis_markers(
         }
     }
 
-    let mut result = Vec::with_capacity(max_num_ticks as usize);
+    let mut result = Vec::with_capacity(max_n_ticks as usize);
     result.push((1., convert_hz_to_label(hz_range.0)));
 
-    if max_num_ticks >= 3 {
+    if max_n_ticks >= 3 {
         match freq_scale {
             FreqScale::Mel if hz_range.1 > 1000. => {
                 let (min_mel, max_mel) = (mel::from_hz(hz_range.0), mel::from_hz(hz_range.1));
                 let mel_interval = max_mel - min_mel;
                 let mel_to_pos = |m| (max_mel - m) / mel_interval;
                 let mel_1k = mel::MIN_LOG_MEL as f32;
-                let fine_band_mel = mel_interval / (max_num_ticks as f32 - 1.);
+                let fine_band_mel = mel_interval / (max_n_ticks as f32 - 1.);
                 if hz_range.0 < 1000. {
                     let fine_band = mel::to_hz(fine_band_mel);
-                    if max_num_ticks >= 4 && fine_band_mel <= mel_1k / 2. {
+                    if max_n_ticks >= 4 && fine_band_mel <= mel_1k / 2. {
                         // divide [min, 1kHz] region
                         let band = coarse_band(fine_band);
                         let mut freq = band;
@@ -133,7 +133,7 @@ pub(super) fn _calc_freq_axis_markers(
                     }
                     result.push((mel_to_pos(mel_1k), convert_hz_to_label(1000.)));
                 }
-                if max_num_ticks as usize - result.len() > 1 {
+                if max_n_ticks as usize - result.len() > 1 {
                     // divide [1kHz, max] region
                     let ratio_step =
                         2u32.pow((fine_band_mel / mel::MEL_DIFF_2K_1K).ceil().max(1.) as u32);
@@ -151,7 +151,7 @@ pub(super) fn _calc_freq_axis_markers(
             }
             _ => {
                 let hz_interval = hz_range.1 - hz_range.0;
-                let fine_band = hz_interval / (max_num_ticks as f32 - 1.);
+                let fine_band = hz_interval / (max_n_ticks as f32 - 1.);
                 let band = coarse_band(fine_band);
                 let mut freq = band;
                 while freq < fine_band.mul_add(-0.66, hz_range.1) {
@@ -169,31 +169,28 @@ pub(super) fn _calc_freq_axis_markers(
 }
 
 pub(super) fn _calc_amp_axis_markers(
-    max_num_ticks: u32,
-    max_num_labels: u32,
+    max_n_ticks: u32,
+    max_n_labels: u32,
     amp_range: (f32, f32),
 ) -> AxisMarkers {
     debug_assert!(amp_range.1 > amp_range.0);
-    debug_assert!(max_num_ticks >= 3);
+    debug_assert!(max_n_ticks >= 3);
     if abs_diff_ne!(amp_range.0, -amp_range.1) {
         unimplemented!()
     }
-    if max_num_ticks % 2 != 1 {
+    if max_n_ticks % 2 != 1 {
         unimplemented!()
     }
-    let n_ticks_half = (max_num_ticks - 1) / 2;
+    let n_ticks_half = (max_n_ticks - 1) / 2;
 
     // (0., str(amp_range.1)) ~ (1., str(0))
     let half_axis_to_amp0 = calc_linear_axis(0., amp_range.1, n_ticks_half + 1); // amp_range.1 ~ 0
     let half_len = half_axis_to_amp0.len();
 
     // (1., str(0)) ~ (0., str(amp_range.1))
-    let half_axis_from_amp0: Vec<_> = omit_labels_from_linear_axis(
-        half_axis_to_amp0.into_iter().rev(),
-        half_len,
-        max_num_labels,
-    )
-    .collect();
+    let half_axis_from_amp0: Vec<_> =
+        omit_labels_from_linear_axis(half_axis_to_amp0.into_iter().rev(), half_len, max_n_labels)
+            .collect();
 
     // (0., str(amp_range.1)) ~ (0.5, str(0))
     let positive_half_axis = half_axis_from_amp0
@@ -217,8 +214,8 @@ pub(super) fn _calc_amp_axis_markers(
 
 #[allow(non_snake_case)]
 pub(super) fn _calc_dB_axis_markers(
-    max_num_ticks: u32,
-    max_num_labels: u32,
+    max_n_ticks: u32,
+    max_n_labels: u32,
     dB_range: (f32, f32),
 ) -> AxisMarkers {
     if dB_range.0.is_nan() || dB_range.1.is_nan() {
@@ -227,20 +224,20 @@ pub(super) fn _calc_dB_axis_markers(
     if dB_range.0 == dB_range.1 {
         return vec![(1., format_ticklabel(dB_range.1, None))];
     }
-    debug_assert!(max_num_ticks >= 2);
-    let axis = calc_linear_axis(dB_range.0, dB_range.1, max_num_ticks);
+    debug_assert!(max_n_ticks >= 2);
+    let axis = calc_linear_axis(dB_range.0, dB_range.1, max_n_ticks);
     let len = axis.len();
-    omit_labels_from_linear_axis(axis.into_iter(), len, max_num_labels).collect()
+    omit_labels_from_linear_axis(axis.into_iter(), len, max_n_labels).collect()
 }
 
-fn calc_linear_axis(min: f32, max: f32, max_num_ticks: u32) -> AxisMarkers {
-    if max_num_ticks == 2 || min == f32::NEG_INFINITY || max == f32::INFINITY {
+fn calc_linear_axis(min: f32, max: f32, max_n_ticks: u32) -> AxisMarkers {
+    if max_n_ticks == 2 || min == f32::NEG_INFINITY || max == f32::INFINITY {
         return vec![
             (0., format_ticklabel(max, None)),
             (1., format_ticklabel(min, None)),
         ];
     }
-    let raw_unit = (max - min) / (max_num_ticks - 1) as f32;
+    let raw_unit = (max - min) / (max_n_ticks - 1) as f32;
     let mut unit_exponent = raw_unit.log10().floor() as i32;
     let (ten_unit, unit, min_i, max_i) = POSSIBLE_TEN_UNITS
         .iter()
@@ -248,7 +245,7 @@ fn calc_linear_axis(min: f32, max: f32, max_num_ticks: u32) -> AxisMarkers {
             let unit = x as f32 * 10f32.powi(unit_exponent - 1);
             let min_i = (min / unit).ceil() as i32;
             let max_i = (max / unit).floor() as i32;
-            (max_i + 1 - min_i <= max_num_ticks as i32).then_some((x, unit, min_i, max_i))
+            (max_i + 1 - min_i <= max_n_ticks as i32).then_some((x, unit, min_i, max_i))
         })
         .unwrap();
     if ten_unit == 100 {
@@ -267,14 +264,15 @@ fn calc_linear_axis(min: f32, max: f32, max_num_ticks: u32) -> AxisMarkers {
 fn omit_labels_from_linear_axis<Y>(
     iter: impl DoubleEndedIterator<Item = (Y, String)> + ExactSizeIterator,
     len: usize,
-    max_num_labels: u32,
+    max_n_labels: u32,
 ) -> impl DoubleEndedIterator<Item = (Y, String)> + ExactSizeIterator {
-    let n_mod = len.div_ceil(max_num_labels as usize);
-    iter.enumerate().map(move |(i, (y, s))| -> (Y, String) {
-        if i % n_mod == 0 && (len - 1 - i) >= n_mod || i == len - 1 {
-            (y, s)
-        } else {
-            (y, String::new())
-        }
-    })
+    let n_mod = len.div_ceil(max_n_labels as usize);
+    iter.enumerate()
+        .map(move |(i_label, (y, s))| -> (Y, String) {
+            if i_label % n_mod == 0 && (len - 1 - i_label) >= n_mod || i_label == len - 1 {
+                (y, s)
+            } else {
+                (y, String::new())
+            }
+        })
 }

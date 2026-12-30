@@ -62,7 +62,7 @@ const Locator = forwardRef((props: LocatorProps, ref) => {
       if (
         leftWidthTop !== null &&
         (Math.abs(locatorPos - prevLocatorPos.current) > 1e-3 ||
-          leftWidthTop.some((v, i) => Math.abs(v - prevLeftWidthTop.current[i]) > 1e-1) ||
+          leftWidthTop.some((v, idx) => Math.abs(v - prevLeftWidthTop.current[idx]) > 1e-1) ||
           !areDOMRectsEqual(rect, prevBoundingRect.current))
       ) {
         const [left, width, top] = leftWidthTop;

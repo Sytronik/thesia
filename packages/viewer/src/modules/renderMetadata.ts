@@ -1,7 +1,7 @@
 import type { AudioRenderMetadata, TileHost, TrackChannel, TrackInfo } from "../api/host";
 
 export type MetadataMap = Map<string, AudioRenderMetadata>;
-export const channelKey = ({ trackId, channel }: TrackChannel) => trackId + "_" + channel;
+export const channelKey = ({ trackId, channelIdx }: TrackChannel) => trackId + "_" + channelIdx;
 type Entry = {
   audioRevision: number;
   analysisRevision: number;
@@ -21,9 +21,9 @@ export class RenderMetadata {
         console.error("Failed to fetch render metadata", error);
         return null;
       });
-    for (const { trackId, channels, audioRevision } of tracks.values()) {
-      for (let channel = 0; channel < channels; channel++) {
-        const source = { trackId, channel };
+    for (const { trackId, numChannels, audioRevision } of tracks.values()) {
+      for (let channelIdx = 0; channelIdx < numChannels; channelIdx++) {
+        const source = { trackId, channelIdx };
         const key = channelKey(source);
         let entry = this.#entries.get(key);
         if (
@@ -31,11 +31,11 @@ export class RenderMetadata {
           entry.audioRevision !== audioRevision ||
           entry.analysisRevision !== analysisRevision
         ) {
-          const i = missing.push(source) - 1;
+          const metadataIdx = missing.push(source) - 1;
           entry = {
             audioRevision,
             analysisRevision,
-            value: batch.then((values) => values?.[i] ?? null),
+            value: batch.then((values) => values?.[metadataIdx] ?? null),
           };
           this.#entries.set(key, entry);
         }
@@ -75,8 +75,8 @@ export function metadataForRender(
   const safe: MetadataMap = new Map();
   for (const [trackId, track] of tracks) {
     if (track.audioRevision !== result.tracks.get(trackId)?.audioRevision) continue;
-    for (let channel = 0; channel < track.channels; channel++) {
-      const key = channelKey({ trackId, channel });
+    for (let channelIdx = 0; channelIdx < track.numChannels; channelIdx++) {
+      const key = channelKey({ trackId, channelIdx });
       const value = result.metadata.get(key);
       if (!value) continue;
       // Zero dimensions skip drawing. An invalid revision rejects old in-flight tiles.

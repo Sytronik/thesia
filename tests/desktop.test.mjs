@@ -58,7 +58,7 @@ function change(added = [], extra = {}) {
   };
 }
 function info(trackId) {
-  return { trackId, channels: 1, sampleRate: 48000, durationSec: 2, audioRevision: 0 };
+  return { trackId, numChannels: 1, sampleRate: 48000, durationSec: 2, audioRevision: 0 };
 }
 
 test("desktop inserts ordered results, shares one summary IPC and refreshes after reload", async () => {
@@ -76,7 +76,10 @@ test("desktop inserts ordered results, shares one summary IPC and refreshes afte
     {
       ...backend,
       reloadTracks: () =>
-        change([], { updated: [{ ...info(0), audioRevision: 1, channels: 2 }], changedIds: [0] }),
+        change([], {
+          updated: [{ ...info(0), audioRevision: 1, numChannels: 2 }],
+          changedIds: [0],
+        }),
     },
     {
       addTracks(inputs) {

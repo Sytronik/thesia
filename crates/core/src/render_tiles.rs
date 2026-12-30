@@ -18,10 +18,10 @@ const DEFAULT_WAVEFORM_CACHE_BUDGET_BYTES: usize = 32 * 1024 * 1024;
 enum RenderTileKey {
     Waveform {
         id: usize,
-        ch: usize,
+        i_ch: usize,
         revision: u64,
         level: u32,
-        tile_index: u32,
+        i_tile: u32,
     },
 }
 
@@ -36,19 +36,21 @@ pub struct AudioRenderMetadata {
     pub waveform_revision: u64,
     pub spectrogram_revision: u64,
     pub sample_rate: u32,
-    pub sample_count: usize,
+    #[serde(rename = "numSamples")]
+    pub n_samples: usize,
     pub duration_sec: f64,
     pub is_clipped: bool,
     pub spectrogram_width: usize,
     pub spectrogram_height: usize,
-    pub waveform_tile_bins: usize,
+    #[serde(rename = "numWaveformTileBins")]
+    pub n_waveform_tile_bins: usize,
     pub spectrogram_tile_size: usize,
 }
 
 pub struct RenderTileCache {
     entries: HashMap<RenderTileKey, CacheEntry>,
-    bytes: usize,
-    budget_bytes: usize,
+    n_bytes: usize,
+    n_budget_bytes: usize,
     tick: AtomicU64,
     clock: u64,
     track_revisions: HashMap<usize, u64>,
@@ -64,11 +66,11 @@ impl Default for RenderTileCache {
 }
 
 impl RenderTileCache {
-    pub fn with_budget(budget_bytes: usize) -> Self {
+    pub fn with_budget(n_budget_bytes: usize) -> Self {
         Self {
             entries: HashMap::new(),
-            bytes: 0,
-            budget_bytes,
+            n_bytes: 0,
+            n_budget_bytes,
             tick: AtomicU64::new(0),
             clock: 1,
             track_revisions: Default::default(),
@@ -104,7 +106,7 @@ impl RenderTileCache {
         self.entries
             .retain(|RenderTileKey::Waveform { id, .. }, entry| {
                 if changed.contains(id) || removed.contains(id) {
-                    self.bytes -= entry.bytes.len();
+                    self.n_bytes -= entry.bytes.len();
                     false
                 } else {
                     true
@@ -148,12 +150,12 @@ impl RenderTileCache {
             waveform_revision: self.revisions(id).0,
             spectrogram_revision: self.revisions(id).1,
             sample_rate,
-            sample_count: wav.len(),
+            n_samples: wav.len(),
             duration_sec,
             is_clipped,
             spectrogram_width,
             spectrogram_height,
-            waveform_tile_bins: WAVEFORM_TILE_BINS,
+            n_waveform_tile_bins: WAVEFORM_TILE_BINS,
             spectrogram_tile_size: SPECTROGRAM_TILE_SIZE,
         }
     }
@@ -161,17 +163,17 @@ impl RenderTileCache {
     pub fn cached_waveform_tile(
         &self,
         id: usize,
-        ch: usize,
+        i_ch: usize,
         level: u32,
-        tile_index: u32,
+        i_tile: u32,
     ) -> (u64, Option<Vec<u8>>) {
         let revision = self.revisions(id).0;
         let key = RenderTileKey::Waveform {
             id,
-            ch,
+            i_ch,
             revision,
             level,
-            tile_index,
+            i_tile,
         };
         let cached = self.entries.get(&key).map(|entry| {
             entry.last_used.store(self.next_tick(), Ordering::Relaxed);
@@ -183,10 +185,10 @@ impl RenderTileCache {
     pub fn store_waveform_tile(
         &mut self,
         id: usize,
-        ch: usize,
+        i_ch: usize,
         revision: u64,
         level: u32,
-        tile_index: u32,
+        i_tile: u32,
         bytes: Vec<u8>,
     ) {
         if revision != self.revisions(id).0 {
@@ -196,10 +198,10 @@ impl RenderTileCache {
         self.insert(
             RenderTileKey::Waveform {
                 id,
-                ch,
+                i_ch,
                 revision,
                 level,
-                tile_index,
+                i_tile,
             },
             bytes,
         );
@@ -211,8 +213,8 @@ impl RenderTileCache {
         spectrogram: ArrayView2<'_, u16>,
         level_x: u32,
         level_y: u32,
-        tile_x: u32,
-        tile_y: u32,
+        i_tile_x: u32,
+        i_tile_y: u32,
     ) -> Vec<u8> {
         encode_spectrogram_tile(
             spectrogram,
@@ -220,8 +222,8 @@ impl RenderTileCache {
             self.revisions(id).1,
             level_x,
             level_y,
-            tile_x,
-            tile_y,
+            i_tile_x,
+            i_tile_y,
         )
     }
 
@@ -234,14 +236,14 @@ impl RenderTileCache {
                 last_used: AtomicU64::new(self.next_tick()),
             },
         ) {
-            self.bytes = self.bytes.saturating_sub(entry.bytes.len());
+            self.n_bytes = self.n_bytes.saturating_sub(entry.bytes.len());
         }
-        self.bytes += byte_len;
+        self.n_bytes += byte_len;
         self.evict();
     }
 
     fn evict(&mut self) {
-        while self.bytes > self.budget_bytes {
+        while self.n_bytes > self.n_budget_bytes {
             let Some(key) = self
                 .entries
                 .iter()
@@ -251,7 +253,7 @@ impl RenderTileCache {
                 break;
             };
             if let Some(entry) = self.entries.remove(&key) {
-                self.bytes -= entry.bytes.len();
+                self.n_bytes -= entry.bytes.len();
             }
         }
     }
@@ -259,7 +261,7 @@ impl RenderTileCache {
     fn clear_tiles(&mut self) {
         self.entries.clear();
         self.entries.shrink_to_fit();
-        self.bytes = 0;
+        self.n_bytes = 0;
     }
 
     fn next_tick(&self) -> u64 {
@@ -374,7 +376,7 @@ mod tests {
         cache.store_waveform_tile(1, 0, revision, 0, 0, bytes_0);
         cache.store_waveform_tile(1, 0, revision, 0, 1, bytes_1);
         assert_eq!(cache.entries.len(), 1);
-        assert!(cache.bytes <= cache.budget_bytes);
+        assert!(cache.n_bytes <= cache.n_budget_bytes);
         cache.invalidate_waveform();
         assert_eq!(cache.entries.len(), 0);
         assert!(cache.waveform_revision > revision);
@@ -391,19 +393,19 @@ mod tests {
         cache.store_waveform_tile(1, 0, revision, 0, 0, bytes.clone());
 
         assert_eq!(cache.entries.len(), 1);
-        assert_eq!(cache.bytes, bytes.len());
+        assert_eq!(cache.n_bytes, bytes.len());
     }
 
     #[test]
     fn cache_hit_updates_waveform_tile_lru_order() {
         let wav = vec![0.0; WAVEFORM_TILE_BINS * 3];
-        let tile_bytes = encode_waveform_tile(&wav, 1, 0, 0).len();
-        let mut cache = RenderTileCache::with_budget(tile_bytes * 2);
+        let n_tile_bytes = encode_waveform_tile(&wav, 1, 0, 0).len();
+        let mut cache = RenderTileCache::with_budget(n_tile_bytes * 2);
         let revision = cache.waveform_revision;
 
-        for tile_index in 0..2 {
-            let bytes = encode_waveform_tile(&wav, revision, 0, tile_index);
-            cache.store_waveform_tile(1, 0, revision, 0, tile_index, bytes);
+        for i_tile in 0..2 {
+            let bytes = encode_waveform_tile(&wav, revision, 0, i_tile);
+            cache.store_waveform_tile(1, 0, revision, 0, i_tile, bytes);
         }
 
         assert!(cache.cached_waveform_tile(1, 0, 0, 0).1.is_some());
@@ -434,7 +436,7 @@ mod tests {
         let cache = RenderTileCache::default();
         let metadata = cache.metadata(0, &[0.0, 1.0], 48_000, 2.0 / 48_000.0, true, Some((2, 3)));
         assert!(metadata.is_clipped);
-        assert_eq!(metadata.sample_count, 2);
+        assert_eq!(metadata.n_samples, 2);
         assert_eq!(metadata.spectrogram_height, 2);
         assert_eq!(metadata.spectrogram_width, 3);
     }

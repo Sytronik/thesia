@@ -22,12 +22,12 @@ async function viewer(duration = 10, initialPosition) {
     selectedTrackIds: [2],
     erroredTrackIds: [],
     channelsByTrack: new Map([
-      [1, [{ trackId: 1, channel: 0 }]],
+      [1, [{ trackId: 1, channelIdx: 0 }]],
       [
         2,
         [
-          { trackId: 2, channel: 0 },
-          { trackId: 2, channel: 1 },
+          { trackId: 2, channelIdx: 0 },
+          { trackId: 2, channelIdx: 1 },
         ],
       ],
     ]),
@@ -190,12 +190,12 @@ test("vertical zoom anchors gaps, pending heights and points below the final row
   const rows = buildRows(
     [1, -1, 2],
     new Map([
-      [1, [{ trackId: 1, channel: 0 }]],
+      [1, [{ trackId: 1, channelIdx: 0 }]],
       [
         2,
         [
-          { trackId: 2, channel: 0 },
-          { trackId: 2, channel: 1 },
+          { trackId: 2, channelIdx: 0 },
+          { trackId: 2, channelIdx: 1 },
         ],
       ],
     ]),

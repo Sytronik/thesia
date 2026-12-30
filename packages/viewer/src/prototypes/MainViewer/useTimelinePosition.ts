@@ -37,15 +37,12 @@ export function useTimelinePosition({
   height,
   onPosition,
 }: PositionInputs) {
-  const prevTrackCountRef = useRef(0);
+  const prevNumTracksRef = useRef(0);
   const normalizePxPerSec = useEvent(timeline.normalizePxPerSec);
   const normalizeStartSec = useEvent(timeline.normalizeStartSec);
   // set LensParams when track list, width, or canvasIsFit change
   const setLensParamsForFitCanvas = useEvent((newWidth: number, _CanvasIsFit: boolean) => {
-    updateLensParams(
-      timeline.fit(newWidth, prevTrackCountRef.current === 0 || _CanvasIsFit),
-      false,
-    );
+    updateLensParams(timeline.fit(newWidth, prevNumTracksRef.current === 0 || _CanvasIsFit), false);
   });
 
   // Restore scroll even if the timeline has to wait for an offline file.
@@ -72,7 +69,7 @@ export function useTimelinePosition({
     } else if (trackIds.length > 0 && maxTrackSec > 0) {
       setLensParamsForFitCanvas(width, canvasIsFit);
     }
-    prevTrackCountRef.current = trackIds.length;
+    prevNumTracksRef.current = trackIds.length;
   }, [
     trackIds,
     width,

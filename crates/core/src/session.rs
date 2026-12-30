@@ -71,7 +71,7 @@ impl MultiTrackSession {
         }
         let removed_ids: Vec<_> = removed
             .into_iter()
-            .filter_map(|(id, ch)| (ch == 0).then_some(id))
+            .filter_map(|(id, i_ch)| (i_ch == 0).then_some(id))
             .collect();
         let mut analysis_changed = false;
         if !added.is_empty() || !removed_ids.is_empty() || !reload.changed_ids.is_empty() {
@@ -114,11 +114,11 @@ impl MultiTrackSession {
             .map(
                 |&TrackChannel {
                      track_id: id,
-                     channel: ch,
+                     i_channel: i_ch,
                  }| {
-                    let track = tracks.get(id).filter(|t| ch < t.n_ch())?;
-                    let (wav, clipped) = track.channel_for_drawing(ch);
-                    let shape = analyzer.get_spectrogram((id, ch)).map(|spec| spec.dim());
+                    let track = tracks.get(id).filter(|t| i_ch < t.n_ch())?;
+                    let (wav, clipped) = track.channel_for_drawing(i_ch);
+                    let shape = analyzer.get_spectrogram((id, i_ch)).map(|spec| spec.dim());
                     Some(tiles.metadata(
                         id,
                         wav.as_slice().unwrap(),
@@ -140,25 +140,25 @@ impl MultiTrackSession {
 
     /// Planar little-endian f32 for Web Audio. Bound both the lookahead and
     /// the message size, including for high sample rates and many channels.
-    pub fn get_playback_chunk(&self, id: usize, start_frame: usize) -> anyhow::Result<Vec<u8>> {
+    pub fn get_playback_chunk(&self, id: usize, i_start_frame: usize) -> anyhow::Result<Vec<u8>> {
         const MAX_BYTES: usize = 1024 * 1024;
         let tracks = self.tracks.read();
         let track = tracks
             .get(id)
             .ok_or_else(|| anyhow::anyhow!("Track {id} does not exist"))?;
-        let frame_bytes = track.n_ch() * size_of::<f32>();
-        let frames = (track.sr() as usize)
-            .min(MAX_BYTES / frame_bytes)
-            .min(track.channel(0).len().saturating_sub(start_frame));
-        if frames == 0 {
+        let n_bytes_per_frame = track.n_ch() * size_of::<f32>();
+        let n_frames = (track.sr() as usize)
+            .min(MAX_BYTES / n_bytes_per_frame)
+            .min(track.channel(0).len().saturating_sub(i_start_frame));
+        if n_frames == 0 {
             return Ok(Vec::new());
         }
 
-        let mut bytes = Vec::with_capacity(frames * frame_bytes);
-        for ch in 0..track.n_ch() {
+        let mut bytes = Vec::with_capacity(n_frames * n_bytes_per_frame);
+        for i_ch in 0..track.n_ch() {
             // Drawing can use the unclipped waveform. Playback uses the processed samples.
-            let channel = track.channel(ch);
-            let samples = &channel.as_slice().unwrap()[start_frame..start_frame + frames];
+            let channel = track.channel(i_ch);
+            let samples = &channel.as_slice().unwrap()[i_start_frame..i_start_frame + n_frames];
             bytes.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
         }
         Ok(bytes)
@@ -170,30 +170,30 @@ impl MultiTrackSession {
             source:
                 TrackChannel {
                     track_id: id,
-                    channel: ch,
+                    i_channel: i_ch,
                 },
             level,
-            tile_index,
+            i_tile,
         }: WaveformTileRequest,
     ) -> anyhow::Result<Vec<u8>> {
         let tracklist = self.tracks.read();
         let track = tracklist
             .get(id)
-            .filter(|track| ch < track.n_ch())
+            .filter(|track| i_ch < track.n_ch())
             .ok_or_else(|| anyhow::anyhow!("Track {id} does not exist"))?;
-        let (wav, _) = track.channel_for_drawing(ch);
+        let (wav, _) = track.channel_for_drawing(i_ch);
         let (revision, cached) = self
             .tiles
             .read()
-            .cached_waveform_tile(id, ch, level, tile_index);
+            .cached_waveform_tile(id, i_ch, level, i_tile);
         if let Some(bytes) = cached {
             return Ok(bytes);
         }
 
-        let bytes = encode_waveform_tile(wav.as_slice().unwrap(), revision, level, tile_index);
+        let bytes = encode_waveform_tile(wav.as_slice().unwrap(), revision, level, i_tile);
         self.tiles
             .write()
-            .store_waveform_tile(id, ch, revision, level, tile_index, bytes.clone());
+            .store_waveform_tile(id, i_ch, revision, level, i_tile, bytes.clone());
         Ok(bytes)
     }
 
@@ -203,32 +203,36 @@ impl MultiTrackSession {
             source:
                 TrackChannel {
                     track_id: id,
-                    channel: ch,
+                    i_channel: i_ch,
                 },
             level_x,
             level_y,
-            tile_x,
-            tile_y,
+            i_tile_x,
+            i_tile_y,
         }: SpectrogramTileRequest,
     ) -> anyhow::Result<Vec<u8>> {
         let analyzer = self.analyzer.read();
         let spectrogram = analyzer
-            .get_spectrogram((id, ch))
-            .ok_or_else(|| anyhow::anyhow!("Spectrogram {id}:{ch} does not exist"))?;
-        Ok(self
-            .tiles
-            .read()
-            .spectrogram_tile(id, spectrogram, level_x, level_y, tile_x, tile_y))
+            .get_spectrogram((id, i_ch))
+            .ok_or_else(|| anyhow::anyhow!("Spectrogram {id}:{i_ch} does not exist"))?;
+        Ok(self.tiles.read().spectrogram_tile(
+            id,
+            spectrogram,
+            level_x,
+            level_y,
+            i_tile_x,
+            i_tile_y,
+        ))
     }
 }
 
 fn envelope(gain: impl ExactSizeIterator<Item = f32>) -> Vec<f32> {
     let len = gain.len();
-    let bins = len.min(4096);
-    let mut output = vec![f32::INFINITY; bins];
-    for (index, value) in gain.enumerate() {
-        let bin = index * bins / len;
-        output[bin] = output[bin].min(value);
+    let n_bins = len.min(4096);
+    let mut output = vec![f32::INFINITY; n_bins];
+    for (i_gain, value) in gain.enumerate() {
+        let i_bin = i_gain * n_bins / len;
+        output[i_bin] = output[i_bin].min(value);
     }
     output
 }
@@ -312,22 +316,27 @@ mod tests {
             .write()
             .add_track(0, "../../samples/stereo/sample_48k.wav".into(), || false)
             .unwrap();
-        let end = session.tracks.read()[0].channel(0).len();
-        for (start, frames) in [(123, 48000), (end - 7, 7)] {
-            let chunk = session.get_playback_chunk(0, start).unwrap();
-            assert_eq!(chunk.len(), frames * 2 * 4);
+        let n_track_frames = session.tracks.read()[0].channel(0).len();
+        for (i_start_frame, n_frames) in [(123, 48000), (n_track_frames - 7, 7)] {
+            let chunk = session.get_playback_chunk(0, i_start_frame).unwrap();
+            assert_eq!(chunk.len(), n_frames * 2 * 4);
             let tracks = session.tracks.read();
-            for ch in 0..2 {
-                for i in 0..frames {
-                    let offset = (ch * frames + i) * 4;
+            for i_ch in 0..2 {
+                for i_frame in 0..n_frames {
+                    let i_byte = (i_ch * n_frames + i_frame) * 4;
                     assert_eq!(
-                        chunk[offset..offset + 4],
-                        tracks[0].channel(ch)[start + i].to_le_bytes()
+                        chunk[i_byte..i_byte + 4],
+                        tracks[0].channel(i_ch)[i_start_frame + i_frame].to_le_bytes()
                     );
                 }
             }
         }
-        assert!(session.get_playback_chunk(0, end).unwrap().is_empty());
+        assert!(
+            session
+                .get_playback_chunk(0, n_track_frames)
+                .unwrap()
+                .is_empty()
+        );
         assert!(
             session
                 .get_playback_chunk(0, usize::MAX)
