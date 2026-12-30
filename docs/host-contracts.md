@@ -94,8 +94,12 @@ paths and handles uploadStart, base64 uploadChunk (256 KiB chunks), uploadFinish
 and uploadCancel. Check byte counts. Serialize mutations, preserve the audio
 queue and limit concurrent tile requests to four.
 
-Global `thesia.userSettings` merges patches including partial specSetting in
-write order. Migrate the legacy workspace value only if global settings are
+Global `thesia.userSettings` supplies defaults for new tabs. Open tabs keep
+their own settings. Each window serializes writes and merges patches (including
+partial `specSetting`) into the latest observed settings. Check global storage
+when opening a tab and before each write. Increment `revision` on each write
+and ignore older revisions, treating unversioned settings as revision zero.
+Migrate the legacy workspace value only if global settings are
 absent, then clear the legacy key. Workspace `thesia.session` stores ordered URIs and timeline position for tab 1.
 Additional tabs use `thesia.session.<number>`. Drop temporary
 tracks, trackOrder, selectedTrackIds and selectionAnchorId. Keep empty lists for open tabs. Clear the key when a user closes a tab.

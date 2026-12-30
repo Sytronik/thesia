@@ -3,6 +3,7 @@ import type { UserSettings } from "@thesia/viewer/api/host";
 import type { UserSettingsPatch } from "@thesia/viewer/api/host";
 
 const settingsKey = "thesia.userSettings";
+type StoredUserSettings = UserSettings & { revision?: number };
 
 export const defaultUserSettings: UserSettings = {
   specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Mel" },
@@ -23,18 +24,33 @@ export function mergeUserSettings(current: UserSettings, patch: UserSettingsPatc
 }
 
 export function globalUserSettings(store: Memento) {
-  // A delayed VS Code storage event can temporarily expose an older value after
-  // update resolves. Merge each panel's patch into the last successful write.
-  let latest = store.get<UserSettings>(settingsKey);
+  let latest = store.get<StoredUserSettings>(settingsKey);
   let pending = Promise.resolve();
 
+  // Accept newer writes from other windows, but ignore delayed storage events.
+  // Settings saved before revision tracking start at zero.
+  function remember(value: StoredUserSettings | undefined) {
+    if (value && (!latest || (value.revision ?? 0) > (latest.revision ?? 0))) {
+      latest = value;
+    }
+    return latest;
+  }
+
+  function readLatest() {
+    return remember(store.get<StoredUserSettings>(settingsKey));
+  }
+
   return {
-    read: () => latest,
+    read: readLatest,
     update(patch: UserSettingsPatch) {
       const write = pending.then(async () => {
-        const next = mergeUserSettings(latest ?? defaultUserSettings, patch);
+        const current = readLatest();
+        const next = {
+          ...mergeUserSettings(current ?? defaultUserSettings, patch),
+          revision: (current?.revision ?? 0) + 1,
+        };
         await store.update(settingsKey, next);
-        latest = next;
+        remember(next);
       });
       pending = write.catch(() => {});
       return write;

@@ -9,7 +9,7 @@ import * as settings from "../packages/viewer/src/api/settings.ts";
 import * as protocol from "../packages/vscode-protocol/src/index.ts";
 import { loadModule } from "./load-module.mjs";
 
-async function openPanel(t, execute) {
+async function openPanel(t, execute, globalState) {
   const directory = mkdtempSync(join(tmpdir(), "thesia-test-"));
   const disposers = [];
   const posts = [];
@@ -127,7 +127,7 @@ async function openPanel(t, execute) {
     },
   });
   const subscriptions = [];
-  await activate({ subscriptions, globalState: store, workspaceState: store });
+  await activate({ subscriptions, globalState: globalState ?? store, workspaceState: store });
   let requestId = 0;
   function send(request, client = "first") {
     const deferred = Promise.withResolvers();
@@ -461,6 +461,24 @@ test("nine incremental imports and a five-track removal send deltas and save onc
   );
   assert.equal(posts.filter((p) => p.snapshot).length, 0);
   assert.equal(snapshot().tracks.length, 5);
+});
+
+test("open tabs keep their blend while new tabs inherit merged window settings", async (t) => {
+  const values = new Map();
+  const globalState = {
+    get: (key) => values.get(key),
+    update: async (key, value) => values.set(key, value),
+  };
+  const a = await openPanel(t, () => track, globalState);
+  const b = await openPanel(t, () => track, globalState);
+  b.hide();
+  await a.send({ kind: "updateUserSettings", blend: 0 });
+  b.show();
+  assert.equal(b.snapshot().userSettings.blend, defaultUserSettings.blend);
+  await b.send({ kind: "updateUserSettings", dBRange: 80 });
+  const c = await openPanel(t, () => track, globalState);
+  assert.equal(c.snapshot().userSettings.blend, 0);
+  assert.equal(c.snapshot().userSettings.dBRange, 80);
 });
 
 test("twenty blend inputs send one save, no snapshots and no addon configuration", async (t) => {

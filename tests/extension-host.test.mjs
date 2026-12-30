@@ -131,6 +131,32 @@ test("queued writes merge against the last success and recover from rejection", 
   assert.equal(queue.read().specSetting.tOverlap, 8);
 });
 
+test("new tabs read other windows' changes and writes refresh without a prior read", async () => {
+  const store = settings(defaultUserSettings);
+  const a = globalUserSettings(store);
+  const b = globalUserSettings(store);
+  await a.update({ dBRange: 80 });
+  assert.equal(b.read().dBRange, 80);
+  await b.update({ blend: 0 });
+  await a.update({ dBRange: 100 });
+  assert.equal(store.get(key).blend, 0);
+  assert.equal(b.read().dBRange, 100);
+});
+
+test("a delayed versioned event cannot undo a newer change from another window", async () => {
+  const store = settings();
+  const a = globalUserSettings(store);
+  const b = globalUserSettings(store);
+  await a.update({ specSetting: { tOverlap: 2 } });
+  const older = store.get(key);
+  await b.update({ specSetting: { tOverlap: 8 } });
+  assert.equal(a.read().specSetting.tOverlap, 8);
+  await store.update(key, older);
+  assert.equal(a.read().specSetting.tOverlap, 8);
+  await a.update({ specSetting: { fOverlap: 2 } });
+  assert.equal(store.get(key).specSetting.tOverlap, 8);
+});
+
 test("a stale storage read cannot roll back the previous tab's settings", async () => {
   const store = settings();
   const queue = globalUserSettings(store);
