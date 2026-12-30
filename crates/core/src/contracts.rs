@@ -87,7 +87,7 @@ impl MultiTrackSession {
             max_dB: analyzer.max_dB.into(),
         }
     }
-    pub fn get_track_summary(&self, track_id: usize) -> Option<TrackSummary> {
+    pub fn track_summary(&self, track_id: usize) -> Option<TrackSummary> {
         let tracks = self.tracks.read();
         let track = tracks.get(track_id)?;
         Some(TrackSummary {

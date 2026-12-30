@@ -9,7 +9,7 @@ pub enum WindowType {
 }
 
 #[inline]
-pub fn calc_normalized_win<A>(
+pub fn normalized_window<A>(
     win_type: WindowType,
     size: usize,
     norm_factor: impl AsPrimitive<A>,

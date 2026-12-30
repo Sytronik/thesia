@@ -9,7 +9,7 @@ use num_traits::{AsPrimitive, Float, FloatConst};
 use rayon::prelude::*;
 use realfft::{FftNum, num_complex::Complex};
 
-use super::windows::{WindowType, calc_normalized_win};
+use super::windows::{WindowType, normalized_window};
 use crate::array::pad::{Pad, PadMode};
 use realfft::{RealFftPlanner, RealToComplex};
 
@@ -30,7 +30,7 @@ where
     let window = window
         .into()
         .inspect(|w| debug_assert_eq!(w.len(), win_length))
-        .unwrap_or_else(|| calc_normalized_win(WindowType::Hann, win_length, n_fft).into());
+        .unwrap_or_else(|| normalized_window(WindowType::Hann, win_length, n_fft).into());
 
     let to_frames_wrapper = move |x| {
         let n_pad_left = (n_fft - win_length) / 2;

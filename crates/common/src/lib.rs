@@ -43,7 +43,7 @@ where
 }
 
 /// Returns size (n_fft / 2 + 1, n_mel_bands) array
-pub fn calc_mel_fb<A>(
+pub fn mel_filterbanks<A>(
     sr: u32,
     n_fft: usize,
     n_mel_bands: usize,
@@ -88,13 +88,13 @@ where
     weights.t().as_standard_layout().into_owned()
 }
 
-pub fn calc_mel_fb_default(sr: u32, n_fft: usize) -> Array2<f32> {
+pub fn default_mel_filterbanks(sr: u32, n_fft: usize) -> Array2<f32> {
     let mut n_mel_bands =
         (from_hz(sr as f32 / 2.) / from_hz(sr as f32 / n_fft as f32)).mul_add(2., -1.) as usize;
     n_mel_bands = n_mel_bands.min(n_fft / 2 + 1);
 
     loop {
-        let mel_fb = calc_mel_fb(sr, n_fft, n_mel_bands, 0f32, None, true);
+        let mel_fb = mel_filterbanks(sr, n_fft, n_mel_bands, 0f32, None, true);
         if mel_fb.sum_axis(Axis(0)).iter().all(|&x| x > 0.) {
             break mel_fb;
         }
@@ -132,7 +132,7 @@ impl FreqScale {
     }
 
     #[inline]
-    fn calc_ratio_to_max_freq(&self, hz: f32, sr: u32) -> f32 {
+    fn ratio_to_max_freq(&self, hz: f32, sr: u32) -> f32 {
         let half_sr = sr as f32 / 2.;
         match self {
             FreqScale::Linear => hz / half_sr,
@@ -150,8 +150,8 @@ impl FreqScale {
         if hz_range.0 >= hz_range.1 {
             return (0, 0);
         }
-        let min_ratio = self.calc_ratio_to_max_freq(hz_range.0, sr);
-        let max_ratio = self.calc_ratio_to_max_freq(hz_range.1, sr);
+        let min_ratio = self.ratio_to_max_freq(hz_range.0, sr);
+        let max_ratio = self.ratio_to_max_freq(hz_range.1, sr);
         let i_min = (min_ratio * n_freqs_or_mels as f32).floor().max(0.) as usize;
         let i_max = (max_ratio * n_freqs_or_mels as f32).ceil() as usize;
 
@@ -187,7 +187,7 @@ mod tests {
             0.014439505012059144,
             0.0,
         ];
-        let mel_fb = calc_mel_fb(sr, n_fft, n_mel_bands, 0f64, None, true);
+        let mel_fb = mel_filterbanks(sr, n_fft, n_mel_bands, 0f64, None, true);
         let mel_fb = mel_fb.t();
         assert_eq!(mel_fb.shape(), &[n_mel_bands, n_fft / 2 + 1]);
 
@@ -208,7 +208,7 @@ mod tests {
         ] {
             for n_fft_exp in 5..15 {
                 let n_fft = 2usize.pow(n_fft_exp);
-                let mel_fb = calc_mel_fb_default(sr, n_fft);
+                let mel_fb = default_mel_filterbanks(sr, n_fft);
                 assert!(
                     mel_fb.sum_axis(Axis(0)).iter().all(|&x| x > 0.),
                     "Empty mel filterbanks were found!\nsr: {}, n_fft: {}, n_mel_bands: {}",
@@ -219,7 +219,8 @@ mod tests {
                 if mel_fb.shape()[1] == mel_fb.shape()[0] {
                     continue;
                 }
-                let mel_fb_fail = calc_mel_fb(sr, n_fft, mel_fb.shape()[1] + 1, 0f32, None, true);
+                let mel_fb_fail =
+                    mel_filterbanks(sr, n_fft, mel_fb.shape()[1] + 1, 0f32, None, true);
                 assert!(
                     mel_fb_fail.sum_axis(Axis(0)).iter().any(|&x| x == 0.),
                     "More mel filterbanks are okay!\nsr: {}, n_fft: {}, n_mel_bands: {}",

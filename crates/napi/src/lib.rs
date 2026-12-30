@@ -133,27 +133,27 @@ impl Task for SessionTask {
                 ))
             }
             Operation::GetLimiterGainEnvelope { track_id } => Ok(Either::A(json!(
-                session.get_limiter_gain_envelope(*track_id as usize)
+                session.limiter_gain_envelope(*track_id as usize)
             ))),
-            Operation::GetTrackSummary { track_id } => Ok(Either::A(json!(
-                session.get_track_summary(*track_id as usize)
-            ))),
-            Operation::GetAudioRenderMetadata { channels } => Ok(Either::A(json!(
-                session.get_audio_render_metadata(channels)
-            ))),
+            Operation::GetTrackSummary { track_id } => {
+                Ok(Either::A(json!(session.track_summary(*track_id as usize))))
+            }
+            Operation::GetAudioRenderMetadata { channels } => {
+                Ok(Either::A(json!(session.audio_render_metadata(channels))))
+            }
             &Operation::GetPlaybackChunk {
                 track_id,
                 i_start_frame,
             } => session
-                .get_playback_chunk(track_id as usize, i_start_frame)
+                .playback_chunk(track_id as usize, i_start_frame)
                 .map(Either::B)
                 .map_err(js_error),
             &Operation::GetWaveformTile(request) => session
-                .get_waveform_tile(request)
+                .waveform_tile(request)
                 .map(Either::B)
                 .map_err(js_error),
             &Operation::GetSpectrogramTile(request) => session
-                .get_spectrogram_tile(request)
+                .spectrogram_tile(request)
                 .map(Either::B)
                 .map_err(js_error),
         }

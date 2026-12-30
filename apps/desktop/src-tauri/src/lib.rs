@@ -197,27 +197,27 @@ async fn remove_tracks(track_ids: Vec<usize>) -> DesktopChange {
 
 #[tauri::command]
 fn get_audio_render_metadata(channels: Vec<TrackChannel>) -> Vec<Option<AudioRenderMetadata>> {
-    SESSION.get_audio_render_metadata(&channels)
+    SESSION.audio_render_metadata(&channels)
 }
 
 #[tauri::command]
 fn get_waveform_tile(request: WaveformTileRequest) -> tauri::Result<Response> {
-    Ok(Response::new(SESSION.get_waveform_tile(request)?))
+    Ok(Response::new(SESSION.waveform_tile(request)?))
 }
 
 #[tauri::command]
 fn get_spectrogram_tile(request: SpectrogramTileRequest) -> tauri::Result<Response> {
-    Ok(Response::new(SESSION.get_spectrogram_tile(request)?))
+    Ok(Response::new(SESSION.spectrogram_tile(request)?))
 }
 
 #[tauri::command]
 async fn get_limiter_gain_envelope(track_id: usize) -> tauri::Result<Option<Vec<f32>>> {
-    tauri::async_runtime::spawn_blocking(move || SESSION.get_limiter_gain_envelope(track_id)).await
+    tauri::async_runtime::spawn_blocking(move || SESSION.limiter_gain_envelope(track_id)).await
 }
 
 #[tauri::command]
 fn get_track_summary(track_id: usize) -> Option<TrackSummary> {
-    SESSION.get_track_summary(track_id)
+    SESSION.track_summary(track_id)
 }
 
 #[tauri::command]

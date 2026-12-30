@@ -126,7 +126,7 @@ impl MultiTrackAnalyzer {
         self.update_spec_imgs(tracklist, true);
     }
 
-    pub fn get_spectrogram(&'_ self, (id, i_ch): IdCh) -> Option<ArrayView2<'_, u16>> {
+    pub fn spectrogram(&'_ self, (id, i_ch): IdCh) -> Option<ArrayView2<'_, u16>> {
         self.spec_imgs.get(&(id, i_ch)).map(|spec| spec.view())
     }
 
@@ -149,7 +149,7 @@ impl MultiTrackAnalyzer {
         self.specs
             .par_extend(id_ch_tuples.into_par_iter().map(|(id, i_ch)| {
                 let track = &tracklist[id];
-                let spec = self.spec_analyzer.calc_spec(
+                let spec = self.spec_analyzer.analyze(
                     &track.channel(i_ch),
                     track.sr(),
                     &self.setting,

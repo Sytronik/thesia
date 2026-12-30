@@ -102,7 +102,7 @@ impl MultiTrackSession {
         }
     }
 
-    pub fn get_audio_render_metadata(
+    pub fn audio_render_metadata(
         &self,
         channels: &[TrackChannel],
     ) -> Vec<Option<AudioRenderMetadata>> {
@@ -118,7 +118,7 @@ impl MultiTrackSession {
                  }| {
                     let track = tracks.get(id).filter(|t| i_ch < t.n_ch())?;
                     let (wav, clipped) = track.channel_for_drawing(i_ch);
-                    let shape = analyzer.get_spectrogram((id, i_ch)).map(|spec| spec.dim());
+                    let shape = analyzer.spectrogram((id, i_ch)).map(|spec| spec.dim());
                     Some(tiles.metadata(
                         id,
                         wav.as_slice().unwrap(),
@@ -132,7 +132,7 @@ impl MultiTrackSession {
             .collect()
     }
 
-    pub fn get_limiter_gain_envelope(&self, id: usize) -> Option<Vec<f32>> {
+    pub fn limiter_gain_envelope(&self, id: usize) -> Option<Vec<f32>> {
         let tracks = self.tracks.read();
         let gain = tracks.get(id)?.guard_clipping_gain()?;
         Some(envelope(gain.iter().copied()))
@@ -140,7 +140,7 @@ impl MultiTrackSession {
 
     /// Planar little-endian f32 for Web Audio. Bound both the lookahead and
     /// the message size, including for high sample rates and many channels.
-    pub fn get_playback_chunk(&self, id: usize, i_start_frame: usize) -> anyhow::Result<Vec<u8>> {
+    pub fn playback_chunk(&self, id: usize, i_start_frame: usize) -> anyhow::Result<Vec<u8>> {
         const MAX_BYTES: usize = 1024 * 1024;
         let tracks = self.tracks.read();
         let track = tracks
@@ -164,7 +164,7 @@ impl MultiTrackSession {
         Ok(bytes)
     }
 
-    pub fn get_waveform_tile(
+    pub fn waveform_tile(
         &self,
         WaveformTileRequest {
             source:
@@ -197,7 +197,7 @@ impl MultiTrackSession {
         Ok(bytes)
     }
 
-    pub fn get_spectrogram_tile(
+    pub fn spectrogram_tile(
         &self,
         SpectrogramTileRequest {
             source:
@@ -213,7 +213,7 @@ impl MultiTrackSession {
     ) -> anyhow::Result<Vec<u8>> {
         let analyzer = self.analyzer.read();
         let spectrogram = analyzer
-            .get_spectrogram((id, i_ch))
+            .spectrogram((id, i_ch))
             .ok_or_else(|| anyhow::anyhow!("Spectrogram {id}:{i_ch} does not exist"))?;
         Ok(self.tiles.read().spectrogram_tile(
             id,
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn limiter_preserves_minima_and_short_inputs() {
-        assert_eq!(MultiTrackSession::new().get_limiter_gain_envelope(0), None);
+        assert_eq!(MultiTrackSession::new().limiter_gain_envelope(0), None);
         assert_eq!(envelope([0.2, 1.0, 0.4].into_iter()), [0.2, 1.0, 0.4]);
         assert!(envelope(std::iter::empty()).is_empty());
         let mut values = vec![1.; 8193];
@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn playback_reads_bounded_channel_planes_and_short_final_chunk() {
         let session = MultiTrackSession::new();
-        assert!(session.get_playback_chunk(0, 0).is_err());
+        assert!(session.playback_chunk(0, 0).is_err());
         session
             .tracks
             .write()
@@ -318,7 +318,7 @@ mod tests {
             .unwrap();
         let n_track_frames = session.tracks.read()[0].channel(0).len();
         for (i_start_frame, n_frames) in [(123, 48000), (n_track_frames - 7, 7)] {
-            let chunk = session.get_playback_chunk(0, i_start_frame).unwrap();
+            let chunk = session.playback_chunk(0, i_start_frame).unwrap();
             assert_eq!(chunk.len(), n_frames * 2 * 4);
             let tracks = session.tracks.read();
             for i_ch in 0..2 {
@@ -333,16 +333,11 @@ mod tests {
         }
         assert!(
             session
-                .get_playback_chunk(0, n_track_frames)
+                .playback_chunk(0, n_track_frames)
                 .unwrap()
                 .is_empty()
         );
-        assert!(
-            session
-                .get_playback_chunk(0, usize::MAX)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(session.playback_chunk(0, usize::MAX).unwrap().is_empty());
     }
 
     #[allow(non_snake_case)]

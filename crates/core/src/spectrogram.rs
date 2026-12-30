@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 mod stft;
 mod windows;
 
-use self::windows::{WindowType, calc_normalized_win};
+use self::windows::{WindowType, normalized_window};
 use super::dynamics::decibel::DeciBelInplace;
 use super::tuple_hasher::{TupleIntMap, TupleIntSet};
 use stft::perform_stft;
@@ -76,29 +76,29 @@ impl SpecSetting {
     }
 
     #[inline]
-    pub fn calc_win_length(&self, sr: u32) -> usize {
-        self.calc_hop_length(sr) * self.t_overlap as usize
+    pub fn win_length(&self, sr: u32) -> usize {
+        self.hop_length(sr) * self.t_overlap as usize
     }
 
     #[inline]
-    pub fn calc_hop_length(&self, sr: u32) -> usize {
+    pub fn hop_length(&self, sr: u32) -> usize {
         let max_hop_length = self.max_win_length() / self.t_overlap as usize;
-        let requested = (self.calc_win_length_float(sr) / self.t_overlap as f64).round();
+        let requested = (self.win_length_float(sr) / self.t_overlap as f64).round();
         (requested as usize).clamp(1, max_hop_length)
     }
 
     #[inline]
-    pub fn calc_framing_params(&self, sr: u32) -> FramingParams {
-        let hop_length = self.calc_hop_length(sr);
-        let win_length = self.calc_win_length_from_hop_length(hop_length);
-        let n_fft = self.calc_n_fft_from_win_length(win_length);
+    pub fn framing_params(&self, sr: u32) -> FramingParams {
+        let hop_length = self.hop_length(sr);
+        let win_length = self.win_length_from_hop_length(hop_length);
+        let n_fft = self.n_fft_from_win_length(win_length);
         (hop_length, win_length, n_fft)
     }
 
     #[inline]
-    pub fn calc_sr_win_nfft(&self, sr: u32) -> SrWinNfft {
-        let win_length = self.calc_win_length(sr);
-        let n_fft = self.calc_n_fft_from_win_length(win_length);
+    pub fn sr_win_nfft(&self, sr: u32) -> SrWinNfft {
+        let win_length = self.win_length(sr);
+        let n_fft = self.n_fft_from_win_length(win_length);
         SrWinNfft {
             sr,
             win_length,
@@ -107,17 +107,17 @@ impl SpecSetting {
     }
 
     #[inline]
-    fn calc_win_length_from_hop_length(&self, hop_length: usize) -> usize {
+    fn win_length_from_hop_length(&self, hop_length: usize) -> usize {
         hop_length * self.t_overlap as usize
     }
 
     #[inline]
-    fn calc_win_length_float(&self, sr: u32) -> f64 {
+    fn win_length_float(&self, sr: u32) -> f64 {
         self.win_ms * sr as f64 / 1000.
     }
 
     #[inline]
-    fn calc_n_fft_from_win_length(&self, win_length: usize) -> usize {
+    fn n_fft_from_win_length(&self, win_length: usize) -> usize {
         win_length.next_power_of_two() * self.f_overlap as usize
     }
 }
@@ -144,7 +144,7 @@ impl SpectrogramAnalyzer {
             .filter_map(|param| {
                 let k = (param.win_length, param.n_fft);
                 if !self.windows.contains_key(&k) {
-                    let v = calc_normalized_win(DEFAULT_WINTYPE, param.win_length, param.n_fft);
+                    let v = normalized_window(DEFAULT_WINTYPE, param.win_length, param.n_fft);
                     Some((k, v))
                 } else {
                     None
@@ -163,7 +163,7 @@ impl SpectrogramAnalyzer {
                 .filter_map(|param| {
                     let k = (param.sr, param.n_fft);
                     if !self.mel_fbs.contains_key(&k) {
-                        let v = mel::calc_mel_fb_default(param.sr, param.n_fft);
+                        let v = mel::default_mel_filterbanks(param.sr, param.n_fft);
                         Some((k, v))
                     } else {
                         None
@@ -208,14 +208,14 @@ impl SpectrogramAnalyzer {
         }
     }
 
-    pub fn calc_spec(
+    pub fn analyze(
         &self,
         wav: &ArrayRef1<f32>,
         sr: u32,
         setting: &SpecSetting,
         parallel: bool,
     ) -> Array2<f32> {
-        let (hop_length, win_length, n_fft) = setting.calc_framing_params(sr);
+        let (hop_length, win_length, n_fft) = setting.framing_params(sr);
         let window = self.window(win_length, n_fft);
         let fft_module = self.fft_module(n_fft);
         let stft = perform_stft(
@@ -228,7 +228,7 @@ impl SpectrogramAnalyzer {
                 linspec
             }
             FreqScale::Mel => {
-                let mut melspec = linspec.dot(&self.mel_fb(sr, n_fft));
+                let mut melspec = linspec.dot(&self.mel_filterbanks(sr, n_fft));
                 melspec.dB_from_amp_inplace_default();
                 melspec
             }
@@ -242,7 +242,7 @@ impl SpectrogramAnalyzer {
                     "AnalysisParamManager hasn't prepare a window for ({}, {})!",
                     win_length, n_fft
                 );
-                calc_normalized_win(DEFAULT_WINTYPE, win_length, n_fft).into()
+                normalized_window(DEFAULT_WINTYPE, win_length, n_fft).into()
             },
             |a| a.view().into(),
         )
@@ -262,14 +262,14 @@ impl SpectrogramAnalyzer {
         )
     }
 
-    fn mel_fb(&'_ self, sr: u32, n_fft: usize) -> CowArray<'_, f32, Ix2> {
+    fn mel_filterbanks(&'_ self, sr: u32, n_fft: usize) -> CowArray<'_, f32, Ix2> {
         self.mel_fbs.get(&(sr, n_fft)).map_or_else(
             || {
                 eprintln!(
                     "AnalysisParamManager hasn't prepare a mel filterbank for ({}, {})!",
                     sr, n_fft
                 );
-                mel::calc_mel_fb_default(sr, n_fft).into()
+                mel::default_mel_filterbanks(sr, n_fft).into()
             },
             |a| a.view().into(),
         )
@@ -325,8 +325,8 @@ mod tests {
         setting.validate().unwrap();
 
         for sr in [8_000, 48_000, 192_000] {
-            let (hop, window, fft) = setting.calc_framing_params(sr);
-            let cached = setting.calc_sr_win_nfft(sr);
+            let (hop, window, fft) = setting.framing_params(sr);
+            let cached = setting.sr_win_nfft(sr);
             assert_eq!(window, hop * 3);
             assert_eq!(window, cached.win_length);
             assert_eq!(fft, cached.n_fft);

@@ -5,7 +5,7 @@ use num_traits::Zero;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(js_name = secondsToLabel)]
-pub fn convert_sec_to_label(sec: f64) -> String {
+pub fn seconds_to_label(sec: f64) -> String {
     let sec_floor = sec.floor() as u32;
     let milli = (sec.mul_add(1000., -((sec_floor * 1000) as f64))).floor() as u32;
     let sec_u32 = sec_floor + milli / 1000;
@@ -18,11 +18,11 @@ pub fn convert_sec_to_label(sec: f64) -> String {
 }
 
 #[wasm_bindgen(js_name = timeLabelToSeconds)]
-pub fn convert_time_label_to_sec(label: &str) -> Result<f64, JsValue> {
-    _convert_time_label_to_sec(label).map_err(|e| JsValue::from_str(&e.to_string()))
+pub fn time_label_to_seconds(label: &str) -> Result<f64, JsValue> {
+    _time_label_to_seconds(label).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
-pub fn _convert_time_label_to_sec(label: &str) -> Result<f64, <f64 as FromStr>::Err> {
+pub(super) fn _time_label_to_seconds(label: &str) -> Result<f64, <f64 as FromStr>::Err> {
     let split: Vec<_> = label.trim().rsplit(":").collect();
     let mut parsed = split[0].parse::<f64>();
     match split.len() {
@@ -43,7 +43,7 @@ pub fn _convert_time_label_to_sec(label: &str) -> Result<f64, <f64 as FromStr>::
 }
 
 #[wasm_bindgen(js_name = hzToLabel)]
-pub fn convert_hz_to_label(freq: f32) -> String {
+pub fn hz_to_label(freq: f32) -> String {
     let freq = freq.round().max(0.);
     let freq_int = freq as usize;
     if uses_kilo_unit(freq) {
@@ -66,11 +66,11 @@ fn uses_kilo_unit(freq: f32) -> bool {
 }
 
 #[wasm_bindgen(js_name = freqLabelToHz)]
-pub fn convert_freq_label_to_hz(label: &str) -> Result<f32, JsValue> {
-    _convert_freq_label_to_hz(label).map_err(|e| JsValue::from_str(&e.to_string()))
+pub fn freq_label_to_hz(label: &str) -> Result<f32, JsValue> {
+    _freq_label_to_hz(label).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
-pub(super) fn _convert_freq_label_to_hz(label: &str) -> Result<f32, <f32 as FromStr>::Err> {
+pub(super) fn _freq_label_to_hz(label: &str) -> Result<f32, <f32 as FromStr>::Err> {
     let label = label.trim();
     if label.starts_with("k")
         || label.starts_with("-k")

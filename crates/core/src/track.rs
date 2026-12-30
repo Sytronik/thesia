@@ -461,7 +461,7 @@ impl TrackList {
         setting: &SpecSetting,
     ) -> TupleIntSet<SrWinNfft> {
         ids.iter()
-            .map(|&id| setting.calc_sr_win_nfft(self[id].sr()))
+            .map(|&id| setting.sr_win_nfft(self[id].sr()))
             .collect()
     }
 
