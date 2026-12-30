@@ -27,6 +27,7 @@ const_format = "0.2.35"
 cpal = "0.18.1"
 crossbeam-channel = "0.5.15"
 log = "0.4"
+mimalloc = { workspace = true }
 num_cpus = "1.17.0"
 parking_lot = { workspace = true }
 rayon = "1.11.0"
@@ -52,9 +53,6 @@ tauri-plugin-single-instance = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri-plugin-single-instance = "2"
-
-[target.'cfg(all(any(windows, unix), target_arch = "x86_64", not(target_env = "musl")))'.dependencies]
-mimalloc.workspace = true
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-window-state = "2"

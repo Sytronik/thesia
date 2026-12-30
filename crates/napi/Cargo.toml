@@ -13,6 +13,7 @@ doctest = false
 linux-static-blas = ["thesia-core/blas", "dep:openblas-src"]
 
 [dependencies]
+mimalloc = { workspace = true }
 napi = { version = "3", default-features = false, features = ["napi6", "serde-json"] }
 napi-derive = "3"
 serde = { workspace = true }
@@ -21,9 +22,6 @@ thesia-core = { path = "../core" }
 
 [build-dependencies]
 napi-build = "2"
-
-[target.'cfg(all(any(windows, unix), target_arch = "x86_64", not(target_env = "musl")))'.dependencies]
-mimalloc.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 openblas-src = { version = "0.10.16", default-features = false, features = ["cblas", "static", "rustls"], optional = true }
