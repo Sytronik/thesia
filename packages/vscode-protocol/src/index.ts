@@ -96,6 +96,7 @@ export type HostMessage =
   | { client: string; requestId: number; value: unknown }
   | { client: string; requestId: number; error: string }
   | { client: string; action: ViewerAction }
+  | { client: string; selectTrack: number }
   | { client: string; snapshot: Snapshot }
   | { client: string; delta: StateDelta }
   | { client: string; errors: ImportError[] };

@@ -189,15 +189,22 @@ test("closing a tab clears its files, but shutting down the workspace keeps them
 });
 
 test("Open With reveals the most recent tab, adds new files and reloads duplicates", async (t) => {
-  const { hide, openWith, snapshot } = await openPanel(t, () => track);
+  const { hide, openWith, snapshot, posts, send } = await openPanel(t, () => track);
   hide();
   await openWith("/b.wav");
   await openWith("/a.wav");
+  const selections = () => posts.filter((post) => "selectTrack" in post);
+  assert.deepEqual(selections(), []);
+  await send({ kind: "ready", colormap: [] }, "second");
+  assert.deepEqual(selections(), [{ client: "second", selectTrack: 0 }]);
+  await openWith("/b.wav");
+  assert.deepEqual(selections().at(-1), { client: "second", selectTrack: 1 });
+  assert.equal(selections().length, 2);
   assert.deepEqual(
     snapshot().tracks.map(({ name, audioRevision }) => [name, audioRevision]),
     [
       ["a.wav", 1],
-      ["b.wav", 0],
+      ["b.wav", 2],
     ],
   );
 });

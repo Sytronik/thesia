@@ -137,7 +137,7 @@ and a `disable_` command. Keep `show_play_menu`, `show_pause_menu`,
 
 ## Panel lifetime and request ordering
 
-`thesia.open` targets a chosen tab. Custom editor opens target the most recently active tab.
+`thesia.open` targets a chosen tab. Custom editor opens prefer the most recently active tab containing the URI and fall back to the last active tab. Reopening a single file selects its track after the webview is ready.
 Workspace startup restores one panel per saved tab, including empty tabs.
 Commands named `thesia.<action>` forward the protocol's
 `VIEWER_ACTIONS` to the active panel. Each `ready` selects the client and

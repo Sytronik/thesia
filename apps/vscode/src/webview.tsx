@@ -136,6 +136,7 @@ async function uploadFile(file: File, signal: AbortSignal, progress: (bytes: num
 
 export function Webview() {
   const [controlRevision, resetControls] = useState(0);
+  const [selectionRequest, setSelectionRequest] = useState<{ selectTrack: number }>();
   const [snapshot, setSnapshot] = useState<ViewerSnapshot>();
   const [hostErrors, setHostErrors] = useState<ImportError[]>([]);
   const [notice, setNotice] = useState("");
@@ -193,6 +194,8 @@ export function Webview() {
           const tracks = reconcileTracks(current?.tracks ?? [], next.tracks, readSummary);
           return { ...next, tracks };
         });
+      } else if ("selectTrack" in message) {
+        setSelectionRequest(message);
       } else if ("action" in message) {
         window.dispatchEvent(
           new CustomEvent<ViewerAction>("thesia:action", { detail: message.action }),
@@ -368,6 +371,7 @@ export function Webview() {
           <MainViewer
             snapshot={{ ...snapshot, userSettings: { ...snapshot.userSettings, blend } }}
             initialPosition={initialPosition}
+            selectionRequest={selectionRequest}
             dropTargetRef={dropTargetRef}
             onPosition={onPosition}
             onOpenFiles={() => void send({ kind: "pickFiles" }).catch(report)}

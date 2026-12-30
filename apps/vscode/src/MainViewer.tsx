@@ -28,6 +28,7 @@ export type DropTarget = {
 type Props = {
   snapshot: ViewerSnapshot;
   initialPosition: TimelinePosition;
+  selectionRequest?: { selectTrack: number };
   onPosition: (patch: Partial<TimelinePosition>) => void;
   dropTargetRef: RefObject<DropTarget | null>;
   onOpenFiles: () => void;
@@ -48,6 +49,7 @@ const bigJumpSec = 5;
 export default function MainViewer({
   snapshot: { tracks, userSettings, busy, analysisBounds, analysisRevision, reloadErrors },
   initialPosition,
+  selectionRequest,
   onPosition,
   dropTargetRef,
   onOpenFiles,
@@ -83,12 +85,20 @@ export default function MainViewer({
     selectTrackAfterRemoveTracks,
   } = useSelectedTracks(isApple, initialPosition);
 
+  const appliedSelection = useRef<Props["selectionRequest"]>(undefined);
   const previousIds = useRef(initialPosition.trackOrder ?? initialPosition.selectedTrackIds ?? []);
   useEffect(() => {
     if (busy) return;
     const previous = previousIds.current;
     previousIds.current = orderedIds;
-    if (orderedIds.some((trackId) => !previous.includes(trackId)))
+    if (
+      selectionRequest &&
+      selectionRequest !== appliedSelection.current &&
+      orderedIds.includes(selectionRequest.selectTrack)
+    ) {
+      appliedSelection.current = selectionRequest;
+      selectTrack(null, selectionRequest.selectTrack, orderedIds);
+    } else if (orderedIds.some((trackId) => !previous.includes(trackId)))
       selectTrackAfterAddTracks(previous, orderedIds);
     else if (
       previous.some((trackId) => !orderedIds.includes(trackId)) ||
@@ -102,6 +112,8 @@ export default function MainViewer({
     onPosition,
     selectTrackAfterAddTracks,
     selectTrackAfterRemoveTracks,
+    selectionRequest,
+    selectTrack,
     selectedTrackIds.length,
   ]);
   useEffect(() => {

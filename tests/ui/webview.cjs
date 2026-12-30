@@ -39,12 +39,17 @@ describe("Installed native VSIX", function () {
           .getContent()
           .getSection(async (s) => (await s.getTitle()).toLowerCase() === "audio");
         await section.expand();
-        const item =
-          names.length === 1
-            ? await section.findItem(names[0], 1)
-            : (await section.openItem(names[0]))[0];
-        if (!item) throw Error("Missing Explorer entry " + names.join("/"));
-        return item.openContextMenu();
+        // An expanded folder can put a nested mono.wav before the root mono.wav.
+        const items =
+          names.length === 1 ? await section.getVisibleItems() : await section.openItem(names[0]);
+        for (const item of items) {
+          if (
+            (await item.getAttribute("aria-level")) === String(names.length) &&
+            (await item.getLabel()) === names.at(-1)
+          )
+            return item.openContextMenu();
+        }
+        throw Error("Missing Explorer entry " + names.join("/"));
       };
       const selectFirstTab = async () => {
         const item = await driver.wait(
@@ -61,6 +66,19 @@ describe("Installed native VSIX", function () {
         await menu.select("Open in Thesia...");
         await selectFirstTab();
         await enter();
+      };
+      const waitForSelection = async (index) => {
+        await driver.wait(
+          async () => {
+            const rows = await driver.findElements(By.css("[data-track-id][data-handler-id]"));
+            const selected = await Promise.all(
+              rows.map(async (row) => (await row.getAttribute("class")).includes("_selected_")),
+            );
+            return selected[index] && selected.filter(Boolean).length === 1;
+          },
+          10000,
+          `Expected only row ${index} to be selected`,
+        );
       };
       const openWith = async (name) => {
         const menu = await fileMenu(name);
@@ -144,6 +162,12 @@ describe("Installed native VSIX", function () {
       await enter();
       await waitForTracks(driver, [stereo48]);
       await leave();
+      // The active tab has only stereo.wav. Reopen the 48 kHz file in the
+      // background tab, which also contains a different file named mono.wav.
+      await openWith("mono.wav");
+      await waitForTracks(driver, [stereo48, mono48, mono24]);
+      await waitForSelection(1);
+      await leave();
       await new Workbench().executeCommand("Thesia: Show Tab...");
       await selectFirstTab();
       await enter();
@@ -151,6 +175,7 @@ describe("Installed native VSIX", function () {
       await checkSettings(driver);
       await openWith("stereo.wav");
       await waitForTracks(driver, [stereo48, mono48, mono24]);
+      await waitForSelection(0);
       await save(driver, "shared-editor");
       await removeSelection(driver);
       await leave();

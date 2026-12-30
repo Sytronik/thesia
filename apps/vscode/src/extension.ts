@@ -53,6 +53,8 @@ class ThesiaPanel implements vscode.Disposable {
   });
   readonly #sessionId = randomUUID();
   #client = "";
+  #webviewReady = false;
+  #pendingSelection?: number;
   #closed = false;
   #nextId = 0;
   #revision = 0;
@@ -92,6 +94,7 @@ class ThesiaPanel implements vscode.Disposable {
       if (this.#visible === panel.visible) return;
       this.#visible = panel.visible;
       if (!panel.visible) {
+        this.#webviewReady = false;
         void this.#uploads.cancelAll().catch((error) => output.appendLine(errorText(error)));
       } else {
         this.#publish(true);
@@ -119,6 +122,15 @@ class ThesiaPanel implements vscode.Disposable {
     if (!this.#closed && this.#client === message.client) {
       void this.panel.webview.postMessage(message);
     }
+  }
+
+  hasFile(uri: vscode.Uri) {
+    const source = uri.toString();
+    // A restored background tab may still be waiting for its first webview.
+    return (
+      this.#tracks.has(source) ||
+      (this.#opening && this.workspace.get<WorkspaceSession>(this.key)?.uris.includes(source))
+    );
   }
 
   get description() {
@@ -159,6 +171,12 @@ class ThesiaPanel implements vscode.Disposable {
 
   #publish(full = false) {
     if (this.#opening || this.#closed || !this.panel.visible || !this.#client) return;
+    // Revealing a hidden tab recreates the webview. Wait for the new client
+    // before consuming the selection, even when the reload finishes first.
+    if (this.#webviewReady && this.#pendingSelection !== undefined) {
+      this.#post({ client: this.#client, selectTrack: this.#pendingSelection });
+      this.#pendingSelection = undefined;
+    }
     const old = this.#published;
     const next: Snapshot = {
       sessionId: this.#sessionId,
@@ -241,6 +259,7 @@ class ThesiaPanel implements vscode.Disposable {
           }
           const existing = this.#tracks.get(source);
           if (existing) {
+            if (!restoring && uris.length === 1) this.#pendingSelection = existing.trackId;
             if (existing.channels) await this.#reload([existing.trackId]);
             else await this.#retryRestore(source, existing);
             this.#publish();
@@ -329,6 +348,7 @@ class ThesiaPanel implements vscode.Disposable {
         if (this.#client && this.#client !== client)
           void this.#uploads.cancelAll().catch((error) => this.output.appendLine(errorText(error)));
         this.#client = client;
+        this.#webviewReady = true;
         if (!this.#napi) {
           this.#napi = openSession(request.colormap);
           const saved = this.settingsStore.read();
@@ -693,7 +713,10 @@ export async function activate(context: vscode.ExtensionContext) {
 
   async function openFiles(uris: vscode.Uri[], choose = false) {
     if (!tabs.size) return createTab(uris);
-    const editor = choose ? await chooseTab("Open in Thesia") : [...tabs.values()].at(-1);
+    const recent = [...tabs.values()].reverse();
+    const editor = choose
+      ? await chooseTab("Open in Thesia")
+      : (recent.find((tab) => tab.hasFile(uris[0])) ?? recent[0]);
     if (!editor) return;
     editor.panel.reveal(editor.panel.viewColumn);
     await editor.append(uris);

@@ -9,7 +9,9 @@ use the **+** button below the track list.
 Use **Thesia: New Tab** in the Command Palette to start with an empty tab.
 **Thesia: Show Tab...** lets you find a tab by its number or file names.
 
-**Open With… → Thesia** adds files to the most recently used Thesia tab.
+**Open With… → Thesia** selects and reloads an existing track in the most
+recently used tab containing that file. New files go to the most recently
+used Thesia tab.
 To make this the default for a file type,
 choose **Open With… → Configure default editor for '*.ext'… → Thesia**.
 Thesia supports AAC, FLAC, M4A, MP3, OGA, OGG, and WAV.
