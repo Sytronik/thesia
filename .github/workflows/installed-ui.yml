@@ -33,19 +33,19 @@ jobs:
       TAURI_DRIVER_VERSION: "2.2.0"
       THESIA_UI_CACHE: dist/editor-archives
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: tests/ui/package-lock.json
       - run: npm ci --prefix tests/ui
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.app == 'desktop'
         with:
           name: thesia-desktop-${{ inputs.target }}
           path: dist/installers
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.app == 'vscode'
         with:
           name: thesia-${{ inputs.target }}-vsix
@@ -85,7 +85,7 @@ jobs:
       - name: Restore tauri-driver
         if: inputs.app == 'desktop' && runner.os != 'macOS'
         id: tauri-driver
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/tauri-driver${{ runner.os == 'Windows' && '.exe' || '' }}
           key: tauri-driver-${{ inputs.target }}-${{ env.TAURI_DRIVER_VERSION }}
@@ -93,7 +93,7 @@ jobs:
         run: cargo install tauri-driver --locked --version "=${{ env.TAURI_DRIVER_VERSION }}"
       - name: Cache VS Code and ChromeDriver archives
         if: inputs.app == 'vscode'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.THESIA_UI_CACHE }}
           key: editor-archives-${{ inputs.target }}-${{ hashFiles('tests/ui/package-lock.json') }}
@@ -139,7 +139,7 @@ jobs:
         run: |
           mkdir -p dist/ui
           node tests/ui/run.cjs "$APP" "$ROUNDS" 2>&1 | tee dist/ui/windows.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: real-window-results-${{ inputs.target }}-${{ inputs.app }}${{ !inputs.check-plot && '-interaction' || '' }}

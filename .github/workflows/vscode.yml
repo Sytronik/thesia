@@ -19,7 +19,7 @@ jobs:
     env:
       TARGET: ${{ inputs.target }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
           target-dir: target/vscode
@@ -55,7 +55,7 @@ jobs:
           fi
           docker run --rm -v "$PWD:/workspace:ro" -w /workspace node:24-bookworm-slim \
             node scripts/smoke-addon.mjs dist/vsix/extension/dist/thesia.node
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: thesia-${{ inputs.target }}-vsix
           path: dist/thesia-${{ inputs.target }}.vsix
