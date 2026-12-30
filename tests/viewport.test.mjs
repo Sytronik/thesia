@@ -27,11 +27,18 @@ test("wheel axes, direction and zoom factors follow host modifiers", () => {
     );
   assert.equal(wheel({}), undefined);
   assert.deepEqual(wheel({ shiftKey: true }), { kind: "timePan", pixels: 50 });
+  const shiftedX = { shiftKey: true, deltaX: 100, deltaY: 0 };
+  assert.deepEqual(wheel(shiftedX, true), { kind: "timePan", pixels: 50 });
+  assert.deepEqual(wheel({ ...shiftedX, deltaX: -100 }, true), { kind: "timePan", pixels: -50 });
+  assert.equal(wheel({ shiftKey: true }, true), undefined);
+  assert.equal(wheel(shiftedX), undefined);
+  assert.deepEqual(wheel({ ...shiftedX, altKey: true }, true), { kind: "timeZoom", factor: 1.1 });
+  assert.deepEqual(wheel({ ...shiftedX, ctrlKey: true }), { kind: "heightZoom", factor: 0.9 });
   assert.deepEqual(wheel({ deltaX: -200 }), { kind: "timePan", pixels: -100 });
   assert.deepEqual(wheel({ ctrlKey: true }), { kind: "heightZoom", factor: 0.9 });
   assert.deepEqual(wheel({ shiftKey: true, ctrlKey: true }), { kind: "timeZoom", factor: 0.9 });
   assert.deepEqual(wheel({ shiftKey: true, altKey: true }, true), {
-    kind: "timeZoom",
+    kind: "heightZoom",
     factor: 1.1,
   });
 });

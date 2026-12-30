@@ -127,14 +127,22 @@ async function exerciseTimeline(driver) {
       .sendKeys(Key.ARROW_RIGHT)
       .keyUp(Key.CONTROL)
       .perform();
+  } else if (mac) {
+    // WebDriver can bypass macOS's Shift+wheel conversion to horizontal scrolling.
+    await driver
+      .actions()
+      .keyDown(Key.ALT)
+      .scroll(0, 0, 400, 0, ruler, 100)
+      .keyUp(Key.ALT)
+      .perform();
   } else {
     await driver
       .actions()
-      .keyDown(mac ? Key.ALT : Key.CONTROL)
+      .keyDown(Key.CONTROL)
       .keyDown(Key.SHIFT)
-      .scroll(0, 0, 0, mac ? 400 : -400, ruler, 100)
+      .scroll(0, 0, 0, -400, ruler, 100)
       .keyUp(Key.SHIFT)
-      .keyUp(mac ? Key.ALT : Key.CONTROL)
+      .keyUp(Key.CONTROL)
       .perform();
   }
   await driver.wait(async () => (await ticks()) !== full, 10000, "Zoom must change time markers");

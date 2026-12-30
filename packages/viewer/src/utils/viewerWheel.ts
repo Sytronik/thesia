@@ -13,7 +13,8 @@ export function getViewerWheelAction(
   }
 
   const horizontalDelta = Math.abs(deltaX) > Math.abs(deltaY);
-  const horizontal = horizontalDelta !== shiftKey;
+  // macOS already maps Shift+wheel to deltaX. Preserve the reported trackpad axis too.
+  const horizontal = isApple ? horizontalDelta : horizontalDelta !== shiftKey;
   const delta = horizontalDelta ? deltaX : deltaY;
   if (isApple ? altKey : ctrlKey) {
     return {
