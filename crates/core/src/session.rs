@@ -233,6 +233,12 @@ fn envelope(gain: impl ExactSizeIterator<Item = f32>) -> Vec<f32> {
     output
 }
 
+impl Default for MultiTrackSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

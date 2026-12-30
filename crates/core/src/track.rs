@@ -518,6 +518,12 @@ impl Index<usize> for TrackList {
     }
 }
 
+impl Default for TrackList {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use approx::assert_abs_diff_eq;

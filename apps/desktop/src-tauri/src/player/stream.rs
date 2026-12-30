@@ -178,20 +178,24 @@ impl RubatoStreamResampler {
         let output_channels = self.key.output_channels;
         let needed_input_frames = self.resampler.input_frames_next();
 
-        for channel in 0..output_channels {
-            let input_channel = &mut self.input_buffer[channel];
-            if input_channel.len() < needed_input_frames {
-                input_channel.resize(needed_input_frames, 0.);
+        for input_buffer_channel in self.input_buffer.iter_mut().take(output_channels) {
+            if input_buffer_channel.len() < needed_input_frames {
+                input_buffer_channel.resize(needed_input_frames, 0.);
             }
-            input_channel[..needed_input_frames].fill(0.);
+            input_buffer_channel[..needed_input_frames].fill(0.);
         }
 
         let available_input_frames = total_frames.saturating_sub(self.input_cursor_frame);
         let copied_input_frames = available_input_frames.min(needed_input_frames);
         for frame_offset in 0..copied_input_frames {
             let source_frame_idx = self.input_cursor_frame + frame_offset;
-            for output_channel in 0..output_channels {
-                self.input_buffer[output_channel][frame_offset] = source_sample_for_output(
+            for (output_channel, input_buffer_channel) in self
+                .input_buffer
+                .iter_mut()
+                .enumerate()
+                .take(output_channels)
+            {
+                input_buffer_channel[frame_offset] = source_sample_for_output(
                     playback,
                     source_frame_idx,
                     output_channel,

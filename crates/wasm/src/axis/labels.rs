@@ -143,7 +143,7 @@ pub fn format_number_label(value: f64, fraction_digits: usize) -> String {
 }
 
 fn uses_scientific_notation(exponent: i32, unit_exponent: Option<i32>) -> bool {
-    exponent <= -3 || exponent > 3 && unit_exponent.map_or(true, |unit_exponent| unit_exponent > 0)
+    exponent <= -3 || exponent > 3 && unit_exponent.is_none_or(|unit_exponent| unit_exponent > 0)
 }
 
 fn fraction_digits_for_resolution(resolution: f64, max_fraction_digits: u32) -> usize {
