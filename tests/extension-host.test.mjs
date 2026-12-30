@@ -131,6 +131,16 @@ test("queued writes merge against the last success and recover from rejection", 
   assert.equal(queue.read().specSetting.tOverlap, 8);
 });
 
+test("a stale storage read cannot roll back the previous tab's settings", async () => {
+  const store = settings();
+  const queue = globalUserSettings(store);
+  await queue.update({ dBRange: 80 });
+  await store.update(key, defaultUserSettings);
+  await queue.update({ specSetting: { tOverlap: 2 } });
+  assert.equal(store.get(key).dBRange, 80);
+  assert.equal(store.get(key).specSetting.tOverlap, 2);
+});
+
 test("reject nonfinite and out-of-range display or normalization targets", () => {
   for (const blend of [NaN, -1, 1.1]) {
     assert.throws(() => validateUserSettings({ ...defaultUserSettings, blend }), /Blend/);

@@ -23,15 +23,19 @@ export function mergeUserSettings(current: UserSettings, patch: UserSettingsPatc
 }
 
 export function globalUserSettings(store: Memento) {
-  const read = () => store.get<UserSettings>(settingsKey);
+  // A delayed VS Code storage event can temporarily expose an older value after
+  // update resolves. Merge each panel's patch into the last successful write.
+  let latest = store.get<UserSettings>(settingsKey);
   let pending = Promise.resolve();
 
   return {
-    read,
+    read: () => latest,
     update(patch: UserSettingsPatch) {
-      const write = pending.then(() =>
-        store.update(settingsKey, mergeUserSettings(read() ?? defaultUserSettings, patch)),
-      );
+      const write = pending.then(async () => {
+        const next = mergeUserSettings(latest ?? defaultUserSettings, patch);
+        await store.update(settingsKey, next);
+        latest = next;
+      });
       pending = write.catch(() => {});
       return write;
     },
