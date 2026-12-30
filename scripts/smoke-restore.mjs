@@ -19,11 +19,16 @@ const missing = join(directory, "missing.wav");
 const present = resolve("samples/1kHz_1sec_sr24kHz.wav");
 const uris = [offline, present, missing].map((path) => pathToFileURL(path).href);
 const state = new Map([["thesia.session", { uris }]]);
-let receive, snapshot, reply;
+let receive, snapshot, reply, serializer, show;
+class TabInputWebview {
+  viewType = "mainThreadWebview-thesia.panel";
+}
+const commands = [];
 const opening = Promise.withResolvers();
 let errors = [];
 const disposers = [];
 const panel = {
+  title: "Thesia 1",
   visible: true,
   onDidDispose: (fn) => disposers.push(fn),
   onDidChangeViewState() {},
@@ -44,17 +49,44 @@ const panel = {
 };
 const vscode = {
   env: {},
+  TabInputWebview,
   ViewColumn: { Active: 1 },
   Uri: {
     joinPath: (uri, ...parts) => ({ fsPath: join(uri.fsPath, ...parts) }),
     parse: (uri) => ({ scheme: "file", fsPath: fileURLToPath(uri) }),
   },
   commands: {
-    registerCommand() {},
+    registerCommand(name, handler) {
+      if (name === "thesia.show") show = handler;
+    },
+    async executeCommand(...args) {
+      commands.push(args);
+    },
   },
   window: {
     createOutputChannel: () => ({ appendLine() {} }),
-    createWebviewPanel: () => panel,
+    tabGroups: {
+      all: [
+        { isActive: true, viewColumn: 1, tabs: [{ label: "source.ts" }] },
+        {
+          isActive: false,
+          viewColumn: 2,
+          tabs: [{ label: "other.ts" }, { label: panel.title, input: new TabInputWebview() }],
+        },
+      ],
+      onDidChangeTabs() {},
+    },
+    async showQuickPick(items) {
+      assert.equal(items.length, 1);
+      assert.equal(items[0].label, panel.title);
+      assert.match(items[0].description, /offline\.wav/);
+      return items[0];
+    },
+    createWebviewPanel: () => assert.fail("Restoration must reuse the existing editor"),
+    registerWebviewPanelSerializer(type, handler) {
+      assert.equal(type, "thesia.panel");
+      serializer = handler;
+    },
     registerCustomEditorProvider() {},
   },
 };
@@ -79,6 +111,15 @@ try {
     globalState: { get() {} },
   });
 
+  // No focus changes on startup. Only an explicit picker action reveals the
+  // restored background tab, which VS Code has not deserialized yet.
+  assert.deepEqual(commands, []);
+  await show();
+  assert.deepEqual(commands, [
+    ["workbench.action.focusSecondEditorGroup"],
+    ["workbench.action.openEditorAtIndex", 1],
+  ]);
+  await serializer.deserializeWebviewPanel(panel);
   await send({ kind: "ready", colormap: [0, 0, 0, 255, 255, 255, 255, 255] });
   await opening.promise;
   assert.deepEqual(errors, []);

@@ -20,7 +20,7 @@
     "Visualization"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onWebviewPanel:thesia.panel"
   ],
   "contributes": {
     "commands": [

@@ -27,7 +27,21 @@ describe("Installed native VSIX", function () {
   it("renders Explorer imports, recovers from reload and restores the workspace", async function () {
     await checkWindow(VSBrowser.instance.driver, async (driver) => {
       await VSBrowser.instance.setSize(1440, 960);
-      const workbench = new Workbench();
+      // A newly visible webview can take focus while the command palette opens.
+      const runCommand = (command) =>
+        driver.wait(
+          async () => {
+            try {
+              await new Workbench().executeCommand(command);
+              return true;
+            } catch (err) {
+              if (err instanceof error.ElementNotInteractableError) return false;
+              throw err;
+            }
+          },
+          15000,
+          command,
+        );
       const enter = async () => new WebView().switchToFrame(30000);
       const leave = async () => driver.switchTo().defaultContent();
       const fileMenu = async (...names) => {
@@ -166,11 +180,30 @@ describe("Installed native VSIX", function () {
       await enter();
       await waitForTracks(driver, [stereo48]);
       await leave();
-      const oldWindow = await driver.findElement(By.css(".monaco-workbench"));
-      await workbench.executeCommand("Developer: Reload Window");
-      await driver.wait(until.stalenessOf(oldWindow), 30000);
+      await runCommand("View: Move Editor into Right Group");
+      const firstTab = By.css('.editor-group-container.inactive .tab[aria-label^="Thesia 1"]');
+      await driver.wait(until.elementLocated(firstTab), 15000).click();
+      await runCommand("Preferences: Open User Settings (JSON)");
+      const activeSettings = By.css(
+        '.editor-group-container.active .tab.active[aria-label^="settings.json"]',
+      );
+      await driver.wait(until.elementLocated(activeSettings), 15000);
+      const windowStart = () => driver.executeScript(() => performance.timeOrigin);
+      const oldWindow = await windowStart();
+      await runCommand("Developer: Reload Window");
+      await driver.wait(async () => (await windowStart()) !== oldWindow, 30000);
       await driver.wait(until.elementLocated(By.css('.tab[aria-label^="Thesia 2"]')), 60000);
-      await new EditorView().openEditor("Thesia 2");
+      await driver.wait(until.elementLocated(activeSettings), 15000);
+      await driver.wait(
+        until.elementLocated(By.css('.editor-group-container.active .tab[aria-label^="Thesia 1"]')),
+        15000,
+      );
+      await driver
+        .findElement(
+          By.css('.editor-group-container:not(.active) .tab.active[aria-label^="Thesia 2"]'),
+        )
+        .click();
+      await runCommand("View: Move Editor into Left Group");
       await enter();
       await waitForTracks(driver, [stereo48]);
       await leave();
@@ -180,7 +213,7 @@ describe("Installed native VSIX", function () {
       await waitForTracks(driver, [stereo48, mono48, mono24]);
       await waitForSelection(1);
       await leave();
-      await new Workbench().executeCommand("Thesia: Show Tab...");
+      await runCommand("Thesia: Show Tab...");
       await selectFirstTab();
       await enter();
       await waitForTracks(driver, [stereo48, mono48, mono24]);
@@ -192,7 +225,7 @@ describe("Installed native VSIX", function () {
       await removeSelection(driver);
       await leave();
       await new EditorView().closeEditor("Thesia 2");
-      await new Workbench().executeCommand("Thesia: New Tab");
+      await runCommand("Thesia: New Tab");
       await enter();
       await driver.wait(until.elementLocated(By.css("#blend input")), 30000);
       await waitForTracks(driver, []);

@@ -80,6 +80,8 @@ async function openPanel(t, execute) {
       },
       window: {
         createOutputChannel: () => ({ appendLine() {} }),
+        tabGroups: { all: [], onDidChangeTabs() {} },
+        registerWebviewPanelSerializer() {},
         createWebviewPanel: () => panel,
         registerCustomEditorProvider(_, handler) {
           provider = handler;

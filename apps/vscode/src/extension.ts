@@ -135,10 +135,7 @@ class ThesiaPanel implements vscode.Disposable {
 
   get description() {
     const names = [...this.#tracks.values()].map((track) => track.name);
-    if (this.#opening && !names.length) {
-      const saved = this.workspace.get<WorkspaceSession>(this.key);
-      return saved?.uris.map((uri) => basename(vscode.Uri.parse(uri).fsPath)).join(", ");
-    }
+    if (this.#opening && !names.length) return;
     return names.join(", ") || "Empty";
   }
 
@@ -650,6 +647,18 @@ class ThesiaPanel implements vscode.Disposable {
   }
 }
 
+const viewType = "thesia.panel";
+const tabKey = (number: number) => (number === 1 ? sessionKey : `${sessionKey}.${number}`);
+const tabNumber = (title: string) => Number(/^Thesia ([1-9]\d*)$/.exec(title)?.[1]);
+
+function panelNumber(tab: vscode.Tab) {
+  const input = tab.input;
+  if (!(input instanceof vscode.TabInputWebview)) return;
+  // Some VS Code versions expose the internal prefix through the Tabs API.
+  if (input.viewType !== viewType && input.viewType !== `mainThreadWebview-${viewType}`) return;
+  return tabNumber(tab.label);
+}
+
 export async function activate(context: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel("Thesia");
   const { globalState, workspaceState } = context;
@@ -658,16 +667,41 @@ export async function activate(context: vscode.ExtensionContext) {
   const tabs = new Map<number, ThesiaPanel>();
   const logError = (error: unknown) => output.appendLine(errorText(error));
 
-  // The first tab keeps the original workspace key. A stored empty list represents
-  // an open, empty tab. Only an explicit close removes the entry.
-  function createTab(uris: vscode.Uri[], number = 1, saved?: WorkspaceSession) {
-    while (tabs.has(number)) number++;
-    const key = number === 1 ? sessionKey : `${sessionKey}.${number}`;
+  // VS Code restores the layout, but only deserializes a panel when it becomes
+  // visible. Include those background tabs in both pickers and reserve their IDs.
+  const pending = new Map<number, vscode.Uri[][]>();
+  const session = (number: number) => workspaceState.get<WorkspaceSession>(tabKey(number));
+
+  function openTabs() {
+    const numbers = new Set([...tabs.keys()].reverse());
+    for (const group of vscode.window.tabGroups.all) {
+      for (const tab of group.tabs) {
+        const number = panelNumber(tab);
+        if (number) numbers.add(number);
+      }
+    }
+    return [...numbers];
+  }
+
+  function createTab(uris: vscode.Uri[]) {
+    const numbers = openTabs();
+    let number = 1;
+    while (numbers.includes(number)) number++;
     const panel = vscode.window.createWebviewPanel(
-      "thesia.panel",
+      viewType,
       `Thesia ${number}`,
       vscode.ViewColumn.Active,
     );
+    return attachPanel(panel, number, uris);
+  }
+
+  function attachPanel(
+    panel: vscode.WebviewPanel,
+    number: number,
+    uris: vscode.Uri[],
+    saved?: WorkspaceSession,
+  ) {
+    const key = tabKey(number);
     const editor = new ThesiaPanel(
       panel,
       context.extensionUri,
@@ -694,10 +728,15 @@ export async function activate(context: vscode.ExtensionContext) {
   }
 
   async function chooseTab(title: string) {
-    const items = [...tabs.values()].reverse().map((editor) => ({
-      label: editor.panel.title,
-      description: editor.description,
-      editor,
+    const items = openTabs().map((number) => ({
+      label: `Thesia ${number}`,
+      description:
+        tabs.get(number)?.description ||
+        session(number)
+          ?.uris.map((uri) => basename(vscode.Uri.parse(uri).fsPath))
+          .join(", ") ||
+        "Empty",
+      number,
     }));
     if (!items.length) {
       void vscode.window.showInformationMessage("No Thesia tabs are open.");
@@ -708,18 +747,51 @@ export async function activate(context: vscode.ExtensionContext) {
       matchOnDescription: true,
       ignoreFocusOut: true,
     });
-    if (item && [...tabs.values()].includes(item.editor)) return item.editor;
+    return item?.number;
+  }
+
+  async function revealTab(number: number, uris?: vscode.Uri[]): Promise<void> {
+    const editor = tabs.get(number);
+    if (editor) {
+      editor.panel.reveal(editor.panel.viewColumn);
+      if (uris) await editor.append(uris);
+      return;
+    }
+
+    // Until deserialization there is no WebviewPanel.reveal handle. Activate
+    // the existing editor in its group and deliver opens once it attaches.
+    const group = vscode.window.tabGroups.all.find((candidate) =>
+      candidate.tabs.some((tab) => panelNumber(tab) === number),
+    );
+    if (!group) return;
+    if (!group.isActive) {
+      const ordinal =
+        ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth"][
+          group.viewColumn - 1
+        ] ?? "Last";
+      await vscode.commands.executeCommand(`workbench.action.focus${ordinal}EditorGroup`);
+      if (tabs.has(number)) return revealTab(number, uris);
+    }
+    const index = group.tabs.findIndex((tab) => panelNumber(tab) === number);
+    if (index < 0) return;
+    if (uris) pending.set(number, [...(pending.get(number) ?? []), uris]);
+    try {
+      await vscode.commands.executeCommand("workbench.action.openEditorAtIndex", index);
+    } catch (error) {
+      pending.delete(number);
+      throw error;
+    }
   }
 
   async function openFiles(uris: vscode.Uri[], choose = false) {
-    if (!tabs.size) return createTab(uris);
-    const recent = [...tabs.values()].reverse();
-    const editor = choose
+    const recent = openTabs();
+    if (!recent.length) return createTab(uris);
+    const number = choose
       ? await chooseTab("Open in Thesia")
-      : (recent.find((tab) => tab.hasFile(uris[0])) ?? recent[0]);
-    if (!editor) return;
-    editor.panel.reveal(editor.panel.viewColumn);
-    await editor.append(uris);
+      : (recent.find(
+          (id) => tabs.get(id)?.hasFile(uris[0]) ?? session(id)?.uris.includes(uris[0].toString()),
+        ) ?? recent[0]);
+    if (number) await revealTab(number, uris);
   }
 
   function selectedFiles(uri: vscode.Uri, selection?: vscode.Uri[]) {
@@ -733,7 +805,26 @@ export async function activate(context: vscode.ExtensionContext) {
         active?.runAction(action);
       }),
     ),
-    vscode.window.registerCustomEditorProvider("thesia.panel", {
+    vscode.window.registerWebviewPanelSerializer(viewType, {
+      async deserializeWebviewPanel(panel) {
+        const number = tabNumber(panel.title);
+        const saved = session(number);
+        // The webview must become visible to send ready and finish opening.
+        void attachPanel(panel, number, [], saved).catch(logError);
+        for (const uris of pending.get(number) ?? [])
+          void tabs.get(number)?.append(uris).catch(logError);
+        pending.delete(number);
+      },
+    }),
+    vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+      for (const tab of closed) {
+        const number = panelNumber(tab);
+        if (!number || tabs.has(number) || openTabs().includes(number)) continue;
+        pending.delete(number);
+        void workspaceState.update(tabKey(number), undefined).then(undefined, logError);
+      }
+    }),
+    vscode.window.registerCustomEditorProvider(viewType, {
       openCustomDocument(uri) {
         return { uri, dispose() {} };
       },
@@ -747,8 +838,8 @@ export async function activate(context: vscode.ExtensionContext) {
     } satisfies vscode.CustomReadonlyEditorProvider),
     vscode.commands.registerCommand("thesia.new", () => createTab([])),
     vscode.commands.registerCommand("thesia.show", async () => {
-      const editor = await chooseTab("Show Thesia Tab");
-      editor?.panel.reveal(editor.panel.viewColumn);
+      const number = await chooseTab("Show Thesia Tab");
+      if (number) await revealTab(number);
     }),
     vscode.commands.registerCommand("thesia.open", (uri, selection) =>
       openFiles(selectedFiles(uri, selection), true),
@@ -766,12 +857,4 @@ export async function activate(context: vscode.ExtensionContext) {
     },
     output,
   );
-
-  // Restore all tabs eagerly so even background tabs are available in both pickers.
-  for (const key of workspaceState.keys()) {
-    const number = key === sessionKey ? 1 : Number(key.match(/^thesia\.session\.([1-9]\d*)$/)?.[1]);
-    if (!Number.isSafeInteger(number) || number < 1) continue;
-    const saved = workspaceState.get<WorkspaceSession>(key);
-    if (saved) void createTab([], number, saved).catch(logError);
-  }
 }
