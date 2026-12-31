@@ -4,12 +4,39 @@
 @use "../../styles/variables/colors";
 @use "../../styles/variables/typography";
 
-.PlayerControl {
+.TopBar {
+  position: relative;
+  padding-inline: 56px;
   background-color: colors.$bg-primary;
-  height: box-sizes.$player-control-height;
+  height: box-sizes.$top-bar-height;
   margin: box-sizes.$component-gap * 0.5;
   align-items: center;
   justify-content: center;
+}
+
+.controlsToggle {
+  position: absolute;
+  left: box-sizes.$component-gap * 3;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  border-radius: 4px;
+  color: colors.$button-white;
+  background-color: colors.$button-primary;
+
+  &:hover {
+    background-color: colors.$button-primary-hover;
+  }
+
+  &[aria-expanded="true"] {
+    background-color: colors.$button-selected;
+  }
+
+  &:focus-visible {
+    outline: 2px solid colors.$button-white;
+    outline-offset: 2px;
+  }
 }
 
 .positionInput {
@@ -35,6 +62,11 @@
   }
 }
 
+.volume {
+  display: flex;
+  align-items: center;
+}
+
 .volumeIcon {
   margin-left: box-sizes.$component-gap;
   margin-right: box-sizes.$component-gap * 0.5;
@@ -57,13 +89,18 @@
   }
 }
 
-@media (max-width: 490px) {
-  .PlayerControl {
+@media (max-width: 576px) {
+  .TopBar {
+    padding-inline: 48px 8px;
     flex-wrap: wrap;
     height: auto;
     flex-shrink: 0;
     row-gap: box-sizes.$component-gap;
     padding-bottom: box-sizes.$component-gap;
+  }
+
+  .controlsToggle {
+    left: box-sizes.$component-gap;
   }
 
   .playerButton {

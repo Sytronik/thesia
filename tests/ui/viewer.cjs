@@ -113,6 +113,29 @@ async function renderedPlot(driver) {
   );
 }
 
+async function exerciseControlPanel(driver) {
+  const toggle = await element(driver, 'button[aria-controls="control-panel"]');
+  const panel = await element(driver, "#control-panel");
+  const viewer = await element(driver, "[class*='mainViewerWrapper']");
+  const before = await viewer.getRect();
+  await toggle.click();
+  await driver.wait(until.elementIsNotVisible(panel), 5000);
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  const expanded = await viewer.getRect();
+  assert.ok(expanded.width > before.width || expanded.height > before.height);
+  await toggle.click();
+  await driver.wait(until.elementIsVisible(panel), 5000);
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  await driver.wait(
+    async () => {
+      const restored = await viewer.getRect();
+      return restored.width === before.width && restored.height === before.height;
+    },
+    5000,
+    "Expected the viewer to return to its original size",
+  );
+}
+
 async function exerciseTimeline(driver) {
   const ruler = await element(driver, "canvas.AxisCanvas[class*='timeRuler']");
   const fit = () => driver.actions().keyDown(Key.ALT).click(ruler).keyUp(Key.ALT).perform();
@@ -188,6 +211,7 @@ async function exercise(driver, resize, playAudio = true) {
   );
   await save(driver, "loaded");
 
+  await exerciseControlPanel(driver);
   await exerciseTimeline(driver);
   const amp = await element(driver, "canvas.AxisCanvas[class*='ampAxis']");
   await driver.actions().doubleClick(amp).perform();

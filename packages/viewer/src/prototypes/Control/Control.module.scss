@@ -9,8 +9,6 @@
 .Control {
   display: flex;
   flex-direction: column;
-  width: box-sizes.$track-control-width;
-  margin: box-sizes.$component-gap * 0.5;
 
   background-color: var(--thesia-control-background, #{colors.$bg-primary});
   color: var(--thesia-control-foreground, inherit);

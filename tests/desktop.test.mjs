@@ -266,7 +266,7 @@ test("startup is consumed once, delayed listeners detach and only drops filter a
       "@thesia/viewer/styles/App.scss": {},
       "@thesia/viewer/prototypes/MainViewer/MainViewer": {},
       "@thesia/viewer/prototypes/Control/Control": {},
-      "@thesia/viewer/prototypes/NavigationBar/NavigationBar": {},
+      "@thesia/viewer/prototypes/ViewerLayout/ViewerLayout": {},
     },
     window,
   );

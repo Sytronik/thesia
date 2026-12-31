@@ -5,7 +5,8 @@
 @use "../../styles/variables/layout";
 
 .mainViewerWrapper {
-  width: calc(100% - #{box-sizes.$track-control-width} - #{box-sizes.$component-gap});
+  flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 

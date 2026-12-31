@@ -8,12 +8,14 @@ import { MIN_VOLUME_dB } from "../constants/tracks";
 import playIcon from "./play.svg";
 import pauseIcon from "./pause.svg";
 import volumeIcon from "./volume.svg";
-import styles from "./NavigationBar.module.scss";
+import styles from "./TopBar.module.scss";
 import rewindBackIcon from "./rewind-back.svg";
 import rewindForwardIcon from "./rewind-forward.svg";
 import skipToBeginningIcon from "./skip-to-beginning.svg";
 
-type NavigationBarProps = {
+export type TopBarProps = {
+  controlsVisible: boolean;
+  onToggleControls: () => void;
   player: {
     selectSecRef: React.RefObject<number>;
     setSelectSec: (sec: number) => void;
@@ -32,7 +34,9 @@ type NavigationBarProps = {
   onVolumeChange: (volume_dB: number) => void;
 };
 
-export default function NavigationBar({
+export default function TopBar({
+  controlsVisible,
+  onToggleControls,
   player,
   isTrackEmpty,
   jumpSec,
@@ -40,7 +44,7 @@ export default function NavigationBar({
   canPlay = !isTrackEmpty,
   initialVolume_dB = 0,
   onVolumeChange,
-}: NavigationBarProps) {
+}: TopBarProps) {
   const prevPosSecRef = useRef<number>(NaN);
   const posInputElem = useRef<FloatingUserInputElement | null>(null);
 
@@ -78,8 +82,30 @@ export default function NavigationBar({
     [isTrackEmpty],
   );
 
+  const toggleLabel = controlsVisible ? "Hide controls" : "Show controls";
   return (
-    <div className={`flex-container-row ${styles.PlayerControl}`}>
+    <div className={`flex-container-row ${styles.TopBar}`}>
+      <button
+        type="button"
+        className={styles.controlsToggle}
+        aria-label={toggleLabel}
+        title={toggleLabel}
+        aria-controls="control-panel"
+        aria-expanded={controlsVisible}
+        onClick={onToggleControls}
+      >
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+          <path
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            d="M2 3h12M2 8h12M2 13h12"
+          />
+          <circle cx="6" cy="3" r="2" />
+          <circle cx="10" cy="8" r="2" />
+          <circle cx="5" cy="13" r="2" />
+        </svg>
+      </button>
       <FloatingUserInput
         ref={posInputElem}
         className={styles.positionInput}
@@ -117,19 +143,21 @@ export default function NavigationBar({
           <img src={rewindForwardIcon} alt="rewind forward icon" />
         </button>
       </div>
-      <img src={volumeIcon} alt="volume icon" className={styles.volumeIcon} />
-      <FloatRangeInput
-        id="volumeRangeInput"
-        className={styles.volumeRangeInput}
-        unit="dB"
-        min={MIN_VOLUME_dB}
-        max={0}
-        step={0.1}
-        precision={1}
-        initialValue={initialVolume_dB}
-        doubleClickValue={0.0}
-        onChangeValue={onVolumeChange}
-      />
+      <div className={styles.volume}>
+        <img src={volumeIcon} alt="volume icon" className={styles.volumeIcon} />
+        <FloatRangeInput
+          id="volumeRangeInput"
+          className={styles.volumeRangeInput}
+          unit="dB"
+          min={MIN_VOLUME_dB}
+          max={0}
+          step={0.1}
+          precision={1}
+          initialValue={initialVolume_dB}
+          doubleClickValue={0.0}
+          onChangeValue={onVolumeChange}
+        />
+      </div>
     </div>
   );
 }

@@ -17,7 +17,7 @@ import Control from "@thesia/viewer/prototypes/Control/Control";
 import MainViewer from "@thesia/viewer/prototypes/MainViewer/MainViewer";
 import { desktopBindings } from "./api/viewer-bindings";
 import { isApple } from "./utils/osSpecifics";
-import NavigationBar from "@thesia/viewer/prototypes/NavigationBar/NavigationBar";
+import ViewerLayout from "@thesia/viewer/prototypes/ViewerLayout/ViewerLayout";
 import { BackendConstantsContext } from "./contexts";
 import { SUPPORTED_TYPES } from "@thesia/viewer/prototypes/constants/tracks";
 import useTracks from "./hooks/useTracks";
@@ -181,29 +181,30 @@ export default function App({ userSettings }: AppProps) {
   return (
     <div id="App" className="App">
       <DndProvider backend={TouchBackend} options={{ enableMouseEvents: true }}>
-        <NavigationBar
+        <ViewerLayout
           player={player}
           isTrackEmpty={trackIds.length === 0}
           jumpSec={PLAY_JUMP_SEC}
           onVolumeChange={BackendAPI.setVolumedB}
-        />
-        <div className="flex-container-row flex-item-auto">
+          controls={
+            <Control
+              key={controlRevision}
+              flushBlend={flushBlend}
+              specSetting={specSetting}
+              setSpecSetting={setSpecSetting}
+              blend={blend}
+              setBlend={setBlend}
+              dBRange={dBRange}
+              setdBRange={setdBRange}
+              commonGuardClipping={commonGuardClipping}
+              setCommonGuardClipping={setCommonGuardClipping}
+              commonNormalize={commonNormalize}
+              setCommonNormalize={setCommonNormalize}
+              isLoading={isLoading}
+            />
+          }
+        >
           {settingsError && <div role="alert">{settingsError}</div>}
-          <Control
-            key={controlRevision}
-            flushBlend={flushBlend}
-            specSetting={specSetting}
-            setSpecSetting={setSpecSetting}
-            blend={blend}
-            setBlend={setBlend}
-            dBRange={dBRange}
-            setdBRange={setdBRange}
-            commonGuardClipping={commonGuardClipping}
-            setCommonGuardClipping={setCommonGuardClipping}
-            commonNormalize={commonNormalize}
-            setCommonNormalize={setCommonNormalize}
-            isLoading={isLoading}
-          />
           <DevicePixelRatioProvider>
             <MainViewer
               {...desktopBindings}
@@ -236,7 +237,7 @@ export default function App({ userSettings }: AppProps) {
               selectAllTracks={selectAllTracks}
             />
           </DevicePixelRatioProvider>
-        </div>
+        </ViewerLayout>
       </DndProvider>
     </div>
   );

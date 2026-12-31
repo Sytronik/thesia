@@ -61,12 +61,8 @@ body {
 // A split editor can be narrower than the desktop window's minimum width.
 @media (max-width: 700px) {
   .viewer-layout {
+    --control-panel-size: min(22vh, 156px);
     flex-direction: column;
-
-    > :first-child {
-      width: auto;
-      height: min(22vh, 156px);
-    }
 
     > :last-child {
       width: 100%;

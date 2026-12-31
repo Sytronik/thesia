@@ -938,7 +938,7 @@ function MainViewer(props: MainViewerProps) {
     return channelsByTrack.get(overviewTrackId) || [];
   }, [overviewTrackId, channelsByTrack]);
   return (
-    <div className={`flex-container-column flex-item-auto ${styles.mainViewerWrapper}`}>
+    <div className={`flex-container-column ${styles.mainViewerWrapper}`}>
       {trackIds.length && maxTrackSec > 0 ? (
         <Overview
           metadata={metadata}

@@ -13,7 +13,7 @@ import useSelectedTracks from "@thesia/viewer/hooks/useSelectedTracks";
 import { useOverlayScrollbars } from "@thesia/viewer/hooks/useOverlayScrollbars";
 import usePlaybackHotkeys from "@thesia/viewer/hooks/usePlaybackHotkeys";
 import Viewer, { type ViewerActions } from "@thesia/viewer/prototypes/MainViewer/MainViewer";
-import NavigationBar from "@thesia/viewer/prototypes/NavigationBar/NavigationBar";
+import ViewerLayout from "@thesia/viewer/prototypes/ViewerLayout/ViewerLayout";
 import type { ViewerAction } from "@thesia/vscode-protocol";
 import usePlayer from "./usePlayer";
 import type { ReadPlaybackChunk } from "./playback";
@@ -277,7 +277,7 @@ export default function MainViewer({
 
   return (
     <DndProvider backend={TouchBackend} options={{ enableMouseEvents: true }}>
-      <NavigationBar
+      <ViewerLayout
         player={player}
         jumpSec={jumpSec}
         canPlay={!!playbackTrack}
@@ -285,9 +285,8 @@ export default function MainViewer({
         onVolumeChange={player.setVolume_dB}
         cursorSec={cursorSec}
         isTrackEmpty={!tracks.length}
-      />
-      <div className="flex-container-row flex-item-auto viewer-layout">
-        {children}
+        controls={children}
+      >
         <DevicePixelRatioContext.Provider value={dpr}>
           <Viewer
             isApple={isApple}
@@ -325,7 +324,7 @@ export default function MainViewer({
             reloadErrors={reloadErrors}
           />
         </DevicePixelRatioContext.Provider>
-      </div>
+      </ViewerLayout>
     </DndProvider>
   );
 }
