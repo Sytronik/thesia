@@ -209,6 +209,11 @@ describe("Installed native VSIX", function () {
       await driver.wait(async () => (await windowStart()) !== oldWindow, 30000);
       await driver.wait(until.elementLocated(leftGroup), 60000);
       await driver.wait(until.elementLocated(secondTab), 60000).click();
+      // The tab appears before its restored webview takes focus, which can
+      // dismiss the command palette while ExTester selects the move command.
+      await enter();
+      await waitForTracks(driver, [stereo48]);
+      await leave();
       await runCommand("View: Move Editor into Left Group");
       await enter();
       await waitForTracks(driver, [stereo48]);
