@@ -44,8 +44,7 @@ describe("Installed native VSIX", function () {
         );
       const enter = async () => new WebView().switchToFrame(30000);
       const leave = async () => driver.switchTo().defaultContent();
-      const fileMenu = async (...names) => {
-        await leave();
+      const openExplorerMenu = async (names) => {
         const explorer = await new ActivityBar().getViewControl("Explorer");
         const section = await (
           await explorer.openView()
@@ -61,16 +60,20 @@ describe("Installed native VSIX", function () {
             (await item.getAttribute("aria-level")) === String(names.length) &&
             (await item.getLabel()) === names.at(-1)
           ) {
-            // VS Code can dismiss the first context menu while the workbench starts.
-            try {
-              return await item.openContextMenu();
-            } catch (err) {
-              if (err.name !== "TimeoutError") throw err;
-              return item.openContextMenu();
-            }
+            return item.openContextMenu();
           }
         }
         throw Error("Missing Explorer entry " + names.join("/"));
+      };
+      const fileMenu = async (...names) => {
+        await leave();
+        try {
+          return await openExplorerMenu(names);
+        } catch (err) {
+          // VS Code can dismiss the menu or replace the Explorer row. Look it up again.
+          if (err.name !== "TimeoutError" && err.name !== "StaleElementReferenceError") throw err;
+          return openExplorerMenu(names);
+        }
       };
       const selectFirstTab = async () => {
         const item = await driver.wait(
