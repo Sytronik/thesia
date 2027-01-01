@@ -17,12 +17,7 @@ use player::PlayerCommand;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags, WindowExt};
 use thesia_core::*;
 
-#[cfg(all(
-    any(windows, unix),
-    target_arch = "x86_64",
-    not(target_env = "musl"),
-    not(debug_assertions)
-))]
+#[cfg(all(any(windows, unix), target_arch = "x86_64", not(target_env = "musl")))]
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
