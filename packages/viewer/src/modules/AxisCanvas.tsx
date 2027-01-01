@@ -21,7 +21,7 @@ const { LINE_WIDTH, TICK_COLOR, LABEL_COLOR, LABEL_FONT } = AXIS_STYLE;
 
 const TOOLTIP_DELAY_MS = 500;
 const TOOLTIP_HIDE_DELAY_MS = 500;
-const TOOLTIP_X_OFFSET_FOR_VERTICAL = 29;
+const RIGHT_TOOLTIP_X_OFFSET_FOR_VERTICAL = -19;
 const TOOLTIP_Y_OFFSET_FOR_HORIZONTAL = 4;
 const TOOLTIP_VIEWPORT_MARGIN = 4;
 
@@ -106,13 +106,13 @@ const AxisCanvas = forwardRef(
         top =
           preferredTop + tooltipHeight + TOOLTIP_VIEWPORT_MARGIN <= window.innerHeight
             ? preferredTop
-            : clientY - tooltipHeight - TOOLTIP_Y_OFFSET_FOR_HORIZONTAL;
+            : clientY - tooltipHeight - height - TOOLTIP_Y_OFFSET_FOR_HORIZONTAL;
       } else {
-        const preferredLeft = clientX + TOOLTIP_X_OFFSET_FOR_VERTICAL;
+        const preferredLeft = clientX + width + RIGHT_TOOLTIP_X_OFFSET_FOR_VERTICAL;
         left =
           preferredLeft + tooltipWidth + TOOLTIP_VIEWPORT_MARGIN <= window.innerWidth
             ? preferredLeft
-            : clientX - tooltipWidth / 2 - TOOLTIP_X_OFFSET_FOR_VERTICAL;
+            : clientX - tooltipWidth;
         top = clientY - tooltipHeight / 2;
       }
       return {
