@@ -6,20 +6,12 @@ import BackendAPI, { WasmAPI } from "./api";
 import { COLORMAP_RGBA8 } from "@thesia/viewer/prototypes/constants/colors";
 import App from "./App";
 import { BackendConstantsProvider } from "./context-providers";
-import { isWindows } from "./utils/osSpecifics";
 
 // Initialize WASM module
 try {
   await WasmAPI.initWasm();
 } catch (error) {
   console.error("Error occurred during WASM module initialization:", error);
-}
-
-// Add platform class to body for platform-specific styling
-if (isWindows()) {
-  document.body.classList.add("platform-windows");
-} else {
-  document.body.classList.add("platform-non-windows");
 }
 
 const container = document.getElementById("root") as HTMLElement;
