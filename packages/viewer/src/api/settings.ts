@@ -4,6 +4,8 @@ import type { UserSettings, UserSettingsPatch } from "./host";
 // just those fields so a panel cannot overwrite another panel's preferences.
 export function settingsDiff(before: UserSettings, after: UserSettings): UserSettingsPatch {
   const patch: UserSettingsPatch = {};
+  if (before.controlsVisible !== after.controlsVisible)
+    patch.controlsVisible = after.controlsVisible;
   if (before.blend !== after.blend) patch.blend = after.blend;
   if (before.dBRange !== after.dBRange) patch.dBRange = after.dBRange;
   if (before.commonGuardClipping !== after.commonGuardClipping)

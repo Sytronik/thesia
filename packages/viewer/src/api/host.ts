@@ -104,6 +104,7 @@ export type NormalizeTarget =
 export interface UserSettings {
   specSetting: SpecSetting;
   blend: number;
+  controlsVisible: boolean;
   dBRange: number;
   commonGuardClipping: GuardClippingMode;
   commonNormalize: NormalizeTarget;

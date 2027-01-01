@@ -10,6 +10,7 @@ export const defaultUserSettings: UserSettings = {
   specSetting: { winMillisec: 40, tOverlap: 4, fOverlap: 1, freqScale: "Mel" },
   dBRange: 100,
   blend: 0.5,
+  controlsVisible: true,
   commonNormalize: { type: "Off" },
   commonGuardClipping: "ReduceGlobalLevel",
 };
@@ -19,6 +20,7 @@ export function mergeUserSettings(current: UserSettings, patch: UserSettingsPatc
     specSetting: { ...current.specSetting, ...patch.specSetting },
     dBRange: patch.dBRange ?? current.dBRange,
     blend: patch.blend ?? current.blend,
+    controlsVisible: patch.controlsVisible ?? current.controlsVisible ?? true,
     commonNormalize: patch.commonNormalize ?? current.commonNormalize,
     commonGuardClipping: patch.commonGuardClipping ?? current.commonGuardClipping,
   };
@@ -65,6 +67,8 @@ export function globalUserSettings(store: Memento) {
 }
 
 export function validateUserSettings(config: UserSettings) {
+  if (typeof config.controlsVisible !== "boolean")
+    throw new Error("Invalid control panel visibility.");
   if (!Number.isFinite(config.blend) || config.blend < 0 || config.blend > 1) {
     throw new Error("Blend must be between 0 and 1.");
   }

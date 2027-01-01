@@ -115,12 +115,12 @@ function useTracks(userSettings: UserSettings) {
   });
 
   const update = useEvent(async (patch: UserSettingsPatch) => {
-    const loading = patch.blend === undefined;
+    const loading = patch.blend === undefined && patch.controlsVisible === undefined;
     if (loading) setPending((n) => n + 1);
     try {
       const { analysisBounds, ...effective } = await desktopViewerHost.updateUserSettings(patch);
-      const { blend, ...analysis } = settingsDiff(latest.current, effective);
-      if (blend !== undefined || Object.keys(analysis).length) {
+      const { blend, controlsVisible, ...analysis } = settingsDiff(latest.current, effective);
+      if (controlsVisible !== undefined || blend !== undefined || Object.keys(analysis).length) {
         latest.current = effective;
         setSettings(effective);
       }
@@ -167,6 +167,7 @@ function useTracks(userSettings: UserSettings) {
     showHiddenTracks,
     ignoreError,
     setSpecSetting: useEvent((specSetting: Partial<SpecSetting>) => update({ specSetting })),
+    setControlsVisible: useEvent((controlsVisible: boolean) => update({ controlsVisible })),
     setBlend: useEvent((blend: number) => update({ blend })),
     setdBRange: useEvent((dBRange: number) => update({ dBRange })),
     setCommonNormalize: useEvent((commonNormalize: NormalizeTarget) => update({ commonNormalize })),

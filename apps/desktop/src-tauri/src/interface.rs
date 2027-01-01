@@ -61,12 +61,16 @@ pub struct UserSettingsPatch {
     #[serde(flatten)]
     pub analysis: AnalysisPatch,
     pub blend: Option<f64>,
+    #[serde(rename = "controlsVisible")]
+    pub controls_visible: Option<bool>,
 }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserSettings {
     #[serde(flatten)]
     pub analysis: AnalysisSettings,
     pub blend: f64,
+    #[serde(rename = "controlsVisible")]
+    pub controls_visible: bool,
 }
 
 #[derive(Serialize, Deserialize)]

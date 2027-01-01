@@ -27,6 +27,7 @@ export type DropTarget = {
 
 type Props = {
   snapshot: ViewerSnapshot;
+  onToggleControls: () => void;
   initialPosition: TimelinePosition;
   selectionRequest?: { selectTrack: number };
   onPosition: (patch: Partial<TimelinePosition>) => void;
@@ -49,6 +50,7 @@ const bigJumpSec = 5;
 export default function MainViewer({
   snapshot: { tracks, userSettings, busy, analysisBounds, analysisRevision, reloadErrors },
   initialPosition,
+  onToggleControls,
   selectionRequest,
   onPosition,
   dropTargetRef,
@@ -278,6 +280,8 @@ export default function MainViewer({
   return (
     <DndProvider backend={TouchBackend} options={{ enableMouseEvents: true }}>
       <ViewerLayout
+        controlsVisible={userSettings.controlsVisible}
+        onToggleControls={onToggleControls}
         player={player}
         jumpSec={jumpSec}
         canPlay={!!playbackTrack}

@@ -511,7 +511,7 @@ test("nine incremental imports and a five-track removal send deltas and save onc
   assert.equal(snapshot().tracks.length, 5);
 });
 
-test("open tabs keep their blend while new tabs inherit merged window settings", async (t) => {
+test("open tabs keep their display preferences while new tabs inherit merged window settings", async (t) => {
   const values = new Map();
   const globalState = {
     get: (key) => values.get(key),
@@ -520,13 +520,19 @@ test("open tabs keep their blend while new tabs inherit merged window settings",
   const a = await openPanel(t, () => track, globalState);
   const b = await openPanel(t, () => track, globalState);
   b.hide();
-  await a.send({ kind: "updateUserSettings", blend: 0 });
+  await a.send({ kind: "updateUserSettings", blend: 0, controlsVisible: false });
+  assert.equal(a.snapshot().userSettings.controlsVisible, false);
   b.show();
+  assert.equal(b.snapshot().userSettings.controlsVisible, true);
   assert.equal(b.snapshot().userSettings.blend, defaultUserSettings.blend);
   await b.send({ kind: "updateUserSettings", dBRange: 80 });
   const c = await openPanel(t, () => track, globalState);
+  assert.equal(c.snapshot().userSettings.controlsVisible, false);
   assert.equal(c.snapshot().userSettings.blend, 0);
   assert.equal(c.snapshot().userSettings.dBRange, 80);
+  await c.send({ kind: "updateUserSettings", controlsVisible: true });
+  const reopened = await openPanel(t, () => track, globalState);
+  assert.equal(reopened.snapshot().userSettings.controlsVisible, true);
 });
 
 test("a panel retries failed preferences only when explicitly requested", async (t) => {

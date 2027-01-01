@@ -45,6 +45,8 @@ export default function App({ userSettings }: AppProps) {
     maxTrackHz,
     specSetting,
     blend: effectiveBlend,
+    controlsVisible,
+    setControlsVisible,
     settingsError,
     controlRevision,
     dBRange,
@@ -182,6 +184,8 @@ export default function App({ userSettings }: AppProps) {
     <div id="App" className="App">
       <DndProvider backend={TouchBackend} options={{ enableMouseEvents: true }}>
         <ViewerLayout
+          controlsVisible={controlsVisible}
+          onToggleControls={() => setControlsVisible(!controlsVisible)}
           player={player}
           isTrackEmpty={trackIds.length === 0}
           jumpSec={PLAY_JUMP_SEC}

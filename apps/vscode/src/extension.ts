@@ -441,14 +441,15 @@ class ThesiaPanel implements vscode.Disposable {
   }
 
   async #applySettings(config: typeof defaultUserSettings) {
-    const { blend, ...analysis } = settingsDiff(this.#userSettings, config);
-    if (!Object.keys(analysis).length) return blend === undefined ? this.#userSettings : config;
+    const { blend, controlsVisible, ...analysis } = settingsDiff(this.#userSettings, config);
+    if (!Object.keys(analysis).length)
+      return blend === undefined && controlsVisible === undefined ? this.#userSettings : config;
     const { settings: effective, analysisBounds } = await this.#execute({
       kind: "updateUserSettings",
       ...analysis,
     });
     this.#bounds = analysisBounds;
-    return { ...effective, blend: config.blend };
+    return { ...effective, blend: config.blend, controlsVisible: config.controlsVisible };
   }
 
   async #configure(request: Extract<Request, { kind: "updateUserSettings" }>, client: string) {

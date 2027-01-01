@@ -130,13 +130,14 @@ mod tests {
         let settings = decode(vec![
             ("dBRange".into(), json!(80.0)),
             ("blend".into(), json!(0.0)),
+            ("controlsVisible".into(), json!(false)),
             ("obsolete".into(), json!(42)),
         ])
         .unwrap();
         assert_eq!(
             json!(settings),
             json!({
-                "dBRange": 80.0, "blend": 0.0, "specSetting": null,
+                "dBRange": 80.0, "blend": 0.0, "controlsVisible": false, "specSetting": null,
                 "commonNormalize": null, "commonGuardClipping": null
             })
         );

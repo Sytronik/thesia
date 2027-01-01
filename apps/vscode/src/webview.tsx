@@ -370,6 +370,9 @@ export function Webview() {
         <TileHostContext.Provider value={host}>
           <MainViewer
             snapshot={{ ...snapshot, userSettings: { ...snapshot.userSettings, blend } }}
+            onToggleControls={() =>
+              update({ controlsVisible: !snapshot.userSettings.controlsVisible })
+            }
             initialPosition={initialPosition}
             selectionRequest={selectionRequest}
             dropTargetRef={dropTargetRef}

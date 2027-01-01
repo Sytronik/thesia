@@ -44,6 +44,7 @@ fn init(app: AppHandle, colormap_rgba: Vec<u8>) -> tauri::Result<ConstsAndUserSe
         &UserSettings {
             analysis: SESSION.analysis_settings(),
             blend: 0.5,
+            controls_visible: true,
         },
         patch,
     )?;
@@ -73,6 +74,7 @@ fn merged_settings(
     }
     Ok(UserSettings {
         blend,
+        controls_visible: patch.controls_visible.unwrap_or(current.controls_visible),
         analysis: current
             .analysis
             .merged(patch.analysis)
@@ -93,9 +95,11 @@ async fn update_user_settings(
     patch: UserSettingsPatch,
 ) -> tauri::Result<SettingsResult> {
     spawn_write_lock_task(move || {
+        let saved = settings::read(&app)?;
         let current = UserSettings {
             analysis: SESSION.analysis_settings(),
-            blend: settings::read(&app)?.blend.unwrap_or(0.5),
+            blend: saved.blend.unwrap_or(0.5),
+            controls_visible: saved.controls_visible.unwrap_or(true),
         };
         let settings = merged_settings(&current, patch)?;
         if current != settings {
