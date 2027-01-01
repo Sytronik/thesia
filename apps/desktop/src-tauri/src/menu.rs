@@ -7,7 +7,9 @@ pub use dispatch::handle_menu_event;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::anyhow;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+#[cfg(target_os = "macos")]
+use tauri::menu::PredefinedMenuItem;
+use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::{AppHandle, Manager, Runtime, Wry};
 
 pub mod ids {
