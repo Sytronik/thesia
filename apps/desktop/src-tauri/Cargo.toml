@@ -34,7 +34,6 @@ rubato = "5.1.1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { version = "2", features = ["protocol-asset"] }
-tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
@@ -45,6 +44,7 @@ thesia-core = { path = "../../../crates/core", features = ["system-blas"] }
 tokio = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
