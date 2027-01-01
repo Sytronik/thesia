@@ -45,33 +45,30 @@ function Overview(props: OverviewProps) {
   const devicePixelRatio = useContext(DevicePixelRatioContext);
   const lensElem = useRef<HTMLCanvasElement>(null);
 
-  const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const lensCtxRef = useRef<CanvasRenderingContext2D | null>(null);
-
-  const calcPxPerSec = useCallback(() => {
-    const width = lensElem.current?.clientWidth ?? 0;
-    return width / Math.max(maxTrackSec, 1e-8);
-  }, [maxTrackSec]);
 
   const drawLens = useCallback(() => {
     const ctx = lensCtxRef.current;
     if (!lensElem.current || !ctx) return;
-    const { clientWidth: width, clientHeight: height } = lensElem.current;
-    const pxPerSec = calcPxPerSec();
-    const lensEndSec = (startSec + lensDurationSec) * pxPerSec;
-    ctx.clearRect(0, 0, width, height);
-    if (startSec > 0) ctx.fillRect(0, 0, startSec * pxPerSec, height);
+    // The canvas extends one stroke beyond the waveform on every side.
+    const width = lensElem.current.clientWidth - 2 * LINE_WIDTH;
+    const height = lensElem.current.clientHeight - 2 * LINE_WIDTH;
+    const pxPerSec = width / Math.max(maxTrackSec, 1e-8);
+    const left = startSec * pxPerSec;
+    const right = Math.min(width, (startSec + lensDurationSec) * pxPerSec);
+    ctx.clearRect(-LINE_WIDTH, -LINE_WIDTH, width + 2 * LINE_WIDTH, height + 2 * LINE_WIDTH);
+    ctx.fillRect(0, 0, left, height);
+    ctx.fillRect(right, 0, width - right, height);
     ctx.beginPath();
     ctx.roundRect(
-      startSec * pxPerSec + LINE_WIDTH / 2,
+      left - LINE_WIDTH / 2,
+      -LINE_WIDTH / 2,
+      right - left + LINE_WIDTH,
+      height + LINE_WIDTH,
       LINE_WIDTH / 2,
-      lensDurationSec * pxPerSec - LINE_WIDTH,
-      height - LINE_WIDTH,
-      2,
     );
     ctx.stroke();
-    if (width > lensEndSec) ctx.fillRect(lensEndSec, 0, width - lensEndSec, height);
-  }, [calcPxPerSec, lensDurationSec, startSec]);
+  }, [maxTrackSec, lensDurationSec, startSec]);
 
   const drawLensRef = useRef(drawLens);
   useEffect(() => {
@@ -95,6 +92,7 @@ function Overview(props: OverviewProps) {
     lensCtxRef.current = lensCtx;
     if (!lensCtx) return;
     lensCtx.scale(devicePixelRatio, devicePixelRatio);
+    lensCtx.translate(LINE_WIDTH, LINE_WIDTH);
     lensCtx.lineWidth = LINE_WIDTH;
     lensCtx.fillStyle = OUT_LENS_FILL_STYLE;
     lensCtx.strokeStyle = LENS_STROKE_STYLE;
@@ -102,10 +100,10 @@ function Overview(props: OverviewProps) {
   });
 
   useEffect(() => {
-    resizeObserverRef.current?.disconnect();
-    resizeObserverRef.current = new ResizeObserver(resizeObserverCallback);
-    if (lensElem.current) resizeObserverRef.current.observe(lensElem.current);
-  }, [resizeObserverCallback]);
+    const observer = new ResizeObserver(resizeObserverCallback);
+    if (lensElem.current) observer.observe(lensElem.current);
+    return () => observer.disconnect();
+  }, [resizeObserverCallback, devicePixelRatio]);
 
   const calcSecFromX = useEvent((cursorX: number, rect: DOMRect) => {
     const ratioX = cursorX / rect.width;
@@ -158,8 +156,8 @@ function Overview(props: OverviewProps) {
     [resizeLensLeft, resizeLensRight, getInfoForResize, infoForInOutLens],
   );
 
-  const determineCursorStates = useEvent((cursorX: number) => {
-    const pxPerSec = calcPxPerSec();
+  const determineCursorStates = useEvent((cursorX: number, rect: DOMRect) => {
+    const pxPerSec = rect.width / Math.max(maxTrackSec, 1e-8);
     const lensStartX = Math.round(startSec * pxPerSec);
     const lensEndX = Math.round((startSec + lensDurationSec) * pxPerSec);
     if (lensStartX - THICKNESS <= cursorX && cursorX <= lensStartX + THICKNESS) {
@@ -204,7 +202,12 @@ function Overview(props: OverviewProps) {
         <canvas
           className={styles.OverviewLens}
           ref={lensElem}
-          style={{ display: trackId !== null ? "block" : "none" }}
+          style={{
+            display: trackId !== null ? "block" : "none",
+            inset: -LINE_WIDTH,
+            width: `calc(100% + ${2 * LINE_WIDTH}px)`,
+            height: `calc(100% + ${2 * LINE_WIDTH}px)`,
+          }}
           onClick={(e) => {
             if (e.altKey && e.button === 0) {
               resetLens();
