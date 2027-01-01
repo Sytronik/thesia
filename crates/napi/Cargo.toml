@@ -1,16 +1,16 @@
 [package]
-name = "thesia-napi"
 edition.workspace = true
-version.workspace = true
 license.workspace = true
+name = "thesia-napi"
+version.workspace = true
 
 [lib]
 crate-type = ["cdylib"]
-test = false
 doctest = false
+test = false
 
 [features]
-linux-static-blas = ["thesia-core/blas", "dep:openblas-src"]
+linux-static-blas = ["dep:openblas-src", "thesia-core/blas"]
 
 [dependencies]
 mimalloc = { workspace = true }
@@ -24,7 +24,11 @@ thesia-core = { path = "../core" }
 napi-build = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-openblas-src = { version = "0.10.16", default-features = false, features = ["cblas", "static", "rustls"], optional = true }
+openblas-src = { version = "0.10.16", default-features = false, features = [
+    "cblas",
+    "rustls",
+    "static",
+], optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 thesia-core = { path = "../core", features = ["system-blas"] }
