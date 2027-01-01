@@ -27,6 +27,7 @@ version = "0.1.0"
 [workspace.dependencies]
 approx = "0.7.2"
 itertools = "0.16.0"
+mimalloc = "3.7.3"
 ndarray = "0.17.1"
 num-traits = "0.2.19"
 parking_lot = "0.13.0"

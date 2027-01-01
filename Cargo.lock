@@ -5013,6 +5013,7 @@ dependencies = [
 name = "thesia-napi"
 version = "0.1.0"
 dependencies = [
+ "mimalloc",
  "napi",
  "napi-build",
  "napi-derive",

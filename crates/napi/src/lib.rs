@@ -12,6 +12,10 @@ use thesia_core::{
     AnalysisPatch, MultiTrackSession, SpectrogramTileRequest, TrackChannel, WaveformTileRequest,
 };
 
+#[cfg(all(any(windows, unix), target_arch = "x86_64", not(target_env = "musl")))]
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Deserialize)]
 #[serde(
     tag = "kind",
