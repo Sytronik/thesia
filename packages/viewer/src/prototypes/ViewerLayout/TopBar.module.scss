@@ -58,6 +58,7 @@
 
   width: 12.2ch;
   flex-shrink: 0;
+  transform: translateY(-1px);
   font-size: typography.$body-font-size-xlarge;
   font-family: typography.$numeric-font;
   text-align: center;
