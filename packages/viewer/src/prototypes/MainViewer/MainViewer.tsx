@@ -303,12 +303,14 @@ function MainViewer(props: MainViewerProps) {
 
   const normalizeStartSec = useEvent(timeline.normalizeStartSec);
   const normalizePxPerSec = useEvent(timeline.normalizePxPerSec);
-  const updateLensParams = useEvent((params: OptionalLensParams, turnOffFollowCursor = true) => {
-    if (player.isPlaying && turnOffFollowCursor) needFollowCursor.current = false;
-    const next = timeline.update(params);
+  const applyLens = useEvent((next: ReturnType<typeof timeline.update>) => {
     setStartSec(next.startSec);
     setPxPerSec(next.pxPerSec);
     setCanvasIsFit(next.isFit);
+  });
+  const updateLensParams = useEvent((params: OptionalLensParams, turnOffFollowCursor = true) => {
+    if (player.isPlaying && turnOffFollowCursor) needFollowCursor.current = false;
+    applyLens(timeline.update(params));
   });
   const moveLens = useEvent((sec: number, anchorRatio: number) =>
     updateLensParams(timeline.move(sec, anchorRatio)),
@@ -749,7 +751,18 @@ function MainViewer(props: MainViewerProps) {
     requestAudioViewportRenderRef.current = requestRender;
   });
   const setCanvasWidth = useEvent((newWidth: number) => {
-    setWidth(Math.max(newWidth - OVERVIEW_TRACK_BORDER_WIDTH, 0));
+    const nextWidth = Math.max(newWidth - OVERVIEW_TRACK_BORDER_WIDTH, 0);
+    if (nextWidth === width) {
+      // In narrow panes the divider can move while the plot stays at minimum width.
+      setViewportLayoutRevision((value) => value + 1);
+      return;
+    }
+    // Commit the scale with the width so the first resized frame uses the new lens.
+    setWidth(nextWidth);
+    if (nextWidth > 0 && maxTrackSec > 0 && trackIds.length) {
+      const resized = timelineGeometry(nextWidth, maxTrackSec, startSec, pxPerSec);
+      applyLens(resized.update(resized.fit(canvasIsFit)));
+    }
   });
 
   const leftPane = (
@@ -976,6 +989,8 @@ function MainViewer(props: MainViewerProps) {
         />
         {player.isPlaying && (
           <Locator // on time axis
+            width={width}
+            layoutRevision={viewportLayoutRevision}
             locatorStyle="playhead"
             getLineTopBottom={getTimeAxisPlayheadTopBottom}
             getBoundingLeftWidthTop={getTimeAxisBoundingLeftWidthTop}
@@ -984,11 +999,9 @@ function MainViewer(props: MainViewerProps) {
         )}
         <Locator
           ref={selectLocatorElem}
-          redrawOnChange={
-            cursorSec === undefined
-              ? undefined
-              : [cursorSec, startSec, pxPerSec, width, viewportLayoutRevision]
-          }
+          width={width}
+          layoutRevision={viewportLayoutRevision}
+          redrawOnChange={cursorSec === undefined ? undefined : [cursorSec, startSec, pxPerSec]}
           locatorStyle="selection"
           getLineTopBottom={getSelectLocatorTopBottom}
           getBoundingLeftWidthTop={getTimeAxisBoundingLeftWidthTop}

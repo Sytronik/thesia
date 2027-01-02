@@ -1,9 +1,17 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
+import React, {
+  forwardRef,
+  useCallback,
+  useLayoutEffect,
+  useImperativeHandle,
+  useRef,
+} from "react";
 import useEvent from "react-use-event-hook";
 import { areDOMRectsEqual } from "@thesia/viewer/utils/arrayUtils";
 import styles from "./Locator.module.scss";
 
 type LocatorProps = {
+  width: number;
+  layoutRevision: number;
   locatorStyle: "selection" | "playhead";
   getLineTopBottom: () => [number, number];
   getBoundingLeftWidthTop: () => [number, number, number] | null;
@@ -96,12 +104,12 @@ const Locator = forwardRef((props: LocatorProps, ref) => {
     if (drawRef.current) requestRef.current = requestAnimationFrame(drawRef.current);
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // With no player, cursor and viewport changes already trigger React renders.
     drawRef.current = redrawOnChange ? null : draw;
-    requestRef.current = requestAnimationFrame(draw);
+    draw();
     return () => cancelAnimationFrame(requestRef.current);
-  }, [draw, redrawOnChange]);
+  }, [draw, redrawOnChange, props.width, props.layoutRevision]);
 
   const imperativeHandleRef = useRef<LocatorHandleElement>({
     isOnLocator: (clientX: number) => {

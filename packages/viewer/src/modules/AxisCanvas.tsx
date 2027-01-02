@@ -323,7 +323,7 @@ const AxisCanvas = forwardRef(
     ]);
 
     useLayoutEffect(() => {
-      if (className === "dBAxis") {
+      if (className === "dBAxis" || className === "timeRuler") {
         draw();
         return;
       }

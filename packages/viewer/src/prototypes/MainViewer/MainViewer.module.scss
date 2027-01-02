@@ -71,11 +71,8 @@
 
 /* Right Track Elements */
 .trackRightHeader {
-  // supporting sticky header + preventing pops out when RightPane is resized
-  right: calc(
-    #{box-sizes.$component-gap} +
-      var(--color-map-space, #{box-sizes.$colorbar-width + box-sizes.$component-gap})
-  );
+  // Keep the time origin at the start of the right pane during live resize.
+  width: max-content;
   z-index: 6;
 }
 

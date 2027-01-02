@@ -63,7 +63,6 @@ body {
   .viewer-layout {
     --control-panel-size: min(22vh, 156px);
     --color-map-display: none;
-    --color-map-space: 0px;
     flex-direction: column;
 
     > :last-child {

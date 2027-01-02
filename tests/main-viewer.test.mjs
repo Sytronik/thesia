@@ -145,6 +145,22 @@ test("the overview disappears with the last visible track and returns with a tra
   assert.ok(render().overview);
 });
 
+test("the first resized frame uses the fitted scale or clamps a zoomed timeline", async () => {
+  const { pane, render } = await viewer();
+  pane.setCanvasWidth(802);
+  const fitted = render();
+  assert.equal(fitted.viewport.width, 800);
+  assert.equal(fitted.viewport.pxPerSec, 80);
+  fitted.overview.resizeLensRight(5);
+  render().overview.moveLens(10, 0);
+  const zoomed = render();
+  assert.equal(zoomed.viewport.startSec, 5);
+  zoomed.pane.setCanvasWidth(962);
+  const wider = render();
+  assert.equal(wider.viewport.pxPerSec, 160);
+  assert.equal(wider.viewport.startSec, 4);
+});
+
 test("empty, short, long, resized and restored timelines", async () => {
   for (const [duration, expected] of [
     [0, 100],

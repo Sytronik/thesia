@@ -123,7 +123,7 @@ test("viewport draws clipped rows, stops idle frames and releases composite text
   });
   const props = {
     rows: [{ rowKey: "0_0", trackId: 0, channelIdx: 0, top: 0, hidden: false }],
-    getViewportRect: () => ({ left: 0, top: 0, width: 500, height: 300 }),
+    getViewportRect: () => ({ left: 0, top: 0, width: props.width, height: 300 }),
     getScrollTop: () => 0,
     width: 500,
     rowHeight: 250,
@@ -183,8 +183,16 @@ test("viewport draws clipped rows, stops idle frames and releases composite text
   frame(performance.now() + 250);
   assert.equal(frames.size, 0);
   assert.equal(events.filter((e) => e === "first").length, 1);
+  // A resize must replace a pending frame before paint, then return to idle.
+  render();
+  assert.equal(frames.size, 1);
+  const beforeResize = renderCount;
+  props.width = 640;
+  render();
+  assert.equal(renderCount, beforeResize + 1);
+  assert.equal(frames.size, 0);
   cleanup.forEach((fn) => fn());
   await tick();
-  assert.deepEqual(released, [true, true, true, true]);
+  assert.deepEqual(released, [true, true, true, true, true, true]);
   assert.equal(events.at(-1), "destroy");
 });

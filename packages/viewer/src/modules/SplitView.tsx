@@ -1,12 +1,14 @@
 import React, {
   useRef,
   useEffect,
+  useLayoutEffect,
   useState,
   forwardRef,
   useImperativeHandle,
   ReactNode,
   useMemo,
 } from "react";
+import { flushSync } from "react-dom";
 import useEvent from "react-use-event-hook";
 import { useOverlayScrollbar } from "@thesia/viewer/hooks/useOverlayScrollbars";
 import { AXIS_SPACE } from "@thesia/viewer/prototypes/constants/tracks";
@@ -127,30 +129,21 @@ const SplitView = forwardRef(
     });
     useImperativeHandle(ref, () => imperativeInstanceRef.current, []);
 
-    useEffect(() => {
+    // Measure after flex layout has applied the divider constraint for this width.
+    useLayoutEffect(() => {
       const rightPane = rightPaneElem.current;
-      if (!rightPane) return;
-      const rightResizeObserver = new ResizeObserver((entries: ResizeObserverEntry[]) => {
-        const { target } = entries[0];
-        if (target.clientWidth > AXIS_SPACE) {
-          setCanvasWidth(target.clientWidth - AXIS_SPACE);
-        } else {
-          setCanvasWidth(0);
-        }
-      });
-      rightResizeObserver.observe(rightPane);
-
-      return () => {
-        rightResizeObserver.disconnect();
-      };
-    }, [setCanvasWidth]);
+      if (!rightPane || !Number.isFinite(paneWidth)) return;
+      setCanvasWidth(Math.max(0, rightPane.clientWidth - AXIS_SPACE));
+    }, [leftWidth, paneWidth, setCanvasWidth]);
 
     useEffect(() => {
       const splitPane = splitPaneElem.current;
       if (!splitPane) return;
       const resizeObserver = new ResizeObserver((entries: ResizeObserverEntry[]) => {
         const { target } = entries[0];
-        setPaneWidth(target.clientWidth);
+        // ResizeObserver runs just before paint. Commit the new bounds in this frame.
+        const width = target.clientWidth;
+        flushSync(() => setPaneWidth(width));
         updateScrollbar(true);
         if (heightRef.current !== target.clientHeight) {
           heightRef.current = target.clientHeight;

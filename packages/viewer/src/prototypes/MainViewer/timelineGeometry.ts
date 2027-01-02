@@ -51,8 +51,8 @@ export function timelineGeometry(
       pxPerSec: scale,
     };
   }
-  function fit(newWidth: number, reset: boolean) {
-    if (reset) return { startSec: 0, pxPerSec: newWidth / Math.max(maxTrackSec, 1e-8) };
+  function fit(reset: boolean) {
+    if (reset) return { startSec: 0, pxPerSec: width / Math.max(maxTrackSec, 1e-8) };
     const start = normalizeStartSec(startSec, pxPerSec, maxTrackSec);
     return { startSec: start, pxPerSec: normalizePxPerSec(pxPerSec, start) };
   }

@@ -472,9 +472,16 @@ function AudioTrackViewport(props: Props) {
   }, [isPlaying, scheduleRender, showLoadingIndicator]);
 
   useLayoutEffect(() => {
+    const widthChanged = prevBounds.current?.width !== width;
     syncBounds();
     redrawRows();
-    scheduleRender();
+    // Resizing clears the WebGL buffer. Refill it before the browser paints.
+    if (widthChanged && app.current && width > 0) {
+      if (renderRequestId.current !== null) cancelAnimationFrame(renderRequestId.current);
+      renderFrame(performance.now());
+    } else {
+      scheduleRender();
+    }
   }, [
     ampRange,
     blend,
@@ -487,6 +494,7 @@ function AudioTrackViewport(props: Props) {
     metadata,
     pxPerSec,
     redrawRows,
+    renderFrame,
     rowHeight,
     rows,
     scheduleRender,
