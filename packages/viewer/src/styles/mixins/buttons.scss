@@ -15,6 +15,14 @@
 }
 
 // button type
+@mixin selected-button {
+  background-color: colors.$button-selected;
+
+  &:hover:not(:active) {
+    background-color: colors.$button-selected-hover;
+  }
+}
+
 @mixin plus-btn($color: $btn-white, $unit: layout.$spacer-2, $weight: 1px) {
   display: inline-block;
   position: relative;

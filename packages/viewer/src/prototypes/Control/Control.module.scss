@@ -98,6 +98,10 @@ $switch-scale: layout.$spacer;
   align-items: center;
   justify-content: space-around;
 
+  &:hover:not(:has(.freqScaleToggle:hover)) {
+    background-color: colors.$button-primary-hover;
+  }
+
   .freqScaleToggle {
     @include inputs.input-switch-thumb($switch-scale);
   }
@@ -106,6 +110,8 @@ $switch-scale: layout.$spacer;
     align-self: center;
     justify-content: center;
     z-index: 4;
+    // Let the switch and its moving thumb receive hover over the text and icons.
+    pointer-events: none;
 
     width: layout.$spacer * 7;
 

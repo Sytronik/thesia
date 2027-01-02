@@ -1,3 +1,4 @@
+@use "./buttons";
 @use "../variables/box-sizes";
 @use "../variables/color-system";
 @use "../variables/colors";
@@ -104,14 +105,15 @@
 @mixin input-switch-thumb-box($unit: layout.$spacer) {
   display: inline-block;
   width: $unit * 10; // half of input width
-  height: $unit * 3.5 - 1; // same as basic-input-box which switch-base uses
+  height: 100%;
 }
 
 @mixin input-switch-thumb($unit: layout.$spacer) {
   @include input-switch-thumb-box($unit);
+  @include buttons.selected-button;
+
   position: absolute;
-  background-color: colors.$border-primary-light;
-  transition: 0.4s;
+  transition: transform 0.4s, border-radius 0.4s;
 
   left: $unit * 10;
   border-radius: 0 layout.$spacer-1 layout.$spacer-1 0;
