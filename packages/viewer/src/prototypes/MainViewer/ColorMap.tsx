@@ -1,4 +1,5 @@
-import React, { useRef, useEffect } from "react";
+import React, { useRef, useLayoutEffect } from "react";
+import { flushSync } from "react-dom";
 import useEvent from "react-use-event-hook";
 import WasmAPI from "../../api/wasm-wrapper";
 import AxisCanvas from "@thesia/viewer/modules/AxisCanvas";
@@ -25,29 +26,29 @@ function ColorMap(props: ColorMapProps) {
   const { height, setHeight, colorBarHeight, markersAndLength, mindB, maxdB } = props;
 
   const colorMapElem = useRef<HTMLDivElement>(null);
-  const measuredHeight = useRef<number | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const colorMap = colorMapElem.current;
     if (!colorMap) return;
-    let requestId: number | null = null;
-    const resizeObserver = new ResizeObserver((entries) => {
-      const { target } = entries[0];
-      const nextHeight = Math.max(target.clientHeight - (16 + 2 + 24), MIN_HEIGHT);
-      if (measuredHeight.current === nextHeight) return;
-      measuredHeight.current = nextHeight;
-      if (requestId !== null) cancelAnimationFrame(requestId);
-      requestId = requestAnimationFrame(() => {
-        requestId = null;
+    let wasHidden = true;
+    const resizeObserver = new ResizeObserver(([{ target }]) => {
+      const panelHeight = target.clientHeight;
+      if (panelHeight === 0) {
+        wasHidden = true;
+        return;
+      }
+
+      const nextHeight = Math.max(panelHeight - (16 + 2 + 24), MIN_HEIGHT);
+      if (wasHidden) {
+        // Commit the visible size before the browser paints the previous scale.
+        wasHidden = false;
+        flushSync(() => setHeight(nextHeight));
+      } else {
         setHeight(nextHeight);
-      });
+      }
     });
     resizeObserver.observe(colorMap);
-
-    return () => {
-      if (requestId !== null) cancelAnimationFrame(requestId);
-      resizeObserver.disconnect();
-    };
+    return () => resizeObserver.disconnect();
   }, [setHeight]);
 
   const formatTooltip = useEvent((axisPosition: number, axisLength: number) => {

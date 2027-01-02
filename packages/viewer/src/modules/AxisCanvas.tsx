@@ -322,22 +322,15 @@ const AxisCanvas = forwardRef(
       correctMarkerPos,
     ]);
 
-    const drawRef = useRef(draw);
-    const lastTimestampRef = useRef<number>(-1);
-    useEffect(() => {
-      drawRef.current = draw;
-      // Request a redraw only when the draw function or its dependencies change
-      const animationFrameId = requestAnimationFrame((timestamp) => {
-        if (timestamp === lastTimestampRef.current) return;
-        lastTimestampRef.current = timestamp;
-        // Ensure drawRef.current exists and call it
-        if (drawRef.current) drawRef.current();
-      });
+    useLayoutEffect(() => {
+      if (className === "dBAxis") {
+        draw();
+        return;
+      }
 
-      // Cleanup function to cancel the frame if the component unmounts
-      // or if dependencies change again before the frame executes
+      const animationFrameId = requestAnimationFrame(draw);
       return () => cancelAnimationFrame(animationFrameId);
-    }, [draw]);
+    }, [className, draw]);
 
     const imperativeInstanceRef = useRef<AxisCanvasHandleElement>({
       getBoundingClientRect: () => canvasElem.current?.getBoundingClientRect() ?? null,

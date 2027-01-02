@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useCallback, useEffect, useContext } from "react";
+import React, { useMemo, useRef, useCallback, useLayoutEffect, useContext } from "react";
 import { chunk } from "@thesia/viewer/utils/arrayUtils";
 import { COLORBAR_CANVAS_WIDTH } from "@thesia/viewer/prototypes/constants/tracks";
 import { DevicePixelRatioContext } from "@thesia/viewer/contexts";
@@ -38,7 +38,7 @@ function ColorBarCanvas(props: ColorBarCanvasProps) {
     ctx.fillRect(0, 0, COLORBAR_CANVAS_WIDTH, height);
   }, [colorBarGradientBuf, height]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!canvasElem.current) return;
     canvasElem.current.width = width * devicePixelRatio;
     canvasElem.current.height = height * devicePixelRatio;
