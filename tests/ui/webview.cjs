@@ -42,8 +42,31 @@ describe("Installed native VSIX", function () {
           15000,
           command,
         );
-      const enter = async () => new WebView().switchToFrame(30000);
       const leave = async () => driver.switchTo().defaultContent();
+      const enter = async () => {
+        const deadline = Date.now() + 30000;
+        await driver.wait(
+          async () => {
+            try {
+              await new WebView().switchToFrame(deadline - Date.now());
+              return true;
+            } catch (err) {
+              // ExTester wraps a stale outer frame in a plain Error.
+              if (
+                !(err instanceof error.StaleElementReferenceError) &&
+                !(err instanceof error.NoSuchElementError) &&
+                !(err instanceof error.NoSuchFrameError) &&
+                !err.message.startsWith("WebviewMixin.switchToFrame: outer iframe became stale")
+              )
+                throw err;
+              await leave();
+              return false;
+            }
+          },
+          30000,
+          "Expected a stable VS Code webview",
+        );
+      };
       const openExplorerMenu = async (names) => {
         const explorer = await new ActivityBar().getViewControl("Explorer");
         const section = await (
