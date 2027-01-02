@@ -1,3 +1,4 @@
+@use "sass:color";
 @use "../../styles/index.scss";
 @use "../../styles/mixins/inputs";
 @use "../../styles/variables/box-sizes";
@@ -23,6 +24,10 @@
 
     &:enabled:hover {
       background-color: colors.$button-primary-hover;
+    }
+
+    &[aria-expanded="true"]:hover {
+      background-color: color.mix(colors.$button-white, colors.$button-selected, 12%);
     }
 
     &:enabled:active,
