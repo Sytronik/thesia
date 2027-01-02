@@ -31,9 +31,11 @@ that host. When you drop files from your computer, VS Code shows the remote
 host and temporary directory. Choose **Upload** to send all files in the drop
 or **Cancel** to keep them local.
 
-The analysis controls adjust waveform and spectrogram blend, dynamic range,
-STFT window and time overlap, frequency scale, loudness normalization, and
-clipping guard. New tabs use the latest analysis settings across workspaces.
+Use the slider in the top bar to mix the waveform and spectrogram.
+The slider stays visible when you hide the controls with the top-left button.
+The controls panel adjusts dynamic range, STFT window and time overlap,
+frequency scale, loudness normalization, and clipping guard. New tabs use the
+latest analysis settings across workspaces.
 
 Reopening the workspace restores all open Thesia tabs with their own file
 lists, display order, timeline position and zoom. Closing a tab discards its

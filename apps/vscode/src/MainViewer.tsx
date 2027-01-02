@@ -9,6 +9,7 @@ import { useDevicePixelRatio } from "use-device-pixel-ratio";
 import type { TimelinePosition } from "@thesia/viewer/api/host";
 import WasmAPI from "@thesia/viewer/api/wasm-wrapper";
 import { DevicePixelRatioContext } from "@thesia/viewer/contexts";
+import { useBlend } from "@thesia/viewer/hooks/useBlend";
 import useSelectedTracks from "@thesia/viewer/hooks/useSelectedTracks";
 import { useOverlayScrollbars } from "@thesia/viewer/hooks/useOverlayScrollbars";
 import usePlaybackHotkeys from "@thesia/viewer/hooks/usePlaybackHotkeys";
@@ -28,6 +29,7 @@ export type DropTarget = {
 type Props = {
   snapshot: ViewerSnapshot;
   onToggleControls: () => void;
+  saveBlend: (value: number) => Promise<void>;
   initialPosition: TimelinePosition;
   selectionRequest?: { selectTrack: number };
   onPosition: (patch: Partial<TimelinePosition>) => void;
@@ -51,6 +53,7 @@ export default function MainViewer({
   snapshot: { tracks, userSettings, busy, analysisBounds, analysisRevision, reloadErrors },
   initialPosition,
   onToggleControls,
+  saveBlend,
   selectionRequest,
   onPosition,
   dropTargetRef,
@@ -63,6 +66,7 @@ export default function MainViewer({
   onFirstRender,
   children,
 }: Props) {
+  const blendControl = useBlend(userSettings.blend, saveBlend);
   useOverlayScrollbars();
   const dpr = useDevicePixelRatio({ round: false });
   const { channelsByTrack, maxTrackSec, maxTrackHz } = useMemo(() => trackLayout(tracks), [tracks]);
@@ -280,6 +284,7 @@ export default function MainViewer({
   return (
     <DndProvider backend={TouchBackend} options={{ enableMouseEvents: true }}>
       <ViewerLayout
+        blendControl={blendControl}
         controlsVisible={userSettings.controlsVisible}
         onToggleControls={onToggleControls}
         player={player}
@@ -317,7 +322,7 @@ export default function MainViewer({
             player={player}
             cursorSec={cursorSec}
             freqScale={userSettings.specSetting.freqScale}
-            blend={userSettings.blend}
+            blend={blendControl.blend}
             commonNormalize={userSettings.commonNormalize}
             commonGuardClipping={userSettings.commonGuardClipping}
             openAudioTracksHandler={onOpenFiles}

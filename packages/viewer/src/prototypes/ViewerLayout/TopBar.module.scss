@@ -7,7 +7,8 @@
 
 .TopBar {
   position: relative;
-  padding-inline: 64px;
+  // Reserve space for Blend and keep the transport centered when 640px fits.
+  padding-inline: clamp(64px, 100% - 832px, 192px) 192px;
   background-color: colors.$bg-primary;
   height: box-sizes.$top-bar-height;
   margin: box-sizes.$component-gap * 0.5;
@@ -111,14 +112,14 @@
   }
 }
 
-@media (min-width: 673px) {
+@media (min-width: 901px) {
   .volume {
     // Keep the dB readout outside the centered transport layout.
     width: 160px;
   }
 }
 
-@media (max-width: 672px) {
+@media (max-width: 900px) {
   .TopBar {
     padding-inline: 48px 8px;
     flex-wrap: wrap;

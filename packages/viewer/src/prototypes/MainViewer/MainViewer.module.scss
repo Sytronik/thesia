@@ -62,10 +62,10 @@
   @include typography.body-label;
 
   flex: 0 0 auto;
-  width: 45px;
+  width: box-sizes.$axis-label-width;
   padding-left: 7px;
   &:not(:nth-last-of-type(1)) {
-    margin-right: 2px;
+    margin-right: box-sizes.$axis-gap;
   }
 }
 
@@ -87,7 +87,7 @@
   position: absolute;
   z-index: 5;
   box-sizing: border-box;
-  border: 2px solid colors.$border-primary;
+  border: box-sizes.$track-outline-width solid colors.$border-primary;
   pointer-events: none;
 }
 

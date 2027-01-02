@@ -1,0 +1,47 @@
+@use "../../styles/mixins/inputs";
+@use "../../styles/variables/box-sizes";
+@use "../../styles/variables/colors";
+@use "../../styles/variables/layout";
+
+.blend {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  right: box-sizes.$component-gap * 2;
+  // Center the 15.6px waveform icon over the Amp text (7px inset, ~22.6px wide).
+  $aligned-width: box-sizes.$slidebar-width - 10px;
+  width: $aligned-width - box-sizes.$component-gap;
+
+  @media (max-width: 900px) {
+    position: static;
+    margin-left: auto;
+    width: $aligned-width;
+    min-width: 110px;
+  }
+
+  svg {
+    flex: 0 0 auto;
+    height: layout.$spacer * 1.5;
+  }
+
+  input[type="range"] {
+    @include inputs.input-range-base(box-sizes.$range-track-height);
+    flex: 1;
+    min-width: 0;
+    margin: auto layout.$spacer;
+
+    &:focus-visible {
+      outline: 2px solid colors.$border-primary-light;
+      outline-offset: 5px;
+    }
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    @include inputs.input-range-thumb(colors.$button-white, box-sizes.$range-thumb-height);
+    transition: 0.2s ease-in-out;
+
+    &:hover {
+      box-shadow: 0 0 0 box-sizes.$range-thumb-height rgba(colors.$border-primary-light, 0.1);
+    }
+  }
+}

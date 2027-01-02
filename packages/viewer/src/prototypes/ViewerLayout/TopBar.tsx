@@ -5,6 +5,7 @@ import WasmAPI from "../../api/wasm-wrapper";
 import FloatingUserInput from "../../modules/FloatingUserInput";
 import FloatRangeInput from "../../modules/FloatRangeInput";
 import { MIN_VOLUME_dB } from "../constants/tracks";
+import BlendControl, { type BlendControlProps } from "./BlendControl";
 import playIcon from "./play.svg";
 import pauseIcon from "./pause.svg";
 import volumeIcon from "./volume.svg";
@@ -14,6 +15,7 @@ import rewindForwardIcon from "./rewind-forward.svg";
 import skipToBeginningIcon from "./skip-to-beginning.svg";
 
 export type TopBarProps = {
+  blendControl: BlendControlProps;
   controlsVisible: boolean;
   onToggleControls: () => void;
   player: {
@@ -35,6 +37,7 @@ export type TopBarProps = {
 };
 
 export default function TopBar({
+  blendControl,
   controlsVisible,
   onToggleControls,
   player,
@@ -168,6 +171,7 @@ export default function TopBar({
           onChangeValue={onVolumeChange}
         />
       </div>
+      <BlendControl {...blendControl} />
     </div>
   );
 }

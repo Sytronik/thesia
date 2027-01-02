@@ -264,7 +264,7 @@ describe("Installed native VSIX", function () {
       await new EditorView().closeEditor("Thesia 2");
       await runCommand("Thesia: New Tab");
       await enter();
-      await driver.wait(until.elementLocated(By.css("#blend input")), 30000);
+      await driver.wait(until.elementLocated(By.css("[class*='mainViewerWrapper']")), 30000);
       await waitForTracks(driver, []);
       await save(driver, "complete");
     });

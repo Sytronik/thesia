@@ -1,5 +1,4 @@
 import { formatTrackSummary } from "@thesia/viewer/api/summary";
-import { useBlend } from "@thesia/viewer/hooks/useBlend";
 import { cleanupListener } from "./lib/listener";
 import { useContext, useEffect, useMemo, useRef } from "react";
 import useEvent from "react-use-event-hook";
@@ -21,6 +20,7 @@ import ViewerLayout from "@thesia/viewer/prototypes/ViewerLayout/ViewerLayout";
 import { BackendConstantsContext } from "./contexts";
 import { SUPPORTED_TYPES } from "@thesia/viewer/prototypes/constants/tracks";
 import useTracks from "./hooks/useTracks";
+import { useBlend } from "@thesia/viewer/hooks/useBlend";
 import useSelectedTracks from "@thesia/viewer/hooks/useSelectedTracks";
 import { DevicePixelRatioProvider } from "./context-providers";
 import usePlayer from "./hooks/usePlayer";
@@ -65,8 +65,8 @@ export default function App({ userSettings }: AppProps) {
     setCommonNormalize,
     setCommonGuardClipping,
   } = useTracks(userSettings);
-  const { blend, setBlend, flushBlend } = useBlend(effectiveBlend, saveBlend);
 
+  const blendControl = useBlend(effectiveBlend, saveBlend);
   const {
     selectedTrackIds,
     selectionIsAdded,
@@ -184,6 +184,7 @@ export default function App({ userSettings }: AppProps) {
     <div id="App" className="App">
       <DndProvider backend={TouchBackend} options={{ enableMouseEvents: true }}>
         <ViewerLayout
+          blendControl={blendControl}
           controlsVisible={controlsVisible}
           onToggleControls={() => setControlsVisible(!controlsVisible)}
           player={player}
@@ -193,11 +194,8 @@ export default function App({ userSettings }: AppProps) {
           controls={
             <Control
               key={controlRevision}
-              flushBlend={flushBlend}
               specSetting={specSetting}
               setSpecSetting={setSpecSetting}
-              blend={blend}
-              setBlend={setBlend}
               dBRange={dBRange}
               setdBRange={setdBRange}
               commonGuardClipping={commonGuardClipping}
@@ -225,7 +223,7 @@ export default function App({ userSettings }: AppProps) {
               analysisBounds={bounds}
               maxTrackSec={maxTrackSec}
               maxTrackHz={maxTrackHz}
-              blend={blend}
+              blend={blendControl.blend}
               commonNormalize={commonNormalize}
               commonGuardClipping={commonGuardClipping}
               player={player}

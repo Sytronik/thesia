@@ -100,6 +100,7 @@ async function viewer(duration = 10, initialPosition) {
   );
   const render = () => {
     cursor = 0;
+    overview = undefined;
     layouts = [];
     effects = [];
     MainViewer(props);
@@ -133,6 +134,15 @@ test("fit, pointer anchoring, lens boundaries and playback follow", async () => 
   props.player.positionSecRef = { current: 6 };
   render().follow();
   assert.equal(render().viewport.startSec, 6);
+});
+
+test("the overview disappears with the last visible track and returns with a track", async () => {
+  const { props, render, overview } = await viewer();
+  assert.ok(overview);
+  props.trackIds = [];
+  assert.equal(render().overview, undefined);
+  props.trackIds = [2];
+  assert.ok(render().overview);
 });
 
 test("empty, short, long, resized and restored timelines", async () => {

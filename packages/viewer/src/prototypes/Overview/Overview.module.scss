@@ -7,7 +7,7 @@
   cursor: text;
   height: box-sizes.$overview-height;
   margin: box-sizes.$component-gap * 0.5;
-  margin-inline: box-sizes.$component-gap * 0.5 + 2px;
+  margin-inline: box-sizes.$component-gap * 0.5 + box-sizes.$track-outline-width;
 }
 
 .OverviewLens {

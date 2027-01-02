@@ -11,7 +11,10 @@ $track-control-width: layout.$spacer * 27;
 
 // Components
 $colorbar-width: 65px;
-$slidebar-width: $colorbar-width + 93px;
+$axis-label-width: 45px;
+$axis-gap: 2px;
+$track-outline-width: 2px;
+$slidebar-width: $colorbar-width + 2 * $axis-label-width + $axis-gap;
 
 // Control
 $range-input-height: layout.$spacer-3;

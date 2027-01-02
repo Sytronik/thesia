@@ -1,7 +1,6 @@
 @use "../../styles/index.scss";
 @use "../../styles/mixins/inputs";
 @use "../../styles/variables/box-sizes";
-@use "../../styles/variables/color-system";
 @use "../../styles/variables/colors";
 @use "../../styles/variables/layout";
 @use "../../styles/variables/typography";
@@ -51,33 +50,6 @@
 
   > *:not(:last-child) {
     margin-bottom: layout.$spacer;
-  }
-}
-
-.slideBar {
-  display: flex;
-  justify-content: stretch;
-  align-items: center;
-
-  height: layout.$spacer-3;
-
-  svg {
-    flex: 0 0 auto;
-    height: layout.$spacer * 1.5;
-  }
-
-  input[type="range"] {
-    @include inputs.input-range-base(box-sizes.$range-track-height);
-    margin: auto layout.$spacer;
-  }
-
-  input[type="range"]::-webkit-slider-thumb {
-    @include inputs.input-range-thumb(color-system.$white, box-sizes.$range-thumb-height);
-    transition: 0.2s ease-in-out;
-
-    &:hover {
-      box-shadow: 0 0 0 box-sizes.$range-thumb-height rgba(colors.$border-primary-light, 0.1);
-    }
   }
 }
 

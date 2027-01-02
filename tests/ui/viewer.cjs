@@ -59,6 +59,9 @@ async function waitForTracks(driver, expected) {
     45000,
     "Expected tracks " + expected.map(({ name, rate }) => `${name} (${rate})`).join(", "),
   );
+  if (!expected.length) {
+    assert.equal((await driver.findElements(By.css("[class*='OverviewBackground']"))).length, 0);
+  }
 }
 
 async function capturePlot(driver, plot) {
@@ -140,6 +143,9 @@ async function exerciseControlPanel(driver) {
   assert.equal(lensRect.height, waveformRect.height + 4);
   const viewerRect = await rect(viewer);
   assert.equal(viewerRect.right - lensRect.right, lensRect.left - viewerRect.left);
+  const blend = await element(driver, 'input[aria-label="Blend"]');
+  await blend.sendKeys(Key.ARROW_RIGHT);
+  await driver.wait(async () => Number(await value(driver, "#blend input")) > 0.5, 5000);
   await toggle.click();
   await driver.wait(until.elementIsVisible(panel), 5000);
   assert.equal(await toggle.getAttribute("aria-expanded"), "true");
@@ -263,9 +269,6 @@ async function exercise(driver, resize, playAudio = true) {
     await driver.wait(async () => (await value(driver, time)) !== before, 5000, "Expected a seek");
   }
   await stereo.click();
-  const blend = await element(driver, "#blend input");
-  await blend.sendKeys(Key.ARROW_RIGHT);
-  await driver.wait(async () => Number(await value(driver, "#blend input")) > 0.5, 5000);
   const range = await element(driver, "#dBRangeText");
   await range.click();
   await range.sendKeys(Key.SPACE);

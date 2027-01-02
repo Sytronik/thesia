@@ -1,5 +1,4 @@
 import { positionChanged, restorePosition, type WebviewState } from "./workspaceSession";
-import { useBlend } from "@thesia/viewer/hooks/useBlend";
 import type { UserSettingsPatch } from "@thesia/viewer/api/host";
 import Control from "@thesia/viewer/prototypes/Control/Control";
 import "pixi.js/unsafe-eval";
@@ -164,9 +163,6 @@ export function Webview() {
       }
     },
     [report],
-  );
-  const { blend, setBlend, flushBlend } = useBlend(snapshot?.userSettings.blend ?? 0.5, (value) =>
-    update({ blend: value }),
   );
   useEffect(() => {
     const readSummary = (trackId: number) =>
@@ -369,10 +365,11 @@ export function Webview() {
       {snapshot && initialPosition && (
         <TileHostContext.Provider value={host}>
           <MainViewer
-            snapshot={{ ...snapshot, userSettings: { ...snapshot.userSettings, blend } }}
+            snapshot={snapshot}
             onToggleControls={() =>
               update({ controlsVisible: !snapshot.userSettings.controlsVisible })
             }
+            saveBlend={(blend) => update({ blend })}
             initialPosition={initialPosition}
             selectionRequest={selectionRequest}
             dropTargetRef={dropTargetRef}
@@ -390,10 +387,7 @@ export function Webview() {
             <Control
               key={controlRevision}
               {...snapshot.userSettings}
-              blend={blend}
               isLoading={snapshot.busy}
-              setBlend={setBlend}
-              flushBlend={flushBlend}
               setSpecSetting={(specSetting) => update({ specSetting })}
               setdBRange={(dBRange) => update({ dBRange })}
               setCommonNormalize={(commonNormalize) => update({ commonNormalize })}
