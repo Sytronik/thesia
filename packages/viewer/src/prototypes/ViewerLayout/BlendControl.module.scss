@@ -6,18 +6,11 @@
 .blend {
   display: flex;
   align-items: center;
-  position: absolute;
-  right: box-sizes.$component-gap * 2;
+  margin-left: auto;
   // Center the 15.6px waveform icon over the Amp text (7px inset, ~22.6px wide).
   $aligned-width: box-sizes.$slidebar-width - 10px;
   width: $aligned-width - box-sizes.$component-gap;
-
-  @media (max-width: 900px) {
-    position: static;
-    margin-left: auto;
-    width: $aligned-width;
-    min-width: 110px;
-  }
+  min-width: 90px;
 
   svg {
     flex: 0 0 auto;
@@ -27,7 +20,6 @@
   input[type="range"] {
     @include inputs.input-range-base(box-sizes.$range-track-height);
     flex: 1;
-    min-width: 0;
     margin: auto layout.$spacer;
 
     &:focus-visible {

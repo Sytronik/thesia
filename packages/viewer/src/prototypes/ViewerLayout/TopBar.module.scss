@@ -7,14 +7,14 @@
 
 .TopBar {
   position: relative;
-  // Reserve space for Blend and keep the transport centered when 640px fits.
-  padding-inline: clamp(64px, 100% - 832px, 192px) 192px;
+  // Balance Blend and the dB readout on wide screens, then release space gradually.
+  padding-inline: clamp(64px, 100% - 792px, 248px) 16px;
   background-color: colors.$bg-primary;
   height: box-sizes.$top-bar-height;
+  flex-shrink: 0;
   margin: box-sizes.$component-gap * 0.5;
   align-items: center;
-  justify-content: center;
-  gap: 40px;
+  gap: clamp(8px, 20% - 104px, 40px);
 
   button {
     display: grid;
@@ -56,7 +56,8 @@
 .positionInput {
   @include inputs.input-text-transparent();
 
-  width: 7em;
+  width: clamp(6.5em, 100% - 422px, 7em);
+  flex-shrink: 0;
   font-size: typography.$body-font-size-xlarge;
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -91,12 +92,14 @@
 }
 
 .volume {
+  min-width: 128px;
   display: flex;
   align-items: center;
   gap: box-sizes.$component-gap;
 }
 
 .volumeRangeInput {
+  min-width: 0;
   align-items: center;
 
   input[type="text"] {
@@ -109,35 +112,5 @@
 
   label {
     font-size: typography.$body-font-size-small;
-  }
-}
-
-@media (min-width: 901px) {
-  .volume {
-    // Keep the dB readout outside the centered transport layout.
-    width: 160px;
-  }
-}
-
-@media (max-width: 900px) {
-  .TopBar {
-    padding-inline: 48px 8px;
-    flex-wrap: wrap;
-    height: auto;
-    flex-shrink: 0;
-    gap: box-sizes.$component-gap;
-    padding-block: box-sizes.$component-gap;
-  }
-
-  .controlsToggle {
-    left: box-sizes.$component-gap;
-  }
-
-  .positionInput {
-    margin-inline: 0;
-  }
-
-  .volumeRangeInput input[type="range"] {
-    width: 15vw;
   }
 }

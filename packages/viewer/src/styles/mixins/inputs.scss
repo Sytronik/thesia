@@ -70,6 +70,7 @@
   cursor: pointer;
 
   width: layout.$spacer * 12;
+  min-width: layout.$spacer * 4;
   height: $height;
   margin: auto layout.$spacer auto 0;
   border-radius: $height * 0.5;
@@ -112,7 +113,9 @@
   @include buttons.selected-button;
 
   position: absolute;
-  transition: transform 0.4s, border-radius 0.4s;
+  transition:
+    transform 0.4s,
+    border-radius 0.4s;
 
   left: $unit * 10;
   border-radius: 0 layout.$spacer-1 layout.$spacer-1 0;
