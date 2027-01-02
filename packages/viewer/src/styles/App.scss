@@ -10,6 +10,11 @@
   src: url("./fonts/roboto-mono-latin-wght-normal.woff2") format("woff2");
   font-weight: 100 700;
   font-display: swap;
+  // Match Pretendard's digit width and line metrics at the viewer's text sizes.
+  size-adjust: 97%;
+  ascent-override: 99%;
+  descent-override: 24%;
+  line-gap-override: 0%;
 }
 
 button,
