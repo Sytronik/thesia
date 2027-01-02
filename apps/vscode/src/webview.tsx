@@ -25,6 +25,7 @@ const readPlaybackChunk = (trackId: number, startFrameIdx: number) =>
   send({ kind: "getPlaybackChunk", trackId, startFrameIdx });
 
 const host: ViewerHost<string, number[] | undefined> = {
+  isWindows: navigator.platform.startsWith("Win"),
   getLimiterGainEnvelope: async (trackId) => {
     const values = await send({ kind: "getLimiterGainEnvelope", trackId });
     return values ? Float32Array.from(values) : null;

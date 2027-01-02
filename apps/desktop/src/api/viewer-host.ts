@@ -1,7 +1,9 @@
 import type { ViewerHost } from "@thesia/viewer/api/host";
+import { isWindows } from "src/utils/osSpecifics";
 import * as backend from "./backend-wrapper";
 
 export const desktopViewerHost = {
+  isWindows: isWindows(),
   addTracks: backend.addTracks,
   removeTracks: backend.removeTracks,
   updateUserSettings: backend.updateUserSettings,

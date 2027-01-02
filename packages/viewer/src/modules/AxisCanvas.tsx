@@ -258,12 +258,8 @@ const AxisCanvas = forwardRef(
 
       const [markers, lenForMarkers] = markersAndLength;
       if (markers.length > 0) {
-        const {
-          MAJOR_TICK_POS,
-          MINOR_TICK_POS,
-          LABEL_POS,
-          LABEL_ADJUSTMENT: LABEL_MARGIN,
-        } = markerPos;
+        const { MAJOR_TICK_POS, MINOR_TICK_POS, LABEL_POS } = markerPos;
+        const labelMargin = markerPos.getLabelAdjustment(backend.isWindows);
 
         const axisLength = (direction === "H" ? width : height) - 2 * axisPadding;
         const ratioToPx = shiftWhenResize ? lenForMarkers : axisLength;
@@ -279,7 +275,7 @@ const AxisCanvas = forwardRef(
 
             ctx.beginPath();
             if (label) {
-              ctx.fillText(label, pxPosition + LABEL_MARGIN, LABEL_POS);
+              ctx.fillText(label, pxPosition + labelMargin, LABEL_POS);
               ctx.moveTo(pxPosition, MAJOR_TICK_POS);
             } else {
               ctx.moveTo(pxPosition, MINOR_TICK_POS);
@@ -300,7 +296,7 @@ const AxisCanvas = forwardRef(
 
             ctx.beginPath();
             if (label) {
-              const y = pxPosition + LABEL_MARGIN;
+              const y = pxPosition + labelMargin;
               const available = width - LABEL_POS;
               ctx.fillText(label, LABEL_POS, y, available);
               ctx.moveTo(MAJOR_TICK_POS, pxPosition);
@@ -314,6 +310,7 @@ const AxisCanvas = forwardRef(
         }
       }
     }, [
+      backend.isWindows,
       devicePixelRatio,
       width,
       height,

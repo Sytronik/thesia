@@ -40,6 +40,7 @@ export interface SpectrogramTileRequest extends TrackChannel {
 }
 
 export interface TileHost {
+  readonly isWindows: boolean;
   getAudioRenderMetadata(channels: TrackChannel[]): Promise<(AudioRenderMetadata | null)[] | null>;
   getWaveformTile(request: WaveformTileRequest): Promise<WaveformTile | null>;
   getSpectrogramTile(request: SpectrogramTileRequest): Promise<SpectrogramTile | null>;
