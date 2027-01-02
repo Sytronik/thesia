@@ -94,16 +94,19 @@ export default function TopBar({
         aria-expanded={controlsVisible}
         onClick={onToggleControls}
       >
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
-          <path
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            d="M2 3h12M2 8h12M2 13h12"
-          />
-          <circle cx="6" cy="3" r="2" />
-          <circle cx="10" cy="8" r="2" />
-          <circle cx="5" cy="13" r="2" />
+        <svg
+          aria-hidden="true"
+          width="16"
+          height="16"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+        >
+          <path d="M2 3h3.25m2.5 0H14M2 8h7.25m2.5 0H14M2 13h1.25m2.5 0H14" />
+          <circle cx="6.5" cy="3" r="1.25" />
+          <circle cx="10.5" cy="8" r="1.25" />
+          <circle cx="4.5" cy="13" r="1.25" />
         </svg>
       </button>
       <FloatingUserInput
@@ -116,12 +119,18 @@ export default function TopBar({
         style={floatingInputStyle}
       />
       <div className={styles.playerButton}>
-        <button type="button" aria-label="Go to beginning" onClick={player.rewindToFront}>
+        <button
+          type="button"
+          aria-label="Go to beginning"
+          disabled={isTrackEmpty}
+          onClick={player.rewindToFront}
+        >
           <img src={skipToBeginningIcon} alt="skip to beginning icon" />
         </button>
         <button
           type="button"
           aria-label={`Back ${jumpSec} s`}
+          disabled={isTrackEmpty}
           onClick={() => player.jump(-jumpSec)}
         >
           <img src={rewindBackIcon} alt="rewind back icon" />
@@ -138,6 +147,7 @@ export default function TopBar({
         <button
           type="button"
           aria-label={`Forward ${jumpSec} s`}
+          disabled={isTrackEmpty}
           onClick={() => player.jump(jumpSec)}
         >
           <img src={rewindForwardIcon} alt="rewind forward icon" />

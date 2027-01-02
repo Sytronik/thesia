@@ -6,76 +6,94 @@
 
 .TopBar {
   position: relative;
-  padding-inline: 56px;
+  padding-inline: 64px;
   background-color: colors.$bg-primary;
   height: box-sizes.$top-bar-height;
   margin: box-sizes.$component-gap * 0.5;
   align-items: center;
   justify-content: center;
+  gap: 40px;
+
+  button {
+    display: grid;
+    place-items: center;
+    height: 28px;
+    color: colors.$button-white;
+    background-color: colors.$button-primary;
+
+    &:enabled:hover {
+      background-color: colors.$button-primary-hover;
+    }
+
+    &:enabled:active,
+    &[aria-expanded="true"] {
+      background-color: colors.$button-selected;
+    }
+
+    &:focus-visible {
+      outline: 2px solid colors.$button-white;
+      outline-offset: -2px;
+    }
+
+    &:disabled img {
+      opacity: 0.45;
+    }
+  }
 }
 
 .controlsToggle {
   position: absolute;
   left: box-sizes.$component-gap * 3;
-  display: grid;
-  place-items: center;
   width: 32px;
-  height: 28px;
   border-radius: 4px;
-  color: colors.$button-white;
-  background-color: colors.$button-primary;
-
-  &:hover {
-    background-color: colors.$button-primary-hover;
-  }
-
-  &[aria-expanded="true"] {
-    background-color: colors.$button-selected;
-  }
-
-  &:focus-visible {
-    outline: 2px solid colors.$button-white;
-    outline-offset: 2px;
-  }
 }
 
 .positionInput {
   @include inputs.input-text-transparent();
 
-  margin: box-sizes.$component-gap;
-  width: 6.1em;
-
-  font-size: typography.$body-font-size-large;
+  width: 7em;
+  font-size: typography.$body-font-size-xlarge;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .playerButton {
-  margin: box-sizes.$component-gap;
+  display: flex;
 
   button {
-    width: 30px;
-    height: 30px;
+    width: 40px;
 
-    img {
-      width: 15px;
-      height: 15px;
+    &:first-child {
+      border-radius: 4px 0 0 4px;
+    }
+
+    &:last-child {
+      border-radius: 0 4px 4px 0;
+    }
+
+    & + button {
+      box-shadow: -1px 0 colors.$bg-primary;
     }
   }
+}
+
+.playerButton img {
+  height: 12px;
+}
+
+.volumeIcon {
+  height: 15px;
 }
 
 .volume {
   display: flex;
   align-items: center;
-}
-
-.volumeIcon {
-  margin-left: box-sizes.$component-gap;
-  margin-right: box-sizes.$component-gap * 0.5;
-
-  width: 20px;
-  height: 20px;
+  gap: box-sizes.$component-gap;
 }
 
 .volumeRangeInput {
+  align-items: center;
+
   input[type="text"] {
     min-width: 4.1ch;
     max-width: 4.1ch;
@@ -89,23 +107,29 @@
   }
 }
 
-@media (max-width: 576px) {
+@media (min-width: 673px) {
+  .volume {
+    // Keep the dB readout outside the centered transport layout.
+    width: 160px;
+  }
+}
+
+@media (max-width: 672px) {
   .TopBar {
     padding-inline: 48px 8px;
     flex-wrap: wrap;
     height: auto;
     flex-shrink: 0;
-    row-gap: box-sizes.$component-gap;
-    padding-bottom: box-sizes.$component-gap;
+    gap: box-sizes.$component-gap;
+    padding-block: box-sizes.$component-gap;
   }
 
   .controlsToggle {
     left: box-sizes.$component-gap;
   }
 
-  .playerButton {
-    display: flex;
-    margin: 0;
+  .positionInput {
+    margin-inline: 0;
   }
 
   .volumeRangeInput input[type="range"] {
