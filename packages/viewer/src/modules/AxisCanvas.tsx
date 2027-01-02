@@ -302,18 +302,7 @@ const AxisCanvas = forwardRef(
             if (label) {
               const y = pxPosition + LABEL_MARGIN;
               const available = width - LABEL_POS;
-              if (label.endsWith("k")) {
-                const value = label.slice(0, -1);
-                const valueWidth = ctx.measureText(value).width;
-                ctx.font = AXIS_STYLE.UNIT_FONT;
-                const unitWidth = ctx.measureText("k").width;
-                const x = LABEL_POS + Math.min(valueWidth, available - unitWidth);
-                ctx.fillText("k", x, y);
-                ctx.font = LABEL_FONT;
-                ctx.fillText(value, LABEL_POS, y, available - unitWidth);
-              } else {
-                ctx.fillText(label, LABEL_POS, y, available);
-              }
+              ctx.fillText(label, LABEL_POS, y, available);
               ctx.moveTo(MAJOR_TICK_POS, pxPosition);
             } else {
               ctx.moveTo(MINOR_TICK_POS, pxPosition);

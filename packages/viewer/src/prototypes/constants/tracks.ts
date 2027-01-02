@@ -25,15 +25,11 @@ export const AXIS_STYLE = {
   LINE_WIDTH: 1,
   TICK_COLOR: WHITE,
   LABEL_COLOR: WHITE,
-  LABEL_FONT: '10.5px "Roboto Mono"',
-  UNIT_FONT: "10.5px Pretendard",
+  LABEL_FONT: '11px "Roboto Mono Axis Ticklabel"',
 };
 
 export function loadAxisFonts() {
-  return Promise.all([
-    document.fonts.load(AXIS_STYLE.LABEL_FONT),
-    document.fonts.load(AXIS_STYLE.UNIT_FONT),
-  ]).catch(console.warn);
+  return document.fonts.load(AXIS_STYLE.LABEL_FONT).catch(console.warn);
 }
 
 export const OVERVIEW_LENS_STYLE = {
