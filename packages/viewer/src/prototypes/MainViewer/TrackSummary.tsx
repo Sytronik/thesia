@@ -3,6 +3,7 @@ import ReactDOM from "react-dom";
 import { Tooltip } from "react-tooltip";
 import useEvent from "react-use-event-hook";
 import { debounce } from "throttle-debounce";
+import NumericText from "../../modules/NumericText";
 import styles from "./TrackSummary.module.scss";
 import { CHANNEL } from "@thesia/viewer/prototypes/constants/tracks";
 
@@ -114,7 +115,7 @@ function TrackSummary(props: TrackSummaryProps) {
           {guardClipStatsLines.map((line, lineIdx) => (
             <React.Fragment key={`${lineIdx}-${line}`}>
               {lineIdx > 0 ? <br /> : null}
-              {line}
+              <NumericText>{line}</NumericText>
             </React.Fragment>
           ))}
         </Tooltip>
@@ -148,12 +149,16 @@ function TrackSummary(props: TrackSummaryProps) {
       <span className={styles.time}>{data.time}</span>
       <span className={styles.sampleFormatRate}>
         {data.formatName && <span>{`${data.formatName} | `}</span>}
-        {data.bitDepth ? <span>{`${data.bitDepth} | `}</span> : ""}
-        {data.bitrate ? <span>{`${data.bitrate} | `}</span> : ""}
-        <span>{data.sampleRate}</span>
+        {data.bitDepth && <NumericText>{`${data.bitDepth} | `}</NumericText>}
+        {data.bitrate && <NumericText>{`${data.bitrate} | `}</NumericText>}
+        <span>
+          <NumericText>{data.sampleRate}</NumericText>
+        </span>
       </span>
       <span className={styles.loudness}>
-        <span style={{ paddingRight: "0.5em" }}>{data.globalLUFS}</span>
+        <span style={{ paddingRight: "0.5em" }}>
+          <NumericText>{data.globalLUFS}</NumericText>
+        </span>
         {data.guardClipStats.length > 0 && createGuardClipStatsTooltip()}
       </span>
     </div>

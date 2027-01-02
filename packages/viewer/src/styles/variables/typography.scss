@@ -24,8 +24,8 @@ $body-line-height: $lh-default !default;
 $button-font-size: 14px !default;
 
 // Font stacks
+$numeric-font: "Roboto Mono", monospace;
 $body-font:
-  // customize font
   "Pretendard",
   // Apple OSs
   -apple-system,

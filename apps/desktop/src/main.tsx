@@ -1,3 +1,4 @@
+import { loadAxisFonts } from "@thesia/viewer/prototypes/constants/tracks";
 import { desktopViewerHost } from "./api/viewer-host";
 import "./assets/fonts/pretendard/pretendard.css";
 import { TileHostContext } from "@thesia/viewer/contexts";
@@ -9,7 +10,7 @@ import { BackendConstantsProvider } from "./context-providers";
 
 // Initialize WASM module
 try {
-  await WasmAPI.initWasm();
+  await Promise.all([WasmAPI.initWasm(), loadAxisFonts()]);
 } catch (error) {
   console.error("Error occurred during WASM module initialization:", error);
 }

@@ -83,9 +83,10 @@ const TrackInfo = forwardRef((props: TrackInfoProps, ref) => {
   const channels = useMemo(
     () =>
       trackChannels.map((source, chIdx) => {
+        const label = CHANNEL[trackChannels.length]?.[chIdx];
         return (
           <div key={channelKey(source)} className={styles.ch} style={{ height: imgHeight }}>
-            <span>{CHANNEL[trackChannels.length]?.[chIdx] ?? chIdx + 1}</span>
+            <span className={label ? undefined : styles.channelNumber}>{label ?? chIdx + 1}</span>
           </div>
         );
       }),

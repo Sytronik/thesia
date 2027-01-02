@@ -107,6 +107,7 @@ test("viewport draws clipped rows, stops idle frames and releases composite text
         VERTICAL_AXIS_PADDING: 4,
       },
       "./AudioTrackViewport.module.scss": {},
+      "./NumericText.module.scss": {},
     },
     { setTimeout: noop, clearTimeout: noop },
   );

@@ -4,6 +4,21 @@
 @use "./variables/typography";
 @import "overlayscrollbars/overlayscrollbars.css";
 
+// Fontsource Roboto Mono Latin (OFL 1.1).
+@font-face {
+  font-family: "Roboto Mono";
+  src: url("./fonts/roboto-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 700;
+  font-display: swap;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 // Type Selector Reset
 // prettier-ignore
 html, body {

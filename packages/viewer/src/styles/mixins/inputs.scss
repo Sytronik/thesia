@@ -135,7 +135,8 @@
 }
 
 @mixin floating-input {
-  @include input-text-basic(layout.$spacer-1, 2em);
+  @include input-text-basic(layout.$spacer-1, 2.5em);
+  font-family: typography.$numeric-font;
   position: absolute;
   z-index: 255;
 

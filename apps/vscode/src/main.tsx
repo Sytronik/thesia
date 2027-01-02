@@ -1,10 +1,11 @@
+import { loadAxisFonts } from "@thesia/viewer/prototypes/constants/tracks";
 import { createRoot } from "react-dom/client";
 import { initWasm } from "@thesia/viewer/api/wasm-wrapper";
 import { Webview } from "./webview";
 import { client, nextRequestId, vscode } from "./webviewClient";
 
 const root = createRoot(document.getElementById("root")!);
-void Promise.all([initWasm(), document.fonts.load("10.5px Pretendard").catch(console.warn)])
+void Promise.all([initWasm(), loadAxisFonts()])
   .then(() => root.render(<Webview />))
   .catch((error: unknown) => {
     vscode.postMessage({

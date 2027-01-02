@@ -20,6 +20,10 @@
     color: var(--thesia-control-foreground, #{colors.$text-white});
   }
 
+  select.overlap {
+    font-family: typography.$numeric-font;
+  }
+
   *:focus {
     box-shadow: 0 0 box-sizes.$tiny-spacer box-sizes.$tiny-spacer
       rgba(colors.$bg-primary-lighter, 0.5);
@@ -54,7 +58,8 @@
 }
 
 .winMillisecInput {
-  @include inputs.input-text-basic(layout.$spacer);
+  @include inputs.input-text-basic(layout.$spacer, calc(6.2ch + 3 * layout.$spacer));
+  font-family: typography.$numeric-font;
 }
 
 $switch-scale: layout.$spacer;

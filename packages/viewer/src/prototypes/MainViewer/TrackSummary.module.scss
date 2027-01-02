@@ -56,6 +56,10 @@ $path-min: variables-typography.$body-font-size-large * 0.4 * 3; // 0.4: fontfac
   }
 }
 
+.time {
+  font-family: variables-typography.$numeric-font;
+}
+
 .time,
 .sampleFormatRate,
 .loudness {

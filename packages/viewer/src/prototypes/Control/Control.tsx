@@ -197,15 +197,19 @@ function Control(props: ControlProps) {
           <div className={styles.itemContainer}>
             <label htmlFor="tOverlap">Time Overlap</label>
             <select
+              className={styles.overlap}
               name="tOverlap"
               id="tOverlap"
               value={specSetting.tOverlap}
               onChange={onTOverlapChange}
             >
               {T_OVERLAP_VALUES.map((v) => (
-                <option key={`t-overlap-${v}x`} value={`${v}`}>{`${v}x`}</option>
+                <option key={v} value={v}>
+                  {v}
+                </option>
               ))}
             </select>
+            x
           </div>
         </div>
         <div className={styles.sectionContainer}>

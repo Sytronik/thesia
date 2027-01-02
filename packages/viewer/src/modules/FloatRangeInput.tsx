@@ -47,14 +47,8 @@ const FloatRangeInput = forwardRef(
           } ${rangeRatio * 100}%)`;
     };
 
-    const getTextElemSize = () => {
-      if (!textElem.current)
-        return (
-          initialValue.toFixed(precision).length +
-          (initialValue.toFixed(precision).includes(".") ? 0.1 : 0.5)
-        );
-      return textElem.current.value.length + (textElem.current.value.includes(".") ? 0.1 : 0.5);
-    };
+    const getTextElemSize = () =>
+      (textElem.current?.value ?? initialValue.toFixed(precision)).length + 0.2;
 
     const updateStyle = useEvent(() => {
       if (rangeElem.current) {

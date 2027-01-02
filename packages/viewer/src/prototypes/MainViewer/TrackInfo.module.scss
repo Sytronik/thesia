@@ -3,6 +3,7 @@
 @use "../../styles/variables/box-sizes";
 @use "../../styles/variables/colors";
 @use "../../styles/variables/layout";
+@use "../../styles/variables/typography" as fonts;
 
 .TrackInfo {
   display: flex;
@@ -35,6 +36,10 @@
 }
 
 // channels
+.channelNumber {
+  font-family: fonts.$numeric-font;
+}
+
 .channels {
   display: flex;
   flex-direction: column;
@@ -92,7 +97,7 @@
 .dragCountNumber {
   min-width: 1ch;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  font-family: fonts.$numeric-font;
   line-height: 1;
   text-align: right;
 }

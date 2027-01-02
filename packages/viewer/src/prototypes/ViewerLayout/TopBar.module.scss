@@ -56,10 +56,10 @@
 .positionInput {
   @include inputs.input-text-transparent();
 
-  width: clamp(6.5em, 100% - 422px, 7em);
+  width: 12.2ch;
   flex-shrink: 0;
   font-size: typography.$body-font-size-xlarge;
-  font-variant-numeric: tabular-nums;
+  font-family: typography.$numeric-font;
   text-align: center;
 }
 
@@ -103,11 +103,10 @@
   align-items: center;
 
   input[type="text"] {
-    min-width: 4.1ch;
-    max-width: 4.1ch;
+    min-width: 5.2ch;
+    max-width: 5.2ch;
     margin-right: 0.5ch;
     text-align: right;
-    font-variant-numeric: tabular-nums;
   }
 
   label {

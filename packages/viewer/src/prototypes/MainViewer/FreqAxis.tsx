@@ -262,7 +262,8 @@ function FreqAxis(props: FreqAxisProps) {
     [handleDragging],
   );
 
-  const hzRangeLabel = hzRange.map((hz) => WasmAPI.hzToLabel(Math.min(hz, maxTrackHz)));
+  // Edit in Hz without a unit suffix. The parser also accepts typed k shorthand.
+  const hzRangeLabel = hzRange.map((hz) => String(Math.round(Math.min(hz, maxTrackHz))));
 
   const onCursorStateChange = useEvent((cursorState) => {
     cursorStateRef.current = cursorState;

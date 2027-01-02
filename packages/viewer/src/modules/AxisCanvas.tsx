@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import useEvent from "react-use-event-hook";
 import { DevicePixelRatioContext, useTileHost } from "../contexts";
 import { AXIS_STYLE } from "../prototypes/constants/tracks";
+import NumericText from "./NumericText";
 import styles from "./AxisCanvas.module.scss";
 import type { AxisKind } from "../api/host";
 import type { Markers } from "../api/wasm-wrapper";
@@ -299,7 +300,20 @@ const AxisCanvas = forwardRef(
 
             ctx.beginPath();
             if (label) {
-              ctx.fillText(label, LABEL_POS, pxPosition + LABEL_MARGIN);
+              const y = pxPosition + LABEL_MARGIN;
+              const available = width - LABEL_POS;
+              if (label.endsWith("k")) {
+                const value = label.slice(0, -1);
+                const valueWidth = ctx.measureText(value).width;
+                ctx.font = AXIS_STYLE.UNIT_FONT;
+                const unitWidth = ctx.measureText("k").width;
+                const x = LABEL_POS + Math.min(valueWidth, available - unitWidth);
+                ctx.fillText("k", x, y);
+                ctx.font = LABEL_FONT;
+                ctx.fillText(value, LABEL_POS, y, available - unitWidth);
+              } else {
+                ctx.fillText(label, LABEL_POS, y, available);
+              }
               ctx.moveTo(MAJOR_TICK_POS, pxPosition);
             } else {
               ctx.moveTo(MINOR_TICK_POS, pxPosition);
@@ -360,7 +374,7 @@ const AxisCanvas = forwardRef(
                 className={styles.axisTooltip}
                 style={{ left: tooltip.left, top: tooltip.top }}
               >
-                {tooltip.text}
+                <NumericText>{tooltip.text}</NumericText>
               </span>,
               document.body,
             )

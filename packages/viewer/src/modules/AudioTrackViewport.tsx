@@ -14,6 +14,7 @@ import { DevicePixelRatioContext, useTileHost } from "../contexts";
 import { GpuTextureCache, WaveformTileCache } from "../lib/audio-render-tiles";
 import { clamp, destroyPixiChildren, waveformLevel } from "../lib/waveform-renderer";
 import { VERTICAL_AXIS_PADDING } from "../prototypes/constants/tracks";
+import NumericText from "./NumericText";
 import styles from "./AudioTrackViewport.module.scss";
 
 const GPU_TEXTURE_BUDGET_BYTES = 128 * 1024 * 1024;
@@ -550,7 +551,9 @@ function AudioTrackViewport(props: Props) {
       {tooltip ? (
         <span className={styles.tooltip} style={{ left: tooltip.left, top: tooltip.top }}>
           {tooltip.lines.map((line) => (
-            <p key={line}>{line}</p>
+            <p key={line}>
+              <NumericText>{line}</NumericText>
+            </p>
           ))}
         </span>
       ) : null}
