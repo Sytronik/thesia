@@ -15,6 +15,8 @@ const pause = 'button[aria-label="Pause"]';
 const element = (driver, selector) => driver.wait(until.elementLocated(By.css(selector)), 30000);
 const value = async (driver, selector) => (await element(driver, selector)).getAttribute("value");
 const labels = (driver) => driver.findElements(By.css(tracks));
+const timeRuler = (driver) => element(driver, "canvas.AxisCanvas[class*='timeRuler']");
+const timeMarkers = (driver, ruler) => driver.executeScript((canvas) => canvas.toDataURL(), ruler);
 // VS Code uses Chromium inside an iframe even on Linux.
 const isWebKitGTK = (driver) =>
   process.platform === "linux" && driver.executeScript(() => window === window.top);
@@ -118,6 +120,8 @@ async function exerciseControlPanel(driver) {
   const panel = await element(driver, "#control-panel");
   const viewer = await element(driver, "[class*='mainViewerWrapper']");
   const before = await viewer.getRect();
+  const ruler = await timeRuler(driver);
+  const markers = await timeMarkers(driver, ruler);
   await toggle.click();
   await driver.wait(until.elementIsNotVisible(panel), 5000);
   assert.equal(await toggle.getAttribute("aria-expanded"), "false");
@@ -147,12 +151,18 @@ async function exerciseControlPanel(driver) {
     5000,
     "Expected the viewer to return to its original size",
   );
+  // AxisCanvas redraws after layout. A pending resize can look like a successful zoom.
+  await driver.wait(
+    async () => (await timeMarkers(driver, ruler)) === markers,
+    10000,
+    "Expected the control panel to restore the original time markers",
+  );
 }
 
 async function exerciseTimeline(driver) {
-  const ruler = await element(driver, "canvas.AxisCanvas[class*='timeRuler']");
+  const ruler = await timeRuler(driver);
   const fit = () => driver.actions().keyDown(Key.ALT).click(ruler).keyUp(Key.ALT).perform();
-  const ticks = () => driver.executeScript((canvas) => canvas.toDataURL(), ruler);
+  const ticks = () => timeMarkers(driver, ruler);
   await fit();
   const full = await ticks();
   if (await isWebKitGTK(driver)) {
