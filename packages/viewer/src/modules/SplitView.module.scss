@@ -3,7 +3,8 @@
 @use "../styles/variables/colors";
 
 .SplitView {
-  width: calc(100% - #{box-sizes.$colorbar-width + box-sizes.$component-gap * 2});
+  flex: 1;
+  min-width: 0;
   margin: box-sizes.$component-gap * 0.5;
   min-height: 0;
 }

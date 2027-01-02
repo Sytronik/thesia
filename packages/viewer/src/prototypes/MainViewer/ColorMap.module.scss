@@ -3,7 +3,7 @@
 @use "../../styles/variables/box-sizes";
 
 .colorMap {
-  display: flex;
+  display: var(--color-map-display, flex);
   flex-direction: column;
 
   flex: 0 0 auto;

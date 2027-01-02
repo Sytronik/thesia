@@ -72,7 +72,10 @@
 /* Right Track Elements */
 .trackRightHeader {
   // supporting sticky header + preventing pops out when RightPane is resized
-  right: box-sizes.$colorbar-width + box-sizes.$component-gap * 2;
+  right: calc(
+    #{box-sizes.$component-gap} +
+      var(--color-map-space, #{box-sizes.$colorbar-width + box-sizes.$component-gap})
+  );
   z-index: 6;
 }
 
