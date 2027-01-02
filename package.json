@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev:desktop": "npm run tauri -- dev",
+    "dev:webview": "vite --config apps/vscode/vite.config.ts",
     "dev:vscode": "npm run build:vscode",
     "build": "npm run build:desktop && npm run build:vscode",
     "build:desktop": "npm run tauri -- build --no-bundle",

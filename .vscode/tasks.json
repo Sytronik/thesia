@@ -10,6 +10,26 @@
   },
   "tasks": [
     {
+      "label": "Debug Thesia VS Code Extension",
+      "dependsOn": ["Build Thesia VS Code Extension", "Serve Thesia Webview"],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+    {
+      "label": "Serve Thesia Webview",
+      "type": "shell",
+      "command": "npm run dev:webview",
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": { "regexp": "^(.+): error: (.*)$", "file": 1, "message": 2, "kind": "file" },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "VITE .*ready in",
+          "endsPattern": "Local:.*127[.]0[.]0[.]1:.*5174"
+        }
+      }
+    },
+    {
       "label": "Build Thesia Desktop",
       "type": "shell",
       "command": "npm run build:desktop",

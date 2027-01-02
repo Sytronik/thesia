@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -9,7 +9,8 @@ import * as settings from "../packages/viewer/src/api/settings.ts";
 import * as protocol from "../packages/vscode-protocol/src/index.ts";
 import { loadModule } from "./load-module.mjs";
 
-async function openPanel(t, execute, globalState) {
+const ExtensionMode = { Production: 1, Development: 2 };
+async function openPanel(t, execute, globalState, extensionMode = ExtensionMode.Production) {
   const directory = mkdtempSync(join(tmpdir(), "thesia-test-"));
   const disposers = [];
   const posts = [];
@@ -73,10 +74,11 @@ async function openPanel(t, execute, globalState) {
         },
       },
       env: {},
+      ExtensionMode,
       ViewColumn: { Active: 1 },
       Uri: {
         parse: (uri) => ({ scheme: "file", fsPath: new URL(uri).pathname }),
-        joinPath: () => ({ fsPath: "index.html" }),
+        joinPath: (_, ...parts) => ({ fsPath: parts.join("/") }),
       },
       window: {
         createOutputChannel: () => ({ appendLine() {} }),
@@ -89,7 +91,10 @@ async function openPanel(t, execute, globalState) {
       },
     },
     "node:os": { tmpdir: () => directory },
-    "node:fs": { readFileSync: () => "" },
+    "node:fs": {
+      readFileSync: (path) =>
+        path === "index.html" ? readFileSync("apps/vscode/index.html", "utf8") : "<!-- csp -->",
+    },
     "node:module": {
       createRequire: () => () => ({
         NapiSession: class {
@@ -127,7 +132,12 @@ async function openPanel(t, execute, globalState) {
     },
   });
   const subscriptions = [];
-  await activate({ subscriptions, globalState: globalState ?? store, workspaceState: store });
+  await activate({
+    extensionMode,
+    subscriptions,
+    globalState: globalState ?? store,
+    workspaceState: store,
+  });
   let requestId = 0;
   function send(request, client = "first") {
     const deferred = Promise.withResolvers();
@@ -139,6 +149,7 @@ async function openPanel(t, execute, globalState) {
   await send({ kind: "ready", colormap: [] });
   await opening;
   return {
+    html: panel.webview.html,
     send,
     posts,
     dispose,
@@ -177,6 +188,21 @@ async function openPanel(t, execute, globalState) {
   };
 }
 
+test("only development panels can load the local Vite client", async (t) => {
+  const previous = process.env.THESIA_WEBVIEW_HMR;
+  t.after(() => {
+    if (previous === undefined) delete process.env.THESIA_WEBVIEW_HMR;
+    else process.env.THESIA_WEBVIEW_HMR = previous;
+  });
+  process.env.THESIA_WEBVIEW_HMR = "1";
+  const production = await openPanel(t, () => track);
+  assert.doesNotMatch(production.html, /127[.]0[.]0[.]1|@vite/);
+  const dev = await openPanel(t, () => track, undefined, ExtensionMode.Development);
+  assert.match(dev.html, /http:\/\/127[.]0[.]0[.]1:5174\/@vite\/client/);
+  assert.match(dev.html, /ws:\/\/127[.]0[.]0[.]1:5174/);
+  assert.match(dev.html, /src\/dev.ts/);
+});
+
 const track = JSON.stringify({ numChannels: 1, sampleRate: 48000, durationSec: 2 });
 
 test("Open With prefers the active restored panel even if another group restores last", async (t) => {
@@ -188,6 +214,7 @@ test("Open With prefers the active restored panel even if another group restores
     "@thesia/vscode-protocol": protocol,
     "node:fs": { readFileSync: () => "" },
     vscode: {
+      ExtensionMode,
       commands: { registerCommand() {} },
       Uri: { joinPath: () => ({ fsPath: "index.html" }) },
       window: {

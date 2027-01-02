@@ -15,7 +15,8 @@
       "type": "extensionHost",
       "request": "launch",
       "args": ["--extensionDevelopmentPath=${workspaceFolder}/apps/vscode"],
-      "preLaunchTask": "Build Thesia VS Code Extension"
+      "env": { "THESIA_WEBVIEW_HMR": "1" },
+      "preLaunchTask": "Debug Thesia VS Code Extension"
     }
   ]
 }

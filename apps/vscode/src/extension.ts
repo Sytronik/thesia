@@ -77,7 +77,7 @@ class ThesiaPanel implements vscode.Disposable {
 
   constructor(
     readonly panel: vscode.WebviewPanel,
-    extensionUri: vscode.Uri,
+    context: vscode.ExtensionContext,
     readonly output: vscode.OutputChannel,
     readonly settingsStore: ReturnType<typeof globalUserSettings>,
     readonly workspace: vscode.Memento,
@@ -85,7 +85,7 @@ class ThesiaPanel implements vscode.Disposable {
   ) {
     this.#visible = panel.visible;
     const webview = panel.webview;
-    const root = vscode.Uri.joinPath(extensionUri, "dist", "webview");
+    const root = vscode.Uri.joinPath(context.extensionUri, "dist", "webview");
     webview.options = { enableScripts: true, localResourceRoots: [root] };
     webview.onDidReceiveMessage((message: WebviewMessage) => {
       void this.#receive(message).catch((error) => output.appendLine(errorText(error)));
@@ -101,6 +101,26 @@ class ThesiaPanel implements vscode.Disposable {
       }
     });
     panel.onDidDispose(() => this.dispose());
+    if (
+      context.extensionMode === vscode.ExtensionMode.Development &&
+      process.env.THESIA_WEBVIEW_HMR === "1"
+    ) {
+      const origin = "http://127.0.0.1:5174";
+      webview.html = readFileSync(
+        vscode.Uri.joinPath(context.extensionUri, "index.html").fsPath,
+        "utf8",
+      )
+        .replace(
+          "<!-- csp -->",
+          `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${origin} 'wasm-unsafe-eval'; connect-src ${origin} ws://127.0.0.1:5174; style-src ${origin} 'unsafe-inline'; font-src ${origin}; img-src ${origin} data: blob:;">`,
+        )
+        .replace(
+          '<script type="module" src="/src/main.tsx"></script>',
+          `<script type="module" src="${origin}/@vite/client"></script>
+           <script type="module" src="${origin}/src/dev.ts"></script>`,
+        );
+      return;
+    }
     const html = readFileSync(vscode.Uri.joinPath(root, "index.html").fsPath, "utf8");
     webview.html = html
       .replace(
@@ -747,14 +767,7 @@ export async function activate(context: vscode.ExtensionContext) {
     saved?: WorkspaceSession,
   ) {
     const key = tabKey(number);
-    const editor = new ThesiaPanel(
-      panel,
-      context.extensionUri,
-      output,
-      settingsStore,
-      workspaceState,
-      key,
-    );
+    const editor = new ThesiaPanel(panel, context, output, settingsStore, workspaceState, key);
     // Restoring an inactive group must not count as using that tab.
     if (panel.active) tabs.set(number, editor);
     else tabs = new Map([[number, editor], ...tabs]);

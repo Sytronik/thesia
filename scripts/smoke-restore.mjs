@@ -55,6 +55,7 @@ const panel = {
   },
 };
 const vscode = {
+  ExtensionMode: { Development: 2 },
   env: {},
   TabInputWebview,
   ViewColumn: { Active: 1 },

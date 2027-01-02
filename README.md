@@ -52,9 +52,12 @@ a C build toolchain to compile OpenBLAS. Both targets link OpenBLAS statically,
 so extension users do not need to install it. macOS provides Accelerate.
 
 `dev:vscode` builds the local extension host, Webview and native addon.
-F5 runs this build before starting the Extension Development Host. Select audio
-files in Explorer and choose **Open in Thesia...**. Relaunch after changing the
-extension or addon. See the [extension guide](apps/vscode/README.md) for controls
+F5 runs this build and starts Vite on `127.0.0.1:5174` before launching the
+Extension Development Host. Select audio files in Explorer and choose **Open in
+Thesia...**. Save React components or styles to update the open Webview. Relaunch
+after changing the extension host, native addon or WASM. The **Serve Thesia
+Webview** task stays running between debug sessions. Stop it with **Tasks:
+Terminate Task** when finished. See the [extension guide](apps/vscode/README.md) for controls
 and Remote SSH support.
 
 With Remote SSH, analysis runs on the SSH host and audio plays locally.

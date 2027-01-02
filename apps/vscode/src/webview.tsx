@@ -1,12 +1,10 @@
-import { positionChanged, restorePosition, type WebviewState } from "./workspaceSession";
+import { positionChanged, restorePosition } from "./workspaceSession";
 import type { UserSettingsPatch } from "@thesia/viewer/api/host";
 import Control from "@thesia/viewer/prototypes/Control/Control";
 import "pixi.js/unsafe-eval";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
-import { createRoot } from "react-dom/client";
 import { decodeSummary, type ViewerHost, type TimelinePosition } from "@thesia/viewer/api/host";
 import { decodeSpectrogramTile, decodeWaveformTile } from "@thesia/viewer/api/tiles";
-import { initWasm } from "@thesia/viewer/api/wasm-wrapper";
 import { TileHostContext } from "@thesia/viewer/contexts";
 import { COLORMAP_RGBA8 } from "@thesia/viewer/prototypes/constants/colors";
 import {
@@ -15,51 +13,13 @@ import {
   UPLOAD_CHUNK_BYTES,
   type HostMessage,
   type ImportError,
-  type Request,
-  type Responses,
-  type WebviewMessage,
   type ViewerAction,
 } from "@thesia/vscode-protocol";
 import MainViewer, { type DropTarget } from "./MainViewer";
 import { reconcileTracks, type ViewerSnapshot } from "./viewerTracks";
+import { client, receiveResponse, send, startedAt, vscode } from "./webviewClient";
 import "@thesia/viewer/styles/App.scss";
 import "./webview.scss";
-
-declare function acquireVsCodeApi(): {
-  postMessage(message: WebviewMessage): void;
-  getState(): WebviewState | undefined;
-  setState(state: WebviewState): void;
-};
-
-const vscode = acquireVsCodeApi();
-const client = crypto.randomUUID();
-const startedAt = performance.now();
-let requestId = 0;
-const pending = new Map<
-  number,
-  {
-    resolve: (value: unknown) => void;
-    reject: (error: Error) => void;
-    tileStarted?: number;
-  }
->();
-let numRoundTrips = 0;
-let roundTripMs = 0;
-
-function send<R extends Request>(request: R): Promise<Responses[R["kind"]]> {
-  const id = ++requestId;
-  return new Promise((resolve, reject) => {
-    pending.set(id, {
-      resolve: (value) => resolve(value as Responses[R["kind"]]),
-      reject,
-      tileStarted:
-        request.kind === "getWaveformTile" || request.kind === "getSpectrogramTile"
-          ? performance.now()
-          : undefined,
-    });
-    vscode.postMessage({ client, requestId: id, request });
-  });
-}
 
 const readPlaybackChunk = (trackId: number, startFrameIdx: number) =>
   send({ kind: "getPlaybackChunk", trackId, startFrameIdx });
@@ -198,21 +158,7 @@ export function Webview() {
         );
       } else if ("errors" in message) setHostErrors(message.errors);
       else {
-        const entry = pending.get(message.requestId);
-        pending.delete(message.requestId);
-        if ("error" in message) entry?.reject(new Error(message.error));
-        else {
-          if (entry?.tileStarted !== undefined) {
-            numRoundTrips += 1;
-            roundTripMs += performance.now() - entry.tileStarted;
-            if (numRoundTrips % 16 === 0) {
-              void send({ kind: "tileTiming", numRoundTrips, milliseconds: roundTripMs }).catch(
-                report,
-              );
-            }
-          }
-          entry?.resolve(message.value);
-        }
+        receiveResponse(message, report);
       }
     };
     window.addEventListener("message", receive);
@@ -399,15 +345,3 @@ export function Webview() {
     </main>
   );
 }
-
-const root = createRoot(document.getElementById("root")!);
-void Promise.all([initWasm(), document.fonts.load("10.5px Pretendard").catch(console.warn)])
-  .then(() => root.render(<Webview />))
-  .catch((error: unknown) => {
-    vscode.postMessage({
-      client,
-      requestId: ++requestId,
-      request: { kind: "viewerError", message: String(error) },
-    });
-    root.render(<p role="alert">Unable to initialize the Thesia viewer. {String(error)}</p>);
-  });
