@@ -22,21 +22,14 @@ runs:
       with:
         components: clippy
         targets: ${{ inputs.targets }}
-    - name: Configure Cargo and wasm-pack paths
+    - name: Configure Cargo target directory
       shell: bash
       env:
         TARGET_DIR: ${{ inputs.target-dir }}
-      run: |
-        echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/$TARGET_DIR" >> "$GITHUB_ENV"
-        echo "WASM_PACK_CACHE=$RUNNER_TEMP/wasm-pack" >> "$GITHUB_ENV"
+      run: echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/$TARGET_DIR" >> "$GITHUB_ENV"
     - uses: swatinem/rust-cache@v2
       with:
         workspaces: . -> ${{ inputs.target-dir }}
-    - name: Cache wasm-bindgen and wasm-opt
-      uses: actions/cache@v6
-      with:
-        path: ${{ runner.temp }}/wasm-pack
-        key: wasm-pack-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'package-lock.json') }}
     - run: npm ci
       shell: bash
 

@@ -31,6 +31,7 @@ jobs:
       ROUNDS: ${{ inputs.baseline && '3' || '1' }}
       OPENBLAS_NUM_THREADS: "1"
       TAURI_DRIVER_VERSION: "2.2.0"
+      # Reuse downloads only between test rounds in this job.
       THESIA_UI_CACHE: dist/editor-archives
     steps:
       - uses: actions/checkout@v7
@@ -91,12 +92,6 @@ jobs:
           key: tauri-driver-${{ inputs.target }}-${{ env.TAURI_DRIVER_VERSION }}
       - if: inputs.app == 'desktop' && runner.os != 'macOS' && steps.tauri-driver.outputs.cache-hit != 'true'
         run: cargo install tauri-driver --locked --version "=${{ env.TAURI_DRIVER_VERSION }}"
-      - name: Cache VS Code and ChromeDriver archives
-        if: inputs.app == 'vscode'
-        uses: actions/cache@v6
-        with:
-          path: ${{ env.THESIA_UI_CACHE }}
-          key: editor-archives-${{ inputs.target }}-${{ hashFiles('tests/ui/package-lock.json') }}
       - name: Exercise installed app (Linux)
         if: runner.os == 'Linux'
         env:
